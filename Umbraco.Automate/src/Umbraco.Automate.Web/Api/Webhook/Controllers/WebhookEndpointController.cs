@@ -216,7 +216,7 @@ public sealed class WebhookEndpointController : ControllerBase
             });
         }
 
-        // Leave the credential out of the output: it is stored with the run and readable by steps.
+        // Leave credential and session headers out of the output: it is stored with the run and readable by steps.
         var credentialHeaders = authenticator?.CredentialHeaderNames ?? [];
         var credentialQueryParameters = authenticator?.CredentialQueryParameterNames ?? [];
 
@@ -226,6 +226,7 @@ public sealed class WebhookEndpointController : ControllerBase
             Body = body,
             Headers = Request.Headers
                 .Where(h => !h.Key.StartsWith(":", StringComparison.Ordinal))
+                .Where(h => !WebhookExcludedHeaders.IsExcluded(h.Key))
                 .Where(h => !credentialHeaders.Contains(h.Key, StringComparer.OrdinalIgnoreCase))
                 .ToDictionary(h => h.Key, h => h.Value.ToString()),
             Query = Request.Query
