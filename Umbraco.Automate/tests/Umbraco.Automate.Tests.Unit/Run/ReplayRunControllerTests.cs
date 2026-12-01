@@ -57,6 +57,74 @@ public class ReplayRunControllerTests
         result.ShouldBeOfType<ConflictObjectResult>();
     }
 
+    [Fact]
+    public async Task Replay_redispatches_stored_webhook_data_without_credential_headers()
+    {
+        var run = new AutomationRunBuilder()
+            .WithAutomationId(_run.AutomationId)
+            .AsFailed()
+            .WithTriggerData("""
+                {"method":"POST","body":"{\"token\":\"t\"}","headers":{"Cookie":"session=abc","authorization":"Bearer abc","PROXY-AUTHORIZATION":"Basic abc","X-Request-Id":"abc","X-Custom":"c"},"query":{"a":"1"}}
+                """)
+            .Build();
+        _runService
+            .Setup(s => s.GetRunAsync(run.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(run);
+
+        Dictionary<string, object?>? replayed = null;
+        _executor
+            .Setup(e => e.ExecuteAsync(
+                It.IsAny<Automation>(),
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<Dictionary<string, object?>?>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<IReadOnlyList<Guid>?>()))
+            .Callback<Automation, string, string?, Dictionary<string, object?>?, CancellationToken, IReadOnlyList<Guid>?>(
+                (_, _, _, data, _, _) => replayed = data)
+            .ReturnsAsync(Guid.NewGuid());
+
+        var result = await Controller().ReplayRun(run.Id);
+
+        result.ShouldBeOfType<AcceptedResult>();
+        replayed.ShouldNotBeNull();
+        var headers = replayed!["headers"].ShouldBeOfType<Dictionary<string, object?>>();
+        headers.Keys.OrderBy(k => k).ShouldBe(["X-Custom", "X-Request-Id"]);
+        replayed["body"].ShouldBe("""{"token":"t"}""");
+        replayed["query"].ShouldBeOfType<Dictionary<string, object?>>()["a"].ShouldBe("1");
+    }
+
+    [Fact]
+    public async Task Replay_of_stored_data_with_duplicate_keys_redispatches_without_credential_headers()
+    {
+        var run = new AutomationRunBuilder()
+            .WithAutomationId(_run.AutomationId)
+            .AsFailed()
+            .WithTriggerData("""{"headers":{"Cookie":"a","cookie":"b","X-Custom":"c"},"method":"POST","method":"PUT"}""")
+            .Build();
+        _runService
+            .Setup(s => s.GetRunAsync(run.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(run);
+
+        Dictionary<string, object?>? replayed = null;
+        _executor
+            .Setup(e => e.ExecuteAsync(
+                It.IsAny<Automation>(),
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<Dictionary<string, object?>?>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<IReadOnlyList<Guid>?>()))
+            .Callback<Automation, string, string?, Dictionary<string, object?>?, CancellationToken, IReadOnlyList<Guid>?>(
+                (_, _, _, data, _, _) => replayed = data)
+            .ReturnsAsync(Guid.NewGuid());
+
+        var result = await Controller().ReplayRun(run.Id);
+
+        result.ShouldBeOfType<AcceptedResult>();
+        replayed!["headers"].ShouldBeOfType<Dictionary<string, object?>>().Keys.ShouldBe(["X-Custom"]);
+    }
+
     private ReplayRunController Controller()
         => new(_runService.Object, _automationService.Object, _authorizationService.Object, _executor.Object, _circuitBreaker.Object)
         {
