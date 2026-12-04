@@ -41,6 +41,9 @@ function AutomationEdge({
 
     const edgeData = data as EdgeFilterData | undefined;
     const hasFilter = edgeData?.filter && edgeData.filter.groups.length > 0;
+    const filterCount = hasFilter
+        ? edgeData!.filter!.groups.reduce((total, group) => total + group.conditions.length, 0)
+        : 0;
 
     const onFilterClick = useCallback(() => {
         const detail = {
@@ -101,7 +104,8 @@ function AutomationEdge({
             )}
             <EdgeLabelRenderer>
                 <div
-                    className="ua-edge__actions ua-action-bar"
+                    // A filtered connection keeps its action bar visible so the filter is never hidden.
+                    className={`ua-edge__actions ua-action-bar${hasFilter ? " ua-edge__actions--filtered" : ""}`}
                     style={{
                         position: "absolute",
                         transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY + (label ? 16 : 0)}px)`,
@@ -119,10 +123,11 @@ function AutomationEdge({
                     <button
                         className={`ua-action-bar__btn${hasFilter ? " ua-action-bar__btn--active" : ""}`}
                         onClick={onFilterClick}
-                        title={hasFilter ? "Edit filter" : "Add filter"}
+                        title={hasFilter ? `Edit filter (${filterCount} ${filterCount === 1 ? "condition" : "conditions"})` : "Add filter"}
                         type="button"
                     >
                         <uui-icon name="icon-filter"></uui-icon>
+                        {filterCount > 0 && <span className="ua-edge__filter-count">{filterCount}</span>}
                     </button>
                     <button
                         className="ua-action-bar__btn ua-action-bar__btn--danger"
