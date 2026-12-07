@@ -56,31 +56,74 @@ internal sealed class EFCoreOutboxStore : IOutboxStore
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<bool> InsertUnlessPendingAsync(OutboxMessage message, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(message.IdempotencyKey);
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        // Served by the (Topic, IdempotencyKey) index. Two publishers racing past this check both
+        // insert; the second copy is harmless, as each delivery only asks WorkflowCore to look again.
+        var pending = await db.OutboxMessages.AnyAsync(
+            m => m.Topic == message.Topic
+                 && m.IdempotencyKey == message.IdempotencyKey
+                 && m.Status == (int)MessageStatus.Pending
+                 && m.ClaimedByInstance == null,
+            cancellationToken);
+
+        if (pending)
+        {
+            return false;
+        }
+
+        db.OutboxMessages.Add(new OutboxMessageEntity
+        {
+            Topic = message.Topic,
+            Body = message.Body,
+            IdempotencyKey = message.IdempotencyKey,
+            CreatedUtc = message.CreatedUtc,
+            Status = (int)MessageStatus.Pending,
+            RetryCount = 0,
+        });
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     public async Task<OutboxMessage?> ClaimNextAsync(
         IReadOnlyList<string> topics, string instanceId, CancellationToken cancellationToken)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var staleThreshold = DateTime.UtcNow - _options.Value.StaleClaimThreshold;
 
-        // Find the oldest message that is either:
-        // - Pending (new message)
-        // - Failed with NextRetryUtc in the past (retry)
-        // - Stale claim (claimed too long ago, likely crashed instance)
         var now = DateTime.UtcNow;
 
-        var entity = await db.OutboxMessages
-            .Where(m => topics.Contains(m.Topic) &&
-                (
-                    // New pending messages
-                    (m.Status == (int)MessageStatus.Pending && m.ClaimedByInstance == null) ||
-                    // Failed messages ready for retry
-                    (m.Status == (int)MessageStatus.Failed && m.ClaimedByInstance == null && m.NextRetryUtc != null && m.NextRetryUtc <= now) ||
-                    // Stale claims (crashed instance)
-                    (m.Status == (int)MessageStatus.Processing && m.ClaimedUtc != null && m.ClaimedUtc < staleThreshold)
-                ))
-            .OrderBy(m => m.CreatedUtc)
-            .FirstOrDefaultAsync(cancellationToken);
+        // The oldest message that is pending, failed and due for a retry, or claimed so long ago that
+        // its instance has probably crashed. One query per case, each seeking the (Status, CreatedUtc)
+        // index and stopping at its first match: a single query ORing the three cases can't seek, so
+        // it reads the whole table, completed messages and their bodies included, every poll.
+        var candidates = new[]
+        {
+            await OldestAsync(
+                db.OutboxMessages.Where(m => m.Status == (int)MessageStatus.Pending && m.ClaimedByInstance == null),
+                topics,
+                cancellationToken),
+            await OldestAsync(
+                db.OutboxMessages.Where(m => m.Status == (int)MessageStatus.Failed
+                                             && m.ClaimedByInstance == null
+                                             && m.NextRetryUtc != null
+                                             && m.NextRetryUtc <= now),
+                topics,
+                cancellationToken),
+            await OldestAsync(
+                db.OutboxMessages.Where(m => m.Status == (int)MessageStatus.Processing
+                                             && m.ClaimedUtc != null
+                                             && m.ClaimedUtc < staleThreshold),
+                topics,
+                cancellationToken),
+        };
 
+        var entity = candidates.OfType<OutboxMessageEntity>().MinBy(m => m.CreatedUtc);
         if (entity is null)
         {
             return null;
@@ -103,6 +146,13 @@ internal sealed class EFCoreOutboxStore : IOutboxStore
 
         return entity.ToOutboxMessage();
     }
+
+    private static Task<OutboxMessageEntity?> OldestAsync(
+        IQueryable<OutboxMessageEntity> messages, IReadOnlyList<string> topics, CancellationToken cancellationToken)
+        => messages
+            .Where(m => topics.Contains(m.Topic))
+            .OrderBy(m => m.CreatedUtc)
+            .FirstOrDefaultAsync(cancellationToken);
 
     public async Task MarkCompletedAsync(long messageId, CancellationToken cancellationToken)
     {
@@ -177,7 +227,10 @@ internal sealed class EFCoreOutboxStore : IOutboxStore
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
+        // Completed messages are kept for CompletedRetention and have no count in OutboxStats.
+        // Leaving them out lets the (Status, CreatedUtc) index answer without reading them.
         var counts = await db.OutboxMessages
+            .Where(m => m.Status != (int)MessageStatus.Completed)
             .GroupBy(m => m.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() })
             .ToListAsync(cancellationToken);

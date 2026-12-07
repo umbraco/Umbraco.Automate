@@ -24,10 +24,14 @@ public class OutboxQueueProviderTests
         outbox.Verify(
             o => o.PublishAsync(It.IsAny<string>(), It.IsAny<object>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()),
             Times.Never);
+        outbox.Verify(
+            o => o.PublishUnlessPendingAsync(
+                It.IsAny<string>(), It.IsAny<object>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]
-    public async Task QueueWork_WithWorkflowType_PublishesToWorkflowTopic()
+    public async Task QueueWork_WithWorkflowType_PublishesToWorkflowTopicUnlessPending()
     {
         var outbox = new Mock<IOutbox>();
         var provider = new OutboxQueueProvider(outbox.Object, NullLogger<OutboxQueueProvider>.Instance);
@@ -35,13 +39,16 @@ public class OutboxQueueProviderTests
         await provider.QueueWork("some-workflow-instance-id", QueueType.Workflow);
 
         outbox.Verify(
-            o => o.PublishAsync(
-                OutboxQueueProvider.WorkflowQueueTopic, It.IsAny<object>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()),
+            o => o.PublishUnlessPendingAsync(
+                OutboxQueueProvider.WorkflowQueueTopic,
+                It.IsAny<object>(),
+                "some-workflow-instance-id",
+                It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
     [Fact]
-    public async Task QueueWork_WithEventType_PublishesToEventTopic()
+    public async Task QueueWork_WithEventType_PublishesToEventTopicUnlessPending()
     {
         var outbox = new Mock<IOutbox>();
         var provider = new OutboxQueueProvider(outbox.Object, NullLogger<OutboxQueueProvider>.Instance);
@@ -49,8 +56,8 @@ public class OutboxQueueProviderTests
         await provider.QueueWork("some-event-id", QueueType.Event);
 
         outbox.Verify(
-            o => o.PublishAsync(
-                OutboxQueueProvider.EventQueueTopic, It.IsAny<object>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()),
+            o => o.PublishUnlessPendingAsync(
+                OutboxQueueProvider.EventQueueTopic, It.IsAny<object>(), "some-event-id", It.IsAny<CancellationToken>()),
             Times.Once);
     }
 }

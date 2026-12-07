@@ -1256,7 +1256,8 @@ internal class OutboxQueueProvider(IOutbox outbox) : IQueueProvider
         var topic = queue == QueueType.Workflow
             ? "umbraco.automate.workflow.queue"
             : "umbraco.automate.workflow.events";
-        await outbox.PublishAsync(topic, new QueueMessage { Id = id, Queue = (int)queue });
+        // A message for this id still waiting to be claimed already covers the request
+        await outbox.PublishUnlessPendingAsync(topic, new QueueMessage { Id = id, Queue = (int)queue }, id, CancellationToken.None);
     }
 
     public Task<string?> DequeueWork(QueueType queue, CancellationToken ct)
@@ -1285,6 +1286,7 @@ This gives us:
 - **Single node**: behaves like WorkflowCore's default in-memory queue — minimal overhead (DB poll only)
 - **Multi-node**: optimistic claiming on the outbox table — each step executes on exactly one node, no distributed locking needed
 - **Same outbox infrastructure** as trigger dispatch — single table, single background service
+- **One pending message per workflow or event**: WorkflowCore's pollers queue every runnable workflow and unprocessed event on each poll, and skip one only while it sits in their in-process greylist (5 minutes, cleared every 30). Publishing only when no message for the id is pending stops copies piling up whenever the outbox falls behind
 - **No `SchedulingPublisher` gate** on WorkflowCore — all nodes participate in execution
 
 WorkflowCore's `IWorkflowHost` starts on every node:

@@ -416,8 +416,8 @@ public class UmbracoAutomateDbContext : DbContext
 
             entity.HasIndex(e => new { e.Topic, e.Status, e.NextRetryUtc });
             entity.HasIndex(e => new { e.Status, e.CreatedUtc });
-            // Non-unique index for idempotency lookups. Provider-specific migrations should add
-            // a unique filtered index (WHERE IdempotencyKey IS NOT NULL) for safety.
+            // Serves idempotency and pending-message lookups. It must stay non-unique: workflow
+            // queue messages reuse a key once the earlier message is claimed (InsertUnlessPendingAsync).
             entity.HasIndex(e => new { e.Topic, e.IdempotencyKey });
         });
 

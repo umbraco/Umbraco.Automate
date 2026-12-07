@@ -11,6 +11,16 @@ internal interface IOutboxStore
     Task InsertAsync(OutboxMessage message, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Inserts a new message unless an unclaimed <see cref="MessageStatus.Pending"/> message with the
+    /// same topic and <see cref="OutboxMessage.IdempotencyKey"/> exists. Messages claimed, completed
+    /// or failed don't count, so the key can be published again once the earlier one is claimed.
+    /// </summary>
+    /// <param name="message">The message to insert; its <see cref="OutboxMessage.IdempotencyKey"/> is required.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns><c>true</c> if the message was inserted; <c>false</c> if a pending one already covers it.</returns>
+    Task<bool> InsertUnlessPendingAsync(OutboxMessage message, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Claims the next available message for any of the given topics.
     /// Uses optimistic concurrency — only one instance wins the claim.
     /// </summary>
@@ -49,7 +59,8 @@ internal interface IOutboxStore
     Task CleanupCompletedAsync(TimeSpan olderThan, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gets the count of messages grouped by status.
+    /// Gets the count of messages grouped by status. Completed messages aren't counted, so the cost
+    /// doesn't grow with <see cref="OutboxOptions.CompletedRetention"/>.
     /// </summary>
     Task<OutboxStats> GetStatsAsync(CancellationToken cancellationToken);
 }
