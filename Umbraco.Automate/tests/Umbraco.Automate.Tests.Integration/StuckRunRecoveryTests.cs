@@ -30,6 +30,9 @@ public class StuckRunRecoveryTests : IDisposable
 
     private readonly EFCoreStuckRunRecovery _recovery;
 
+    // Runs recovery should treat as left behind: started before the recovery (this process) was created.
+    private static readonly DateTime StartedByPreviousProcessUtc = DateTime.UtcNow.AddHours(-1);
+
     public StuckRunRecoveryTests()
     {
         _serverRoleAccessor.Setup(r => r.CurrentServerRole).Returns(ServerRole.Single);
@@ -90,6 +93,23 @@ public class StuckRunRecoveryTests : IDisposable
         await using var db = _fixture.CreateContext();
         (await db.AutomationRuns.SingleAsync(r => r.Id == runId)).Status.ShouldBe((int)AutomationRunStatus.Failed);
         (await db.StepRuns.SingleAsync(sr => sr.RunId == runId)).Status.ShouldBe((int)StepRunStatus.Failed);
+    }
+
+    [Fact]
+    public async Task RecoverStuckRunsAsync_RunStartedByThisProcess_LeavesRunAndInstanceToExecute()
+    {
+        // The outbox can start runs while recovery is still working. Those runs are not stuck: the
+        // engine executes them once it starts, so failing them would drop their triggers.
+        var (runId, instanceId) = await SeedRunAsync(
+            AutomationRunStatus.Running, StepRunStatus.Pending, WorkflowStatus.Runnable,
+            runStartedUtc: DateTime.UtcNow);
+
+        await _recovery.RecoverStuckRunsAsync(CancellationToken.None);
+
+        await using var db = _fixture.CreateContext();
+        (await db.AutomationRuns.SingleAsync(r => r.Id == runId)).Status.ShouldBe((int)AutomationRunStatus.Running);
+        (await db.StepRuns.SingleAsync(sr => sr.RunId == runId)).Status.ShouldBe((int)StepRunStatus.Pending);
+        (await db.WorkflowInstances.SingleAsync(wi => wi.Id == instanceId)).Status.ShouldBe((int)WorkflowStatus.Runnable);
     }
 
     [Theory]
@@ -544,7 +564,8 @@ public class StuckRunRecoveryTests : IDisposable
         AutomationRunStatus runStatus,
         StepRunStatus stepStatus,
         WorkflowStatus instanceStatus,
-        DateTime? instanceCompleteTime = null)
+        DateTime? instanceCompleteTime = null,
+        DateTime? runStartedUtc = null)
     {
         var runId = Guid.NewGuid();
         var instanceId = Guid.NewGuid().ToString();
@@ -570,7 +591,7 @@ public class StuckRunRecoveryTests : IDisposable
             AutomationId = Guid.NewGuid(),
             AutomationVersion = 1,
             Status = (int)runStatus,
-            StartedUtc = DateTime.UtcNow,
+            StartedUtc = runStartedUtc ?? StartedByPreviousProcessUtc,
             InitiatedBy = "system",
             WorkflowInstanceId = instanceId,
         });
@@ -600,7 +621,7 @@ public class StuckRunRecoveryTests : IDisposable
             AutomationId = Guid.NewGuid(),
             AutomationVersion = 1,
             Status = (int)AutomationRunStatus.Pending,
-            StartedUtc = DateTime.UtcNow,
+            StartedUtc = StartedByPreviousProcessUtc,
             InitiatedBy = "system",
         });
 
