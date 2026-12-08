@@ -343,6 +343,45 @@ public class CreateContentActionTests
         result.Outcome.ShouldBe(CreateContentAction.OutcomeContentTypeNotFound);
     }
 
+    // The CMS refuses to create a document from an element type (#24346) but only in ContentEditingService.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteAsync_ContentTypeIsAnElementType_ReturnsValidationErrorWithoutCreating(bool underParent)
+    {
+        var contentTypeKey = Guid.NewGuid();
+        var parentKey = Guid.NewGuid();
+
+        // Allowed at the root and under the parent, so only the element check can refuse it.
+        var contentType = new Mock<IContentType>();
+        contentType.SetupGet(x => x.Alias).Returns("sharedBlock");
+        contentType.SetupGet(x => x.IsElement).Returns(true);
+        contentType.SetupGet(x => x.Variations).Returns(ContentVariation.Nothing);
+        contentType.SetupGet(x => x.AllowedAsRoot).Returns(true);
+        _contentTypeService.Setup(x => x.Get(contentTypeKey)).Returns(contentType.Object);
+        if (underParent)
+        {
+            _contentService.Setup(x => x.GetById(parentKey)).Returns(ParentAllowing(contentTypeKey));
+        }
+
+        var result = await _action.ExecuteAsync(
+            CreateContext(
+                new CreateContentSettings
+                {
+                    ParentKey = underParent ? parentKey.ToString() : null,
+                    ContentType = contentTypeKey.ToString(),
+                    Name = "New Page",
+                },
+                Guid.NewGuid()),
+            CancellationToken.None);
+
+        result.Status.ShouldBe(ActionResultStatus.Failed);
+        result.ErrorCategory.ShouldBe(StepRunErrorCategory.Validation);
+        _contentService.Verify(x => x.Create(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int>()), Times.Never);
+        _contentService.Verify(x => x.Create(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<int>()), Times.Never);
+        _contentService.Verify(x => x.Save(It.IsAny<IContent>(), It.IsAny<int?>(), It.IsAny<ContentScheduleCollection?>()), Times.Never);
+    }
+
     // The backoffice refuses a child type the parent's type doesn't allow; IContentService doesn't (#515).
     [Fact]
     public async Task ExecuteAsync_ParentTypeDoesNotAllowTheContentType_ReturnsValidationErrorWithoutCreating()
