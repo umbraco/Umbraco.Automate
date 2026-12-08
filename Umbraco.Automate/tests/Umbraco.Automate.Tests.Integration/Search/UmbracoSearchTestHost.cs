@@ -123,7 +123,8 @@ public sealed class UmbracoSearchTestHost : IDisposable
             objectType,
             names.Select(item => new Variation(item.Culture, null)).ToArray(),
             fields,
-            protectedFor is null ? null : new ContentProtection(protectedFor));
+            protectedFor is null ? null : new ContentProtection(protectedFor),
+            CancellationToken.None);
     }
 
     /// <summary>Waits until every index has processed and committed its queued writes.</summary>
