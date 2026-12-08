@@ -36,6 +36,8 @@ export class UaWorkspacesExistCondition
         // The generated client points at its default base URL until app.ts configures it, and this
         // runs from the constructor, so on a cold load wait for that first.
         await coreClientReady;
+        // The condition can be destroyed while it waits, which clears the host.
+        if (!this._host) return;
         const source = new UaWorkspaceCollectionServerDataSource(this._host);
         const { data } = await source.getCollection({ skip: 0, take: 1 });
         this.permitted = (data?.total ?? 0) > 0;
