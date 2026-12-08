@@ -5,6 +5,12 @@ All notable changes to Umbraco.Automate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.6.1](https://github.com/umbraco/Umbraco.Automate/compare/Umbraco.Automate@17.6.0...Umbraco.Automate@17.6.1) (2026-12-07)
+
+### fix
+
+* **trigger:** Leave credential and session headers out of webhook trigger output ([7874c88](https://github.com/umbraco/Umbraco.Automate/commit/7874c88d3a59fc6586ecce3e4a264733ae5174b5))
+
 ## [17.6.0](https://github.com/umbraco/Umbraco.Automate/compare/Umbraco.Automate@17.5.1...Umbraco.Automate@17.6.0) (2026-11-09)
 
 ### feat
