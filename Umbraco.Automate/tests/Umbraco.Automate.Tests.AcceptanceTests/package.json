@@ -20,7 +20,7 @@
     "typescript": "^5.8.3"
   },
   "dependencies": {
-    "@umbraco-cms/acceptance-test-helpers": "^19.0.0-rc1",
+    "@umbraco-cms/acceptance-test-helpers": "^19.0.0-rc3",
     "dotenv": "^16.5.0"
   }
 }
