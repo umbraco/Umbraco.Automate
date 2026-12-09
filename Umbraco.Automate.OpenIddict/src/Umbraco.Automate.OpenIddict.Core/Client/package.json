@@ -7,7 +7,7 @@
         "build": "tsc && vite build"
     },
     "dependencies": {
-        "@umbraco-cms/backoffice": "^19.0.0-rc5"
+        "@umbraco-cms/backoffice": "^19.0.0"
     },
     "devDependencies": {
         "typescript": "^5.9.2",

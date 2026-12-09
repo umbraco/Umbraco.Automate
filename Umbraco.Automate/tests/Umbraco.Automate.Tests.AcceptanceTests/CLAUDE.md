@@ -180,7 +180,7 @@ acceptance suite is deliberately **outside** the root workspaces, with its own l
 ## Keep the helper package aligned to the CMS range
 
 `@umbraco-cms/acceptance-test-helpers` is the one package here that must track `Umbraco.Cms.Core`
-in `Directory.Packages.props` (currently 19.0.0-rc5). It is pinned `^19.0.0-rc5` so it floats
+in `Directory.Packages.props` (currently 19.0.0). It is pinned `^19.0.0` so it floats
 within the major. A stale pin can drift helper behaviour against the running site. Bumping
 affects the **whole** suite — re-run everything after a bump.
 
