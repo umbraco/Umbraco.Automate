@@ -14,8 +14,8 @@
          Microsoft.CodeAnalysis.Common and CSharp to 5.9.0. Matching them clears NU1608. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" VersionOverride="5.9.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.Common" VersionOverride="5.9.0" />
-    <!-- Umbraco.Cms.Tests.Integration requires 18.11.0 or later; the shared central version is older. -->
-    <PackageReference Include="Microsoft.NET.Test.Sdk" VersionOverride="18.11.0" />
+    <!-- Umbraco.Cms.Tests.Integration requires 18.11.1 or later; the shared central version is older. -->
+    <PackageReference Include="Microsoft.NET.Test.Sdk" VersionOverride="18.11.1" />
   </ItemGroup>
 
   <ItemGroup>
