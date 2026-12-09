@@ -26,9 +26,10 @@ internal sealed class StubSearcher(IReadOnlyList<Guid> hits, UmbracoObjectTypes 
         AccessContext? accessContext = null,
         int skip = 0,
         int take = 10,
-        int maxSuggestions = 0)
+        int maxSuggestions = 0,
+        CancellationToken cancellationToken = default)
     {
-        Calls.Add(new SearchCall(indexAlias, query, filters?.ToList() ?? [], culture, accessContext, skip, take));
+        Calls.Add(new SearchCall(indexAlias, query, filters?.ToList() ?? [], culture, accessContext, skip, take, cancellationToken));
 
         var page = hits.Skip(skip).Take(take).Select(id => new Document(id, objectType)).ToList();
         return Task.FromResult(new SearchResult(hits.Count, page, []));
@@ -41,5 +42,6 @@ internal sealed class StubSearcher(IReadOnlyList<Guid> hits, UmbracoObjectTypes 
         string? Culture,
         AccessContext? AccessContext,
         int Skip,
-        int Take);
+        int Take,
+        CancellationToken CancellationToken);
 }
