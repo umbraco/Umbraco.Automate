@@ -5,6 +5,20 @@ All notable changes to Umbraco.Automate will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [19.0.0](https://github.com/umbraco/Umbraco.Automate/compare/Umbraco.Automate@19.0.0-rc1...Umbraco.Automate@19.0.0) (2026-12-09)
+
+### fix
+
+* **action:** Stop Find Content and Find Media searching as soon as the run is cancelled ([37d28f2](https://github.com/umbraco/Umbraco.Automate/commit/37d28f20d74671722d58f461518538b3cfedd7f8))
+* **action:** Refuse an element type in Create Content ([0ed353d](https://github.com/umbraco/Umbraco.Automate/commit/0ed353d5279419343ea206689cf8c2245a46ead7))
+* **trigger:** Leave credential and session headers out of webhook trigger output ([e46de6c](https://github.com/umbraco/Umbraco.Automate/commit/e46de6c13bcc089b6536dcb8715012317b14f619))
+* **ui:** Skip the workspaces check if the condition is gone ([74be98a](https://github.com/umbraco/Umbraco.Automate/commit/74be98a2ee4c140fce90c8cae2510a33e7ebe427))
+* **ui:** Wait for the API client before checking for workspaces ([bf2625e](https://github.com/umbraco/Umbraco.Automate/commit/bf2625ebcbdf74bce16ec182c68b3e01adac23dd))
+
+### Internal
+
+* Requires Umbraco CMS 19.0.0 or later.
+
 ## [19.0.0-rc1](https://github.com/umbraco/Umbraco.Automate/compare/Umbraco.Automate@18.5.1...Umbraco.Automate@19.0.0-rc1) (2026-11-12)
 
 ### ⚠ BREAKING CHANGE
