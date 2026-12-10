@@ -182,8 +182,18 @@ public sealed class CreateContentAction : ActionBase<CreateContentSettings, Crea
             });
         }
 
-        // The backoffice only creates a content type at the root when it allows that, and only
-        // a child type the parent's type allows. IContentService.Create checks neither.
+        // The backoffice refuses to create a document from an element type, only creates a content
+        // type at the root when it allows that, and only a child type the parent's type allows.
+        // IContentService.Create checks none of these.
+        if (contentType.IsElement)
+        {
+            return ActionResult.Failed(
+                new ArgumentException(
+                    $"Content type '{contentType.Alias}' is an element type, which can't be used to create content. " +
+                    "Pick a document type, or use the Create Element action."),
+                StepRunErrorCategory.Validation);
+        }
+
         if (atRoot && !contentType.AllowedAsRoot)
         {
             return ActionResult.Failed(

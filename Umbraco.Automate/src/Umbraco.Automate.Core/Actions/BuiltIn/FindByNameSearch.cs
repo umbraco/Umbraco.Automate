@@ -186,7 +186,7 @@ internal static class FindByNameSearch
     /// <param name="limit">The maximum number of matches to return.</param>
     /// <param name="loadMatches">Loads the matches for a page of hit keys, dropping keys that no longer resolve.</param>
     /// <param name="getName">Reads the name a match is checked against.</param>
-    /// <param name="cancellationToken">Checked before each page is fetched.</param>
+    /// <param name="cancellationToken">Checked before each page is fetched, and passed to <see cref="ISearcher.SearchAsync"/>.</param>
     internal static async Task<FindByNameSearchResult<TMatch>> SearchAsync<TMatch>(
         ISearcher searcher,
         string indexAlias,
@@ -224,7 +224,8 @@ internal static class FindByNameSearch
                 culture: culture,
                 accessContext: null,
                 skip: skip,
-                take: pageSize);
+                take: pageSize,
+                cancellationToken: cancellationToken);
 
             var hits = page.Documents.ToList();
             if (hits.Count == 0)

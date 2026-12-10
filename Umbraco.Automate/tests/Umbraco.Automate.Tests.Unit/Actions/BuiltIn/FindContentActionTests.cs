@@ -138,6 +138,17 @@ public class FindContentActionTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_CancellationToken_ReachesTheSearcher()
+    {
+        var searcher = UseSearcher([]);
+        using var cts = new CancellationTokenSource();
+
+        await _action.ExecuteAsync(CreateContext(new FindContentSettings { Name = "Home" }), cts.Token);
+
+        searcher.Calls.Single().CancellationToken.ShouldBe(cts.Token);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_CultureInDifferentCase_SearchesTheLanguagesOwnSpelling()
     {
         var searcher = UseSearcher([]);
@@ -366,7 +377,7 @@ public class FindContentActionTests
             .Setup(s => s.SearchAsync(
                 It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<IEnumerable<Filter>?>(), It.IsAny<IEnumerable<Facet>?>(),
                 It.IsAny<IEnumerable<Sorter>?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AccessContext?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>()))
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("index unavailable"));
         _searcherResolver.Setup(r => r.GetSearcher(It.IsAny<string>())).Returns(searcher.Object);
 

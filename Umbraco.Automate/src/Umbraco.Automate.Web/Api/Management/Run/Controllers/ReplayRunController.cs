@@ -6,6 +6,7 @@ using Umbraco.Automate.Core.Automations;
 using Umbraco.Automate.Core.Execution;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Triggers;
+using Umbraco.Automate.Core.Triggers.BuiltIn;
 using Umbraco.Cms.Api.Common.Builders;
 
 namespace Umbraco.Automate.Web.Api.Management.Run.Controllers;
@@ -97,7 +98,9 @@ public sealed class ReplayRunController : RunControllerBase
         Dictionary<string, object?>? triggerData = null;
         if (!string.IsNullOrEmpty(run.TriggerData))
         {
-            triggerData = Core.Dispatch.JsonOptions.DeserializeToUnwrappedDictionary(run.TriggerData);
+            // Runs stored before these headers were left out of webhook output may still carry them.
+            var storedTriggerData = WebhookExcludedHeaders.RemoveFromTriggerData(run.TriggerData) ?? run.TriggerData;
+            triggerData = Core.Dispatch.JsonOptions.DeserializeToUnwrappedDictionary(storedTriggerData);
         }
 
         try

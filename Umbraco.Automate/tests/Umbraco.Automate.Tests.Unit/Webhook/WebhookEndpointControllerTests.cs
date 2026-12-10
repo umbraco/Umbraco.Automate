@@ -287,6 +287,62 @@ public class WebhookEndpointControllerTests
     }
 
     [Fact]
+    public async Task Webhook_output_excludes_credential_headers()
+    {
+        // Cookie and authorization headers belong to the caller, not to the automation's steps.
+        var automation = CreateAutomationWithSecret("tok");
+        _automationService.Setup(s => s.GetAutomationAsync(automation.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(automation);
+
+        var headers = _controller.ControllerContext.HttpContext.Request.Headers;
+        headers["X-Webhook-Secret"] = "tok";
+        headers["Cookie"] = "session=abc";
+        headers["AUTHORIZATION"] = "Bearer abc";
+        headers["proxy-authorization"] = "Basic abc";
+        headers["X-Request-Id"] = "abc";
+        headers["X-Custom-Header"] = "custom";
+
+        var captured = CaptureDispatchedOutput();
+
+        var result = await _controller.ReceiveWebhook(automation.Id, CancellationToken.None);
+
+        result.ShouldBeOfType<AcceptedResult>();
+        captured().ShouldNotBeNull();
+        captured()!.Headers.Keys.ShouldNotContain(k => k.Equals("Cookie", StringComparison.OrdinalIgnoreCase));
+        captured()!.Headers.Keys.ShouldNotContain(k => k.Equals("Authorization", StringComparison.OrdinalIgnoreCase));
+        captured()!.Headers.Keys.ShouldNotContain(k => k.Equals("Proxy-Authorization", StringComparison.OrdinalIgnoreCase));
+        captured()!.Headers.Keys.ShouldNotContain(k => k.Equals("X-Webhook-Secret", StringComparison.OrdinalIgnoreCase));
+        captured()!.Headers["X-Request-Id"].ShouldBe("abc");
+        captured()!.Headers["X-Custom-Header"].ShouldBe("custom");
+    }
+
+    [Fact]
+    public async Task Webhook_output_excludes_credential_headers_for_hmac_webhooks_that_still_validate()
+    {
+        var key = "hmac-secret-key";
+        var automation = CreateAutomation(
+            authenticatorAlias: HmacSha256WebhookAuthenticator.WellKnownAlias,
+            authenticatorSettings: new HmacSha256WebhookAuthenticatorSettings { SigningKey = key });
+        _automationService.Setup(s => s.GetAutomationAsync(automation.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(automation);
+
+        var body = """{"event":"test"}""";
+        SetRequestBody(body);
+        var headers = _controller.ControllerContext.HttpContext.Request.Headers;
+        headers["X-Webhook-Signature"] = $"sha256={ComputeHmacSha256(body, key)}";
+        headers["Cookie"] = "session=abc";
+
+        var captured = CaptureDispatchedOutput();
+
+        var result = await _controller.ReceiveWebhook(automation.Id, CancellationToken.None);
+
+        result.ShouldBeOfType<AcceptedResult>();
+        captured()!.Headers.Keys.ShouldNotContain("Cookie");
+        captured()!.Headers.Keys.ShouldNotContain("X-Webhook-Signature");
+        captured()!.Body.ShouldBe(body);
+    }
+
+    [Fact]
     public async Task ReceiveWebhook_ServerBodySizeLimitTripped_Returns413()
     {
         // The limit set before routing makes the server throw on a read past it.

@@ -22,14 +22,16 @@ namespace Umbraco.Automate.Tests.Integration.Search;
 /// and Find Media queries run against the provider's real field definitions and analyzers.
 /// </summary>
 /// <remarks>
-/// The provider's registration helpers and Lucene field configuration are internal to the CMS
-/// package, so the field configuration type is resolved by name. If a CMS release renames it
-/// the host fails to build, which is the signal to re-check this wiring against the CMS tests.
+/// The provider's registration helper is internal to the CMS package, so it is invoked by name.
+/// If a CMS release renames it the host throws on construction, which is the signal to re-check
+/// this wiring against the CMS tests.
 /// </remarks>
 public sealed class UmbracoSearchTestHost : IDisposable
 {
-    private const string FieldConfigurationType =
-        "Umbraco.Cms.Search.Provider.Examine.Configuration.ConfigureIndexOptions";
+    private const string ProviderRegistrationType =
+        "Umbraco.Cms.Search.Provider.Examine.DependencyInjection.ServiceCollectionExtensions";
+
+    private const string ProviderRegistrationMethod = "AddExamineSearchProviderServices";
 
     private static readonly string[] IndexAliases =
     [
@@ -43,12 +45,15 @@ public sealed class UmbracoSearchTestHost : IDisposable
 
     public UmbracoSearchTestHost()
     {
-        var configurationType = typeof(Searcher).Assembly.GetType(FieldConfigurationType, throwOnError: true)!;
-
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddExamine();
-        services.ConfigureOptions(configurationType);
+        AddProviderServices(services);
+
+        // The provider registers these in its Umbraco builder extension, not in the helper above.
+        services.AddSingleton<IActiveIndexManager, SingleIndexManager>();
+        services.AddSingleton(Options.Create(new FieldOptions { Fields = [] }));
+        services.AddSingleton(Options.Create(new SearcherOptions()));
+
         services.AddSingleton<InMemoryDirectoryFactory>();
         foreach (var alias in IndexAliases)
         {
@@ -57,10 +62,21 @@ public sealed class UmbracoSearchTestHost : IDisposable
 
         _services = services.BuildServiceProvider();
 
-        var examineManager = _services.GetRequiredService<IExamineManager>();
-        var activeIndexManager = new SingleIndexManager();
-        _indexer = new Indexer(examineManager, Options.Create(new FieldOptions { Fields = [] }), activeIndexManager);
-        Searcher = new Searcher(examineManager, Options.Create(new SearcherOptions()), activeIndexManager);
+        _indexer = _services.GetRequiredService<IIndexer>();
+        Searcher = _services.GetRequiredService<Umbraco.Cms.Core.Search.ISearcher>();
+    }
+
+    // The helper is internal to the CMS package, so it is invoked by name. It registers Examine, the
+    // indexer and searcher (with their stop-word detector) and the field configuration.
+    private static void AddProviderServices(IServiceCollection services)
+    {
+        var method = typeof(Searcher).Assembly
+            .GetType(ProviderRegistrationType)
+            ?.GetMethod(ProviderRegistrationMethod, [typeof(IServiceCollection)])
+            ?? throw new InvalidOperationException(
+                $"{ProviderRegistrationType}.{ProviderRegistrationMethod}(IServiceCollection) was not found in the Examine search provider; " +
+                "re-check this host against the CMS's own provider tests.");
+        method.Invoke(null, [services]);
     }
 
     /// <summary>Gets the provider's searcher, serving every index alias.</summary>
@@ -107,7 +123,8 @@ public sealed class UmbracoSearchTestHost : IDisposable
             objectType,
             names.Select(item => new Variation(item.Culture, null)).ToArray(),
             fields,
-            protectedFor is null ? null : new ContentProtection(protectedFor));
+            protectedFor is null ? null : new ContentProtection(protectedFor),
+            CancellationToken.None);
     }
 
     /// <summary>Waits until every index has processed and committed its queued writes.</summary>
