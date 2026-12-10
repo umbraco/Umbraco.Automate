@@ -44,17 +44,18 @@ are never forward-merged** — never root a v17 branch on anything from v18, and
 `vN/{feature,release,hotfix}/*` or `claude/*`. A workspace on a branch outside that set cannot
 be pushed, so treat an off-pattern branch as an error rather than creating a tree for it.
 
-**Package feeds need no credentials.** `NuGet.config` and `.npmrc` are both committed and point
-at public feeds (nuget.org, MyGet `umbracoprereleases`, MyGet `umbraconightly`). A worktree gets
-them from the checkout. **Never** add a feed, a token or a `packageSourceCredentials` block here.
+**Package feeds need no credentials.** `NuGet.config` is committed and points at a public feed
+(nuget.org, on every line from v19; v17 and v18 also list MyGet `umbracoprereleases` and
+`umbraconightly`). There is no committed `.npmrc`; npm uses the public registry. A worktree gets
+the config from the checkout. **Never** add a feed, a token or a `packageSourceCredentials` block here.
 
 **No database to provision.** The integration tests are self-contained — `azure-pipelines.yml`
 runs `dotnet test Umbraco.Automate.slnx` with no SQL service and no container. A plain worktree
 is therefore full CI parity, and `prepare` **MUST NOT** stand up a database, a container or a
 demo site.
 
-**The demo site is not part of a loop workspace.** `.worktreeinclude` copies `demos/v18/` for a
-human's interactive worktree, but the loops only build and test. Skip it — see `prepare` step 4.
+**The demo site is not part of a loop workspace.** `.worktreeinclude` copies the line's `demos/vN/`
+for a human's interactive worktree, but the loops only build and test. Skip it — see `prepare` step 4.
 
 ## Action: `prepare`
 

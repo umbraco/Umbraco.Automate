@@ -1,7 +1,7 @@
 {
   "version": 1,
   "lines": {
-    "live": ["v17", "v18"],
+    "live": ["v17", "v18", "v19"],
     "primary": "v18",
     "port_order": "downward"
   }
