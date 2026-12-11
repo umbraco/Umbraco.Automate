@@ -175,6 +175,10 @@ public class UmbracoAutomateDbContext : DbContext
 
             entity.HasIndex(e => e.RunId);
             entity.HasIndex(e => new { e.RunId, e.StepId });
+
+            // Startup recovery reads the runs with a step in a durable status; without this it
+            // scans every step run, inputs and outputs included, and times out on a large table.
+            entity.HasIndex(e => new { e.Status, e.RunId });
         });
 
         // WorkflowCore persistence tables
