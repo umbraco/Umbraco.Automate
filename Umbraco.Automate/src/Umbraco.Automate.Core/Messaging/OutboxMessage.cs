@@ -18,8 +18,10 @@ internal sealed class OutboxMessage
     public required string Body { get; set; }
 
     /// <summary>
-    /// Optional idempotency key. When set, the outbox store enforces uniqueness
-    /// per topic+key to prevent duplicate message processing.
+    /// Optional key. With <see cref="IOutboxStore.InsertAsync"/> it is an idempotency key: a second
+    /// message with the same topic and key is never inserted. With
+    /// <see cref="IOutboxStore.InsertUnlessPendingAsync"/> it only has to be unique among pending
+    /// messages, so the same key recurs once each earlier message is claimed.
     /// </summary>
     public string? IdempotencyKey { get; set; }
 
