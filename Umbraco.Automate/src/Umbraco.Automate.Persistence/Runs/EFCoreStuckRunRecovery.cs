@@ -64,6 +64,12 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<EFCoreStuckRunRecovery> _logger;
 
+    // Only runs started before this process began starting up were left behind by a previous one. The
+    // outbox can create runs while recovery is still reading and updating, and those must be left for
+    // the engine to execute. This singleton is resolved when the hosted services are built, before
+    // any of them starts, so before this process can create a run.
+    private readonly DateTime _processStartingUtc;
+
     public EFCoreStuckRunRecovery(
         IDbContextFactory<UmbracoAutomateDbContext> dbContextFactory,
         IServerRoleAccessor serverRoleAccessor,
@@ -76,6 +82,7 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
         _lockOptions = lockOptions;
         _timeProvider = timeProvider;
         _logger = logger;
+        _processStartingUtc = timeProvider.GetUtcNow().UtcDateTime;
     }
 
     public async Task RecoverStuckRunsAsync(CancellationToken cancellationToken)
@@ -94,7 +101,7 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
 
         // 1. Recover stuck runs and their step runs — but only when no other node is live to carry
         //    them on (see class remarks).
-        var stuckRuns = await ReadCandidateRunsAsync(db, cancellationToken);
+        var stuckRuns = await ReadCandidateRunsAsync(db, _processStartingUtc, cancellationToken);
         var stoppedNodeIds = new List<Guid>();
 
         if (stuckRuns.Count > 0)
@@ -122,7 +129,7 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
             else if (liveness.Waited)
             {
                 // Runs finish while we wait, so the candidates read before it are stale: read them again.
-                stuckRuns = await ReadCandidateRunsAsync(db, cancellationToken);
+                stuckRuns = await ReadCandidateRunsAsync(db, _processStartingUtc, cancellationToken);
             }
         }
 
@@ -242,7 +249,7 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
     }
 
     private static async Task<List<StuckRun>> ReadCandidateRunsAsync(
-        UmbracoAutomateDbContext db, CancellationToken cancellationToken)
+        UmbracoAutomateDbContext db, DateTime startedBeforeUtc, CancellationToken cancellationToken)
     {
         // Exclude runs that have steps in a durable status (Sleeping, WaitingForInput) —
         // WorkflowCore will resume these naturally via its persistence mechanism.
@@ -262,6 +269,7 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
 
         return await db.AutomationRuns
             .Where(r => NonTerminalStatuses.Contains(r.Status)
+                && (r.StartedUtc == null || r.StartedUtc < startedBeforeUtc)
                 && !durableRunIds.Contains(r.Id)
                 && !unroutedEventRunIds.Contains(r.Id))
             .Select(r => new StuckRun(r.Id, r.WorkflowInstanceId))
