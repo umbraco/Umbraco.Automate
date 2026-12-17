@@ -52,11 +52,11 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
 
 ## Nodes
 
-- [ ] **T6** - story: LTR-1 (AC9), LTR-7 (AC2). Move `canvas/canvas.styles.css` to logical properties (`inset-inline-*`, `padding-inline-*`, `border-inline-start` for the stripe, the "+" button), add the exit-row rules that `NodeExitRows` will use, and remove the bottom-pair rules (30% / 70%).
+- [x] **T6** - story: LTR-1 (AC9), LTR-7 (AC2). Move `canvas/canvas.styles.css` to logical properties (`inset-inline-*`, `padding-inline-*`, `border-inline-start` for the stripe, the "+" button), add the exit-row rules that `NodeExitRows` will use, and remove the bottom-pair rules (30% / 70%).
   Acceptance: the frontend builds; Switch and outcome rows look as they do today in LTR on the demo site.
   depends-on: none. parallel-group: A
 
-- [ ] **T7** - story: LTR-1 (AC3–AC8), LTR-9 (AC1, Body and Done). Add `canvas/nodes/NodeExitRows.tsx` (label, end-side handle, "+" per row) and move `IfNode`, `ApprovalNode`, `ContainerNode`, `SwitchNode` and `ActionOutcomeExits` onto it. Their target handles move to the start side. Handle ids don't change. Add the Body and Done keys to `lang/en.ts`; True, False, Approved and Rejected reuse `exitTrue`/`exitFalse`/`exitApproved`/`exitRejected`.
+- [ ] **T7** - story: LTR-1 (AC3–AC8), LTR-9 (AC1, Body and Done). Add `canvas/nodes/NodeExitRows.tsx` (label, end-side handle, "+" per row) and move `IfNode`, `ApprovalNode`, `ContainerNode`, `SwitchNode` and `ActionOutcomeExits` onto it. Their target handles move to the start side. Handle ids don't change. Add the Body and Done keys to `lang/en.ts`; True, False, Approved and Rejected reuse `exitTrue`/`exitFalse`/`exitApproved`/`exitRejected`. Rows keep the `.ua-node__switch-case` / `.ua-node__switch-case-label` classes. In `canvas/canvas.styles.css`, delete `.ua-node__handle-labels*` and drop the `ua-node__add-action--right` class and its rule.
   Acceptance: LTR-1 AC3–AC8 go green, and LTR-9 AC1 for Body and Done.
   depends-on: T1, T3, T6. parallel-group: C
 
@@ -70,7 +70,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
   - `<Controls>` at the inline-start bottom corner, `<MiniMap>` at the inline-end.
   - A Tidy up `ControlButton` (`icon-wand`, `title` and `aria-label` from `uaCanvas_tidyUp`), hidden when `readOnly`. It measures nodes and exit rows (`internals.handleBounds`), calls `layoutAutomation()`, sets the nodes through `toFlowPosition`, emits through `onCanvasChange` like a drag, then fits the view.
   - `ua-automation-canvas` gets a public `tidyUp()` that does the same, for the notice.
-  Add `uaCanvas_tidyUp` to `lang/en.ts`.
+  Add `uaCanvas_tidyUp` to `lang/en.ts`. In `canvas/canvas.styles.css`, delete the legacy `.ua-node:has(> .react-flow__handle-bottom) > .ua-node__add-action` rule, since no node renders a bottom source handle after T7 and T8.
   Acceptance: LTR-2 AC2, LTR-4 AC1–AC8, LTR-5 AC1–AC5, LTR-7 AC5 and AC6, and LTR-9 AC2 go green.
   depends-on: T4, T5, T7, T8
 
