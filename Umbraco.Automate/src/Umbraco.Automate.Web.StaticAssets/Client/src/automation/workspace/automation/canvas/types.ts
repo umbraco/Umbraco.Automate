@@ -48,8 +48,14 @@ export interface CatalogueLookupEntry {
     hasDynamicOutcomes?: boolean;
 }
 
+/** The reading direction of the canvas, from the user's language. */
+export type CanvasDirection = "ltr" | "rtl";
+
 export interface CanvasState {
-    viewport: { x: number; y: number; zoom: number };
+    /** `"horizontal"` marks the left-to-right layout. A missing value means an old top-to-bottom layout. */
+    layout?: "horizontal";
+    /** `direction` is the direction the viewport was saved in; a viewport is wrong in the other direction. */
+    viewport: { x: number; y: number; zoom: number; direction?: CanvasDirection };
     triggerPosition?: { x: number; y: number };
 }
 
