@@ -16,15 +16,21 @@ public class GetConnectionsActionTests
     private readonly Connection _skodaA = CreateConnection("Skoda - Vehicle A", "skoda");
     private readonly Connection _github = CreateConnection("GitHub", "github");
     private readonly Connection _otherWorkspaceSkoda = CreateConnection("Skoda - Other workspace", "skoda");
+    private readonly Connection _uninstalled = CreateConnection("Uninstalled provider", "uninstalled");
 
     public GetConnectionsActionTests()
     {
         _connectionService.Setup(s => s.GetAllConnectionsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([_skodaB, _github, _otherWorkspaceSkoda, _skodaA]);
+            .ReturnsAsync([_skodaB, _github, _otherWorkspaceSkoda, _skodaA, _uninstalled]);
+
+        // "uninstalled" is deliberately not registered, as if its package had been removed.
+        var connectionTypes = new ConnectionTypeCollection(
+            () => [CreateConnectionType("skoda"), CreateConnectionType("github"), CreateConnectionType("slack")]);
 
         _action = new GetConnectionsAction(
             new ActionInfrastructure(Mock.Of<IEditableModelResolver>()),
-            _connectionService.Object);
+            _connectionService.Object,
+            connectionTypes);
     }
 
     [Fact]
@@ -102,6 +108,50 @@ public class GetConnectionsActionTests
 
         output.Connections.ShouldNotContain(c => c.Id == _otherWorkspaceSkoda.Id);
         output.Connections.ShouldHaveSingleItem().Id.ShouldBe(_skodaA.Id);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SkipsConnectionsWhoseTypeIsNotRegistered()
+    {
+        var output = await ExecuteAsync(new GetConnectionsSettings(), _github.Id, _uninstalled.Id);
+
+        output.Connections.ShouldHaveSingleItem().Id.ShouldBe(_github.Id);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_Matches_LogsTheCountAndType()
+    {
+        var context = CreateContext(
+            new GetConnectionsSettings { ConnectionType = "skoda" },
+            CreateExecutionContext([_skodaA.Id, _skodaB.Id]));
+
+        await _action.ExecuteAsync(context, CancellationToken.None);
+
+        context.LogEntries.ShouldHaveSingleItem().Message.ShouldBe("Found 2 connections of type 'skoda'");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_NoMatches_LogsWhy()
+    {
+        var context = CreateContext(
+            new GetConnectionsSettings { ConnectionType = "slack" },
+            CreateExecutionContext([_github.Id]));
+
+        await _action.ExecuteAsync(context, CancellationToken.None);
+
+        context.LogEntries.ShouldHaveSingleItem().Message
+            .ShouldBe("No connections of type 'slack' found in this workspace's allowed connections");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WorkspaceWithoutConnections_LogsWhy()
+    {
+        var context = CreateContext(new GetConnectionsSettings(), CreateExecutionContext([]));
+
+        await _action.ExecuteAsync(context, CancellationToken.None);
+
+        context.LogEntries.ShouldHaveSingleItem().Message
+            .ShouldBe("No connections found: this workspace has no allowed connections");
     }
 
     [Fact]
@@ -183,6 +233,9 @@ public class GetConnectionsActionTests
         InitiatorType = "Manual",
         AllowedConnections = allowedConnections,
     };
+
+    private static IConnectionType CreateConnectionType(string alias)
+        => Mock.Of<IConnectionType>(t => t.Alias == alias);
 
     private static Connection CreateConnection(string name, string type) => new()
     {
