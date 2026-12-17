@@ -344,7 +344,9 @@ steps.
   exited, and prints the end of the site's logs on a failure. Umbraco.Build's `demo-site.yml`
   starts and waits in one go, which is why these two steps are Automate's own; its `stop` is used.
 - **Runs on Windows (`windows-2025`, see `azure-pipelines.yml`) against SQL Server LocalDB, not
-  SQLite.** It overrides the
+  SQLite.** The legs run on the DXP agent pool `mdop-live-dxp` (its `windows-2025` alias is plain
+  Windows Server 2025, as on hosted agents), or on Microsoft-hosted agents when a run is queued
+  with `useDxpAgentPool` off. It overrides the
   scaffold's connection string with `CONNECTIONSTRINGS__UMBRACODBDSN` and its provider name.
   Automate shares that connection (`UseNamedConnectionString = umbracoDbDSN`), so both move.
   The reason is a CMS deadlock on SQLite. The CMS cache-instruction sync job and an
