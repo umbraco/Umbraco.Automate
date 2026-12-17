@@ -11,8 +11,9 @@ namespace Umbraco.Automate.Core.Triggers.BuiltIn;
 /// <remarks>
 /// Umbraco also raises <see cref="RelationSavedNotification"/> (with
 /// <see cref="RelationSavedNotification.IsAutomatic"/> set) when saving content, media or
-/// members adds reference-tracking relations. Those are skipped unless
-/// <see cref="RelationSavedTriggerSettings.IncludeAutomaticRelations"/> is enabled.
+/// members adds reference-tracking relations. Those are skipped in <see cref="MapEvent"/>,
+/// before anything is written to the outbox, as they would otherwise fire on most content
+/// edits.
 /// </remarks>
 [Trigger("umbracoAutomate.relationSaved", "Relation Saved",
     Description = "Fires when a relation is saved.",
@@ -36,19 +37,24 @@ public sealed class RelationSavedTrigger
     /// <inheritdoc />
     public override IEnumerable<TriggerEvent> MapEvent(RelationSavedNotification notification)
     {
+        if (notification.IsAutomatic)
+        {
+            yield break;
+        }
+
         foreach (var relation in notification.SavedEntities)
         {
             yield return new TriggerEvent<RelationSavedTriggerOutput>
             {
                 TriggerAlias = Alias,
                 InitiatorType = TriggerInitiatorType.System,
-                // IRelation has no CMS VersionId — UpdateDate advances per save and is the
-                // only stable distinguisher between legitimate sequential saves of the
-                // same relation.
+                // IRelation has no CMS VersionId, so UpdateDate separates sequential saves.
+                // Relations have no stored GUID either: Key is generated per instance, so it
+                // is only stable within this notification.
                 IdempotencyKey = GenerateVersionlessIdempotencyKey(relation.Key, relation.UpdateDate),
                 Output = new RelationSavedTriggerOutput
                 {
-                    Key = relation.Key,
+                    Id = relation.Id,
                     RelationTypeKey = relation.RelationType.Key,
                     ChildId = relation.ChildId,
                     ChildKey = RelationEntityKeyResolver.ResolveEntityKey(_idKeyMap, relation.ChildId, relation.ChildObjectType),
@@ -58,13 +64,8 @@ public sealed class RelationSavedTrigger
                     ParentObjectTypeKey = relation.ParentObjectType,
                     Comment = relation.Comment,
                     IsNew = relation.CreateDate == relation.UpdateDate,
-                    IsAutomatic = notification.IsAutomatic,
                 },
             };
         }
     }
-
-    /// <inheritdoc />
-    protected override bool CanHandle(RelationSavedTriggerOutput output, RelationSavedTriggerSettings? settings)
-        => !output.IsAutomatic || settings?.IncludeAutomaticRelations == true;
 }

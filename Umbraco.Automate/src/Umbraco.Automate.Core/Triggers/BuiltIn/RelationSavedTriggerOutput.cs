@@ -6,14 +6,9 @@ namespace Umbraco.Automate.Core.Triggers.BuiltIn;
 public sealed class RelationSavedTriggerOutput
 {
     /// <summary>
-    /// Gets the relation's unique key.
+    /// Gets the relation's ID.
     /// </summary>
-    /// <remarks>
-    /// For automatic relations (<see cref="IsAutomatic"/> is <c>true</c>) Umbraco builds
-    /// fresh relation objects after a bulk insert, so this key does not match the key of
-    /// the stored relation.
-    /// </remarks>
-    public Guid Key { get; init; }
+    public int Id { get; init; }
 
     /// <summary>
     /// Gets the relation type's unique key.
@@ -62,11 +57,4 @@ public sealed class RelationSavedTriggerOutput
     /// guarantee should re-fetch.
     /// </summary>
     public bool IsNew { get; init; }
-
-    /// <summary>
-    /// Gets a value indicating whether the relation was saved automatically by Umbraco
-    /// as a side-effect of saving content, media or members (reference tracking),
-    /// rather than explicitly via the relation service.
-    /// </summary>
-    public bool IsAutomatic { get; init; }
 }

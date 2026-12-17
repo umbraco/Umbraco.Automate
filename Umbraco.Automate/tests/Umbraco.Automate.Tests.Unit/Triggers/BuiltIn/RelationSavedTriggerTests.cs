@@ -43,21 +43,13 @@ public class RelationSavedTriggerTests
         => _trigger.OutputType.ShouldBe(typeof(RelationSavedTriggerOutput));
 
     [Fact]
-    public void HasSettingsSchema()
-    {
-        var schema = _trigger.GetSettingsSchema();
-        schema.ShouldNotBeNull();
-        schema.Fields.ShouldContain(f => f.PropertyName == "IncludeAutomaticRelations");
-    }
-
-    [Fact]
     public void HasOutputProperties()
     {
         var schema = _trigger.GetOutputSchema();
         schema.ShouldNotBeNull();
         var properties = schema.GetKeyword<PropertiesKeyword>()?.Properties;
         properties.ShouldNotBeNull();
-        properties.Keys.ShouldContain("key");
+        properties.Keys.ShouldContain("id");
         properties.Keys.ShouldContain("relationTypeKey");
         properties.Keys.ShouldContain("childId");
         properties.Keys.ShouldContain("childKey");
@@ -67,7 +59,6 @@ public class RelationSavedTriggerTests
         properties.Keys.ShouldContain("parentObjectTypeKey");
         properties.Keys.ShouldContain("comment");
         properties.Keys.ShouldContain("isNew");
-        properties.Keys.ShouldContain("isAutomatic");
     }
 
     [Fact]
@@ -100,7 +91,6 @@ public class RelationSavedTriggerTests
     [Fact]
     public void MapEvent_MapsAllOutputFields()
     {
-        var key = Guid.NewGuid();
         var relationTypeKey = Guid.NewGuid();
         var parentKey = Guid.NewGuid();
         var childKey = Guid.NewGuid();
@@ -110,13 +100,14 @@ public class RelationSavedTriggerTests
         _idKeyMap.Setup(m => m.GetKeyForId(20, UmbracoObjectTypes.Media)).Returns(Attempt.Succeed(childKey));
 
         var relation = CreateRelation(
-            key,
+            Guid.NewGuid(),
             relationTypeKey,
             parentId: 10,
             childId: 20,
             parentObjectType: parentObjectType,
             childObjectType: childObjectType,
-            comment: "a comment");
+            comment: "a comment",
+            id: 42);
 
         var notification = new RelationSavedNotification(new[] { relation }, new EventMessages());
 
@@ -125,7 +116,7 @@ public class RelationSavedTriggerTests
             .ShouldBeOfType<TriggerEvent<RelationSavedTriggerOutput>>()
             .Output;
 
-        output.Key.ShouldBe(key);
+        output.Id.ShouldBe(42);
         output.RelationTypeKey.ShouldBe(relationTypeKey);
         output.ParentId.ShouldBe(10);
         output.ParentKey.ShouldBe(parentKey);
@@ -134,7 +125,6 @@ public class RelationSavedTriggerTests
         output.ParentObjectTypeKey.ShouldBe(parentObjectType);
         output.ChildObjectTypeKey.ShouldBe(childObjectType);
         output.Comment.ShouldBe("a comment");
-        output.IsAutomatic.ShouldBeFalse();
     }
 
     [Fact]
@@ -173,23 +163,18 @@ public class RelationSavedTriggerTests
         _idKeyMap.Verify(m => m.GetKeyForId(It.IsAny<int>(), It.IsAny<UmbracoObjectTypes>()), Times.Never);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void MapEvent_MapsIsAutomaticFromNotification(bool isAutomatic)
+    [Fact]
+    public void MapEvent_AutomaticNotification_ProducesNoEvents()
     {
+        // Reference-tracking relations raised by content, media or member saves are skipped
+        // before they reach the outbox.
         var relation = CreateRelation(Guid.NewGuid(), Guid.NewGuid(), 1, 2);
         var notification = new RelationSavedNotification(new[] { relation }, new EventMessages())
         {
-            IsAutomatic = isAutomatic,
+            IsAutomatic = true,
         };
 
-        var output = _trigger.MapEvent(notification)
-            .ShouldHaveSingleItem()
-            .ShouldBeOfType<TriggerEvent<RelationSavedTriggerOutput>>()
-            .Output;
-
-        output.IsAutomatic.ShouldBe(isAutomatic);
+        _trigger.MapEvent(notification).ShouldBeEmpty();
     }
 
     [Fact]
@@ -254,25 +239,8 @@ public class RelationSavedTriggerTests
     [Fact]
     public void CanHandle_NoSettings_ReturnsTrue()
     {
-        var output = new RelationSavedTriggerOutput { Key = Guid.NewGuid(), RelationTypeKey = Guid.NewGuid() };
+        var output = new RelationSavedTriggerOutput { Id = 1, RelationTypeKey = Guid.NewGuid() };
         ((ITrigger)_trigger).CanHandle(output, null).ShouldBeTrue();
-    }
-
-    [Theory]
-    [InlineData(false, null, true)]
-    [InlineData(false, false, true)]
-    [InlineData(false, true, true)]
-    [InlineData(true, null, false)]
-    [InlineData(true, false, false)]
-    [InlineData(true, true, true)]
-    public void CanHandle_RespectsIncludeAutomaticRelations(bool isAutomatic, bool? includeAutomatic, bool expected)
-    {
-        var output = new RelationSavedTriggerOutput { Key = Guid.NewGuid(), IsAutomatic = isAutomatic };
-        var settings = includeAutomatic is null
-            ? null
-            : new RelationSavedTriggerSettings { IncludeAutomaticRelations = includeAutomatic.Value };
-
-        ((ITrigger)_trigger).CanHandle(output, settings).ShouldBe(expected);
     }
 
     internal static IRelation CreateRelation(
@@ -283,7 +251,8 @@ public class RelationSavedTriggerTests
         Guid? parentObjectType = null,
         Guid? childObjectType = null,
         string? comment = null,
-        bool isNew = false)
+        bool isNew = false,
+        int id = 0)
     {
         var relationType = new Mock<IRelationType>();
         relationType.SetupGet(rt => rt.Key).Returns(relationTypeKey);
@@ -294,6 +263,7 @@ public class RelationSavedTriggerTests
 
         var relation = new Mock<IRelation>();
         relation.SetupGet(r => r.Key).Returns(key);
+        relation.SetupGet(r => r.Id).Returns(id);
         relation.SetupGet(r => r.RelationType).Returns(relationType.Object);
         relation.SetupGet(r => r.ParentId).Returns(parentId);
         relation.SetupGet(r => r.ChildId).Returns(childId);
