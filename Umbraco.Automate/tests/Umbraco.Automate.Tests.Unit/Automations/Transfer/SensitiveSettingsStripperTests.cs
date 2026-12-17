@@ -161,4 +161,16 @@ public class SensitiveSettingsStripperTests
 
         result.ShouldNotBeNull().Channels.ShouldHaveSingleItem().ShouldBeSameAs(settings.Channels[0]);
     }
+
+    [Fact]
+    public void StripSteps_KeepsConnectionBinding()
+    {
+        // StripSteps rebuilds each step field by field; Umbraco Deploy uses it to transfer automations.
+        var step = Step("header-value");
+        step.ConnectionBinding = "${ loop.item.id }";
+
+        var stripped = BuildStripper().StripSteps([step]).ShouldHaveSingleItem();
+
+        stripped.ConnectionBinding.ShouldBe("${ loop.item.id }");
+    }
 }
