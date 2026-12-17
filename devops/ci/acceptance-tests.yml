@@ -68,6 +68,11 @@ parameters:
   - name: timeout_minutes
     type: number
     default: 60
+  # Blank: Microsoft-hosted agents. Set: the Managed DevOps Pool of that name (Umbraco.Build's
+  # tools/agent-pool), asking for ubuntu-latest and vm_image as its image aliases.
+  - name: agent_pool
+    type: string
+    default: ''
 
 stages:
   - stage: AcceptanceTests
@@ -77,7 +82,12 @@ stages:
       - job: Changes
         displayName: Detect acceptance changes
         pool:
-          vmImage: ubuntu-latest
+          ${{ if eq(parameters.agent_pool, '') }}:
+            vmImage: ubuntu-latest
+          ${{ else }}: # Managed DevOps Pool: its image aliases are the Microsoft-hosted image names
+            name: ${{ parameters.agent_pool }}
+            demands:
+              - ImageOverride -equals ubuntu-latest
         steps:
           # Full history: the PR's own commits (HEAD^1..HEAD^2) are searched for [full acceptance]
           - checkout: self
@@ -229,7 +239,12 @@ stages:
           matrix: $[ dependencies.Changes.outputs['acceptance.acceptanceMatrix'] ]
         timeoutInMinutes: ${{ parameters.timeout_minutes }}
         pool:
-          vmImage: ${{ parameters.vm_image }}
+          ${{ if eq(parameters.agent_pool, '') }}:
+            vmImage: ${{ parameters.vm_image }}
+          ${{ else }}: # Managed DevOps Pool: its image aliases are the Microsoft-hosted image names
+            name: ${{ parameters.agent_pool }}
+            demands:
+              - ImageOverride -equals ${{ parameters.vm_image }}
         variables:
           # Makes the Playwright config pick its CI profile and the npm postinstall skip prompts
           CI: "true"
