@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createElement } from "react";
 import type { Node, Edge, Viewport, ColorMode } from "@xyflow/react";
 import AutomationCanvas from "./AutomationCanvas.js";
-import type { CanvasChangeDetail, AddNodeRequestDetail, NodeDeleteRequestDetail } from "./types.js";
+import type { CanvasDirection, CanvasChangeDetail, AddNodeRequestDetail, NodeDeleteRequestDetail } from "./types.js";
 import { UMB_THEME_CONTEXT } from "@umbraco-cms/backoffice/themes";
 import { UMB_MODAL_MANAGER_CONTEXT } from "@umbraco-cms/backoffice/modal";
 
@@ -129,6 +129,11 @@ export class UaAutomationCanvasElement extends UmbLitElement {
         this._mounted = false;
     }
 
+    // `dir()` reads the element's own `dir` attribute, then the document's (the user's language).
+    #getDirection(): CanvasDirection {
+        return this.localize.dir() === "rtl" ? "rtl" : "ltr";
+    }
+
     #renderReact() {
         if (!this.#root) return;
 
@@ -139,6 +144,7 @@ export class UaAutomationCanvasElement extends UmbLitElement {
                 viewport: this.viewport,
                 colorMode: this._colorMode,
                 readOnly: this.readOnly,
+                direction: this.#getDirection(),
                 localize: this.#localizeString,
                 onCanvasChange: this.#onCanvasChange,
                 onAddNodeRequest: this.#onAddNodeRequest,

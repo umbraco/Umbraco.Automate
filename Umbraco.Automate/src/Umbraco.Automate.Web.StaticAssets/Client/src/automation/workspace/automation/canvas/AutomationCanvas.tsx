@@ -16,9 +16,10 @@ import {
     type Connection,
 } from "@xyflow/react";
 import { LocalizeContext, type LocalizeString } from "./localize-context.js";
+import { CanvasDirectionContext } from "./direction-context.js";
 import { nodeTypes } from "./nodes/node-types.js";
 import AutomationEdge from "./edges/AutomationEdge.js";
-import type { CanvasChangeDetail, AddNodeRequestDetail, ActionNodeData } from "./types.js";
+import type { CanvasChangeDetail, AddNodeRequestDetail, ActionNodeData, CanvasDirection } from "./types.js";
 import { ANY_RESULT_HANDLE, BODY_HANDLE, PARALLEL_ALIAS } from "./utils/model-to-flow.js";
 
 const defaultLocalize: LocalizeString = (value) => value;
@@ -38,6 +39,8 @@ interface AutomationCanvasProps {
     viewport?: Viewport;
     colorMode?: ColorMode;
     readOnly?: boolean;
+    /** Reading direction from the user's language; defaults to left-to-right. */
+    direction?: CanvasDirection;
     /** Backoffice localization for node labels; defaults to showing text untranslated. */
     localize?: LocalizeString;
     onCanvasChange?: (detail: CanvasChangeDetail) => void;
@@ -51,6 +54,7 @@ export default function AutomationCanvas({
     viewport,
     colorMode = "light",
     readOnly = false,
+    direction = "ltr",
     localize,
     onCanvasChange,
     onAddNodeRequest,
@@ -320,6 +324,7 @@ export default function AutomationCanvas({
     );
 
     return (
+        <CanvasDirectionContext.Provider value={direction}>
         <LocalizeContext.Provider value={localize ?? defaultLocalize}>
         <ReactFlow
             nodes={nodes}
@@ -365,5 +370,6 @@ export default function AutomationCanvas({
             />
         </ReactFlow>
         </LocalizeContext.Provider>
+        </CanvasDirectionContext.Provider>
     );
 }
