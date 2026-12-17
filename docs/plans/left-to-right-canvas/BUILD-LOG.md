@@ -1,3 +1,4 @@
 # Build log
 
 - **T1** `a54c9667` (17-12-2026): acceptance helpers for all five pending specs, plus a `switchStep` builder fixing the four Switch seeds' case shape. Review PASS after one fix round (Switch seeds, one selector constant, pane-only drops, no vacuous geometry passes, 3-read viewport settle). `tsc --noEmit` clean; `--list` shows all five files. Smoke on the v19 demo site (:44300): throwaway specs drove every new helper on today's canvas, including `hasUnsavedChanges()` false → true after a drag; `automation.canvas.spec.ts` 10/10, with #322 and #324 each failing once and passing on rerun (flaky before this branch, untouched by T1).
+- **T2** `5c47ff21` (17-12-2026): direction types and `logical-space.ts`. Review PASS first round. Client `tsc --noEmit` and root `npm run build` exit 0. No caller yet, so no runtime smoke; the build is the gate.

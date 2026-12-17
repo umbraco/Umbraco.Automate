@@ -31,7 +31,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
 
 ## Core
 
-- [ ] **T2** - story: LTR-7 (AC1–AC7). Add `CanvasState.layout` and `viewport.direction` and a `CanvasDirection` type in `canvas/types.ts`, and `canvas/utils/logical-space.ts` with `toFlowPosition()`, `toLogicalPosition()` and `toLogicalRect()` for a direction (RTL: flow x = −logical x). No caller yet.
+- [x] **T2** - story: LTR-7 (AC1–AC7). Add `CanvasState.layout` and `viewport.direction` and a `CanvasDirection` type in `canvas/types.ts`, and `canvas/utils/logical-space.ts` with `toFlowPosition()`, `toLogicalPosition()` and `toLogicalRect()` for a direction (RTL: flow x = −logical x). No caller yet.
   Acceptance: the frontend builds; no behaviour change on the demo site.
   depends-on: none. parallel-group: A
 
