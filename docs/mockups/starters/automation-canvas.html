@@ -1,0 +1,211 @@
+<!doctype html>
+<!--
+  Automation canvas starter: the automation editor's Design view, as it is today (top to bottom).
+  Copied from, at commit 99075d4e (v18/dev; the canvas folder is identical on v19/dev):
+    Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Client/src/automation/workspace/automation/canvas/
+      AutomationCanvas.tsx (Background, Controls, MiniMap), nodes/*.tsx (node markup), canvas.styles.css
+    .../automation/workspace/automation/manifests.ts (view tabs, Save / Save and publish)
+  Starts from the general editor.html starter. Nodes are positioned and lines drawn by
+  automation-canvas.js: give a node an id, data-x and data-y; give a line data-from and data-to.
+  Copy this file, automation-canvas.css and automation-canvas.js into a feature's mockups/ folder.
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>Mockup: Automation canvas</title>
+	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@umbraco-ui/uui@2/dist/themes/light.css">
+	<link rel="stylesheet" href="_mockup.css">
+	<link rel="stylesheet" href="automation-canvas.css">
+	<script type="module" src="_mockup.js"></script>
+	<script type="module" src="automation-canvas.js"></script>
+</head>
+<body class="uui-font uui-text">
+	<header class="app-header">
+		<span class="logo">Umbraco</span>
+		<uui-tab-group class="sections">
+			<uui-tab label="Content">Content</uui-tab>
+			<uui-tab label="Media">Media</uui-tab>
+			<uui-tab label="Settings">Settings</uui-tab>
+			<uui-tab label="Automation" active>Automation</uui-tab>
+		</uui-tab-group>
+		<div class="apps">
+			<uui-button look="primary" compact label="Search"><uui-icon name="icon-search"></uui-icon></uui-button>
+			<uui-button look="primary" compact label="Help"><uui-icon name="icon-help-alt"></uui-icon></uui-button>
+			<uui-button look="primary" compact label="User"><uui-avatar name="Sofie Lindqvist"></uui-avatar></uui-button>
+		</div>
+	</header>
+
+	<div class="section">
+		<nav class="section-sidebar">
+			<h3>Automation</h3> <!-- mockup-ok: the editor.html starter sidebar heading -->
+			<uui-menu-item label="Marketing" has-children show-children>
+				<uui-icon slot="icon" name="icon-folder"></uui-icon>
+				<uui-menu-item label="Publish news to Slack" active>
+					<uui-icon slot="icon" name="icon-mindmap"></uui-icon>
+				</uui-menu-item>
+				<uui-menu-item label="Weekly newsletter digest">
+					<uui-icon slot="icon" name="icon-mindmap"></uui-icon>
+				</uui-menu-item>
+			</uui-menu-item>
+		</nav>
+
+		<main class="section-main">
+			<div class="body-layout">
+				<div class="header">
+					<div class="header-content workspace-header">
+						<uui-button compact class="back" label="Back"><uui-icon name="icon-arrow-left"></uui-icon></uui-button>
+						<uui-icon class="entity-icon" name="icon-mindmap"></uui-icon>
+						<uui-input class="name" label="Name" value="Publish news to Slack"></uui-input>
+					</div>
+					<div class="action-menu">
+						<uui-button compact label="Actions"><uui-symbol-more></uui-symbol-more></uui-button>
+					</div>
+					<div class="navigation">
+						<uui-tab-group class="view-tabs">
+							<uui-tab label="Design" active><uui-icon slot="icon" name="icon-mindmap"></uui-icon>Design</uui-tab>
+							<uui-tab label="Runs"><uui-icon slot="icon" name="icon-history"></uui-icon>Runs</uui-tab>
+							<uui-tab label="Notifications"><uui-icon slot="icon" name="icon-message"></uui-icon>Notifications</uui-tab>
+							<uui-tab label="Info"><uui-icon slot="icon" name="icon-info"></uui-icon>Info</uui-tab>
+						</uui-tab-group>
+					</div>
+				</div>
+
+				<div class="main no-padding">
+					<div class="ua-canvas">
+						<!-- Replace from here: the automation drawn on the canvas. -->
+						<div class="ua-canvas__viewport" data-x="40" data-y="10" data-zoom="0.85">
+							<svg class="ua-canvas__edges">
+								<path data-from="trigger" data-to="getContent"></path>
+								<path data-from="getContent" data-to="byType"></path>
+								<path data-from="byType:news" data-to="slack" data-label="news"></path>
+								<path data-from="byType:blog" data-to="translate" data-label="blog"></path>
+								<path data-from="byType:default" data-to="log" data-label="default"></path>
+							</svg>
+
+							<div class="ua-node ua-node--trigger" id="trigger" data-x="300" data-y="20">
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-document"></uui-icon></span>
+									<div class="ua-node__title">
+										<uui-tag class="ua-node__kind-tag" look="secondary">Trigger</uui-tag>
+										<span class="ua-node__type">Content published</span>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--bottom ua-handle--source"></span>
+							</div>
+
+							<div class="ua-node ua-node--action" id="getContent" data-x="300" data-y="190">
+								<span class="ua-handle ua-handle--top ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-document"></uui-icon></span>
+									<span class="ua-node__type">Get content</span>
+								</div>
+								<div class="ua-node__body">
+									<div class="ua-node__chips">
+										<code class="ua-node__chip">getContent</code>
+										<code class="ua-node__chip ua-node__chip--id">7c1e04b2-5a8d</code>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--bottom ua-handle--source"></span>
+							</div>
+
+							<div class="ua-node ua-node--switch" id="byType" data-x="300" data-y="370">
+								<span class="ua-handle ua-handle--top ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-split-alt"></uui-icon></span>
+									<span class="ua-node__type">By document type</span>
+								</div>
+								<div class="ua-node__body">
+									<code class="ua-node__step-alias">byType</code>
+								</div>
+								<div class="ua-node__switch-cases">
+									<div class="ua-node__switch-case"><span class="ua-node__switch-case-label">news</span><span class="ua-handle ua-handle--end" data-handle="news"></span></div>
+									<div class="ua-node__switch-case"><span class="ua-node__switch-case-label">blog</span><span class="ua-handle ua-handle--end" data-handle="blog"></span></div>
+									<div class="ua-node__switch-case"><span class="ua-node__switch-case-label">default</span><span class="ua-handle ua-handle--end" data-handle="default"></span></div>
+								</div>
+							</div>
+
+							<div class="ua-node ua-node--action" id="slack" data-x="700" data-y="380">
+								<span class="ua-handle ua-handle--top ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-chat"></uui-icon></span>
+									<span class="ua-node__type">Send Slack message</span>
+								</div>
+								<div class="ua-node__body">
+									<div class="ua-node__chips">
+										<code class="ua-node__chip">postToNewsChannel</code>
+										<code class="ua-node__chip ua-node__chip--id">a90f3c11-27e4</code>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--bottom ua-handle--source"></span>
+							</div>
+
+							<div class="ua-node ua-node--action" id="translate" data-x="700" data-y="560">
+								<span class="ua-handle ua-handle--top ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-globe"></uui-icon></span>
+									<span class="ua-node__type">Translate to Danish</span>
+								</div>
+								<div class="ua-node__body">
+									<div class="ua-node__chips">
+										<code class="ua-node__chip">translate</code>
+										<code class="ua-node__chip ua-node__chip--id">e51b9d07-c3aa</code>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--bottom ua-handle--source"></span>
+							</div>
+
+							<div class="ua-node ua-node--action" id="log" data-x="980" data-y="700">
+								<span class="ua-handle ua-handle--top ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-file-cabinet"></uui-icon></span>
+									<span class="ua-node__type">Log message</span>
+								</div>
+								<div class="ua-node__body">
+									<div class="ua-node__chips">
+										<code class="ua-node__chip">logSkipped</code>
+										<code class="ua-node__chip ua-node__chip--id">3d6f80e2-9b14</code>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--bottom ua-handle--source"></span>
+							</div>
+						</div>
+						<!-- Replace to here. -->
+
+						<!-- React Flow <Controls />: zoom in, zoom out, fit view, lock. -->
+						<div class="react-flow__panel react-flow__controls bottom left">
+							<button class="react-flow__controls-button" title="Zoom In"><svg viewBox="0 0 32 32"><path d="M32 18.133H18.133V32h-4.266V18.133H0v-4.266h13.867V0h4.266v13.867H32z"/></svg></button>
+							<button class="react-flow__controls-button" title="Zoom Out"><svg viewBox="0 0 32 5"><path d="M0 0h32v4.2H0z"/></svg></button>
+							<button class="react-flow__controls-button" title="Fit View"><svg viewBox="0 0 32 30"><path d="M3.692 4.63c0-.53.4-.938.939-.938h5.215V0H4.708C2.13 0 0 2.054 0 4.63v5.216h3.692V4.631zM27.354 0h-5.2v3.692h5.17c.53 0 .984.4.984.939v5.215H32V4.631A4.624 4.624 0 0027.354 0zm.954 24.83c0 .532-.4.94-.939.94h-5.215v3.768h5.215c2.577 0 4.631-2.13 4.631-4.707v-5.139h-3.692v5.139zm-23.677.94c-.531 0-.939-.4-.939-.94v-5.138H0v5.139c0 2.577 2.13 4.707 4.708 4.707h5.138V25.77H4.631z"/></svg></button>
+							<button class="react-flow__controls-button" title="Toggle Interactivity"><svg viewBox="0 0 25 32"><path d="M21.333 10.667H19.81V7.619C19.81 3.429 16.38 0 12.19 0c-4.114 1.828-1.37 2.133.305 2.438 1.676.305 4.42 2.59 4.42 5.181v3.048H3.047A3.056 3.056 0 000 13.714v15.238A3.056 3.056 0 003.048 32h18.285a3.056 3.056 0 003.048-3.048V13.714a3.056 3.056 0 00-3.048-3.047zM12.19 24.533a3.056 3.056 0 01-3.047-3.047 3.056 3.056 0 013.047-3.048 3.056 3.056 0 013.048 3.048 3.056 3.056 0 01-3.048 3.047z"/></svg></button>
+						</div>
+
+						<!-- React Flow <MiniMap />: one rect per node, the visible area unmasked. -->
+						<div class="react-flow__panel react-flow__minimap bottom right">
+							<svg viewBox="0 0 200 150">
+								<rect class="trigger" x="62" y="10" width="40" height="12" rx="2"/>
+								<rect x="62" y="40" width="40" height="14" rx="2"/>
+								<rect class="switch" x="62" y="70" width="40" height="24" rx="2"/>
+								<rect x="132" y="68" width="40" height="14" rx="2"/>
+								<rect x="132" y="96" width="40" height="14" rx="2"/>
+								<rect x="132" y="124" width="40" height="14" rx="2"/>
+								<path class="mask" d="M0 0h200v150H0z M50 4h135v140H50z"/>
+							</svg>
+						</div>
+					</div>
+				</div>
+
+				<div class="footer">
+					<uui-breadcrumbs>
+						<uui-breadcrumb-item href="#">Marketing</uui-breadcrumb-item>
+						<uui-breadcrumb-item last-item>Publish news to Slack</uui-breadcrumb-item>
+					</uui-breadcrumbs>
+					<div class="actions">
+						<uui-button look="secondary" color="positive" label="Save">Save</uui-button>
+						<uui-button look="primary" color="positive" label="Save and publish">Save and publish</uui-button>
+					</div>
+				</div>
+			</div>
+		</main>
+	</div>
+</body>
+</html>

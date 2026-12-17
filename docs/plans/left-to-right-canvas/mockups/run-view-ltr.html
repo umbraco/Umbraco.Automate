@@ -1,0 +1,206 @@
+<!doctype html>
+<!--
+  Run view (run workspace, Canvas tab): the same left-to-right canvas, read-only, with the path the
+  run took in green and the steps it skipped dashed. No "+" buttons and no Tidy up here: a run view
+  can't be saved. From the automation-canvas starter (docs/mockups/starters).
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>Mockup: Run view, left to right</title>
+	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@umbraco-ui/uui@2/dist/themes/light.css">
+	<link rel="stylesheet" href="_mockup.css">
+	<link rel="stylesheet" href="automation-canvas.css">
+	<link rel="stylesheet" href="left-to-right-canvas.css">
+	<script type="module" src="_mockup.js"></script>
+	<script type="module" src="automation-canvas.js"></script>
+</head>
+<body class="uui-font uui-text">
+	<header class="app-header">
+		<span class="logo">Umbraco</span>
+		<uui-tab-group class="sections">
+			<uui-tab label="Content">Content</uui-tab>
+			<uui-tab label="Media">Media</uui-tab>
+			<uui-tab label="Settings">Settings</uui-tab>
+			<uui-tab label="Automation" active>Automation</uui-tab>
+		</uui-tab-group>
+		<div class="apps">
+			<uui-button look="primary" compact label="Search"><uui-icon name="icon-search"></uui-icon></uui-button>
+			<uui-button look="primary" compact label="Help"><uui-icon name="icon-help-alt"></uui-icon></uui-button>
+			<uui-button look="primary" compact label="User"><uui-avatar name="Sofie Lindqvist"></uui-avatar></uui-button>
+		</div>
+	</header>
+
+	<div class="section">
+		<nav class="section-sidebar">
+			<h3>Automation</h3> <!-- mockup-ok: the editor.html starter sidebar heading -->
+			<uui-menu-item label="Marketing" has-children show-children>
+				<uui-icon slot="icon" name="icon-folder"></uui-icon>
+				<uui-menu-item label="Publish news to Slack" active>
+					<uui-icon slot="icon" name="icon-mindmap"></uui-icon>
+				</uui-menu-item>
+				<uui-menu-item label="Weekly newsletter digest">
+					<uui-icon slot="icon" name="icon-mindmap"></uui-icon>
+				</uui-menu-item>
+			</uui-menu-item>
+		</nav>
+
+		<main class="section-main">
+			<div class="body-layout">
+				<div class="header">
+					<div class="header-content run-header">
+						<span class="title">Run 3f9a2c1e...</span>
+						<uui-tag color="positive" look="secondary">Completed</uui-tag>
+					</div>
+					<div class="navigation">
+						<uui-tab-group class="view-tabs">
+							<uui-tab label="Canvas" active><uui-icon slot="icon" name="icon-mindmap"></uui-icon>Canvas</uui-tab>
+							<uui-tab label="Details"><uui-icon slot="icon" name="icon-info"></uui-icon>Details</uui-tab>
+						</uui-tab-group>
+					</div>
+				</div>
+
+				<div class="main no-padding">
+					<div class="ua-canvas">
+						<!-- Replace from here: the automation drawn on the canvas. -->
+						<div class="ua-canvas__viewport" data-x="40" data-y="170" data-zoom="0.72">
+							<svg class="ua-canvas__edges">
+								<path class="ua-edge--taken" data-from="trigger" data-to="getContent"></path>
+								<path class="ua-edge--taken" data-from="getContent" data-to="isNews"></path>
+								<path class="ua-edge--taken" data-from="isNews:true" data-to="approval"></path>
+								<path class="ua-edge--not-taken" data-from="isNews:false" data-to="logSkipped"></path>
+								<path class="ua-edge--taken" data-from="approval:approved" data-to="slack"></path>
+								<path class="ua-edge--not-taken" data-from="approval:rejected" data-to="notify"></path>
+							</svg>
+
+							<div class="ua-node ua-node--trigger run-status-completed" id="trigger" data-x="0" data-y="170">
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-document"></uui-icon></span>
+									<div class="ua-node__title">
+										<uui-tag class="ua-node__kind-tag" look="secondary">Trigger</uui-tag>
+										<span class="ua-node__type">Content published</span>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--end ua-handle--source"></span>
+							</div>
+
+							<div class="ua-node ua-node--action run-status-completed" id="getContent" data-x="300" data-y="163">
+								<span class="ua-handle ua-handle--start ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-document"></uui-icon></span>
+									<span class="ua-node__type">Get content</span>
+								</div>
+								<div class="ua-node__body">
+									<div class="ua-node__chips">
+										<code class="ua-node__chip">getContent</code>
+										<code class="ua-node__chip ua-node__chip--id">7c1e04b2-5a8d</code>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--end ua-handle--source"></span>
+							</div>
+
+							<div class="ua-node ua-node--if run-status-completed" id="isNews" data-x="600" data-y="140">
+								<span class="ua-handle ua-handle--start ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-split"></uui-icon></span>
+									<span class="ua-node__type">Is it a news article?</span>
+								</div>
+								<div class="ua-node__body">
+									<code class="ua-node__step-alias">isNews</code>
+								</div>
+								<div class="ua-node__switch-cases">
+									<div class="ua-node__switch-case"><span class="ua-node__switch-case-label">True</span><span class="ua-handle ua-handle--end" data-handle="true"></span></div>
+									<div class="ua-node__switch-case"><span class="ua-node__switch-case-label">False</span><span class="ua-handle ua-handle--end" data-handle="false"></span></div>
+								</div>
+							</div>
+
+							<div class="ua-node ua-node--approval run-status-completed" id="approval" data-x="900" data-y="20">
+								<span class="ua-handle ua-handle--start ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-checkbox"></uui-icon></span>
+									<span class="ua-node__type">Ask the news editor</span>
+								</div>
+								<div class="ua-node__body">
+									<code class="ua-node__step-alias">newsEditorApproval</code>
+								</div>
+								<div class="ua-node__switch-cases">
+									<div class="ua-node__switch-case"><span class="ua-node__switch-case-label">Approved</span><span class="ua-handle ua-handle--end" data-handle="approved"></span></div>
+									<div class="ua-node__switch-case"><span class="ua-node__switch-case-label">Rejected</span><span class="ua-handle ua-handle--end" data-handle="rejected"></span></div>
+								</div>
+							</div>
+
+							<div class="ua-node ua-node--action run-status-skipped" id="logSkipped" data-x="900" data-y="290">
+								<span class="ua-handle ua-handle--start ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-file-cabinet"></uui-icon></span>
+									<span class="ua-node__type">Log message</span>
+								</div>
+								<div class="ua-node__body">
+									<div class="ua-node__chips">
+										<code class="ua-node__chip">logSkipped</code>
+										<code class="ua-node__chip ua-node__chip--id">3d6f80e2-9b14</code>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--end ua-handle--source"></span>
+							</div>
+
+							<div class="ua-node ua-node--action run-status-completed" id="slack" data-x="1200" data-y="0">
+								<span class="ua-handle ua-handle--start ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-chat"></uui-icon></span>
+									<span class="ua-node__type">Send Slack message</span>
+								</div>
+								<div class="ua-node__body">
+									<div class="ua-node__chips">
+										<code class="ua-node__chip">postToNewsChannel</code>
+										<code class="ua-node__chip ua-node__chip--id">a90f3c11-27e4</code>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--end ua-handle--source"></span>
+							</div>
+
+							<div class="ua-node ua-node--action run-status-skipped" id="notify" data-x="1200" data-y="140">
+								<span class="ua-handle ua-handle--start ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-message"></uui-icon></span>
+									<span class="ua-node__type">Email the author: needs changes before it can go out</span>
+								</div>
+								<div class="ua-node__body">
+									<div class="ua-node__chips">
+										<code class="ua-node__chip">notifyAuthor</code>
+										<code class="ua-node__chip ua-node__chip--id">0b7d2e95-61fa</code>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--end ua-handle--source"></span>
+							</div>
+						</div>
+						<!-- Replace to here. -->
+
+						<!-- React Flow <Controls />, plus Tidy up as a <ControlButton>. -->
+						<div class="react-flow__panel react-flow__controls bottom left">
+							<button class="react-flow__controls-button" title="Zoom In"><svg viewBox="0 0 32 32"><path d="M32 18.133H18.133V32h-4.266V18.133H0v-4.266h13.867V0h4.266v13.867H32z"/></svg></button>
+							<button class="react-flow__controls-button" title="Zoom Out"><svg viewBox="0 0 32 5"><path d="M0 0h32v4.2H0z"/></svg></button>
+							<button class="react-flow__controls-button" title="Fit View"><svg viewBox="0 0 32 30"><path d="M3.692 4.63c0-.53.4-.938.939-.938h5.215V0H4.708C2.13 0 0 2.054 0 4.63v5.216h3.692V4.631zM27.354 0h-5.2v3.692h5.17c.53 0 .984.4.984.939v5.215H32V4.631A4.624 4.624 0 0027.354 0zm.954 24.83c0 .532-.4.94-.939.94h-5.215v3.768h5.215c2.577 0 4.631-2.13 4.631-4.707v-5.139h-3.692v5.139zm-23.677.94c-.531 0-.939-.4-.939-.94v-5.138H0v5.139c0 2.577 2.13 4.707 4.708 4.707h5.138V25.77H4.631z"/></svg></button>
+							<button class="react-flow__controls-button" title="Toggle Interactivity"><svg viewBox="0 0 25 32"><path d="M21.333 10.667H19.81V7.619C19.81 3.429 16.38 0 12.19 0c-4.114 1.828-1.37 2.133.305 2.438 1.676.305 4.42 2.59 4.42 5.181v3.048H3.047A3.056 3.056 0 000 13.714v15.238A3.056 3.056 0 003.048 32h18.285a3.056 3.056 0 003.048-3.048V13.714a3.056 3.056 0 00-3.048-3.047zM12.19 24.533a3.056 3.056 0 01-3.047-3.047 3.056 3.056 0 013.047-3.048 3.056 3.056 0 013.048 3.048 3.056 3.056 0 01-3.048 3.047z"/></svg></button>
+						</div>
+
+						<div class="react-flow__panel react-flow__minimap bottom right">
+							<svg viewBox="0 0 200 150">
+								<rect class="trigger" x="10" y="72" width="30" height="10" rx="2"/>
+								<rect x="50" y="70" width="30" height="13" rx="2"/>
+								<rect class="if" x="90" y="64" width="30" height="20" rx="2"/>
+								<rect class="approval" x="130" y="46" width="30" height="20" rx="2"/>
+								<rect x="130" y="92" width="30" height="13" rx="2"/>
+								<rect x="170" y="42" width="30" height="13" rx="2"/>
+								<rect x="170" y="62" width="30" height="13" rx="2"/>
+								<path class="mask" d="M0 0h200v150H0z M4 28h196v92H4z"/>
+							</svg>
+						</div>
+					</div>
+				</div>
+
+			</div>
+		</main>
+	</div>
+</body>
+</html>

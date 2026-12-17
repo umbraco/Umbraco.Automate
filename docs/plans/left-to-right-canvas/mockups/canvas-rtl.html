@@ -1,0 +1,197 @@
+<!doctype html>
+<!--
+  Right to left: the backoffice user's language is Arabic, so the document is dir="rtl" (CMS PR
+  #24566). The canvas mirrors: the trigger sits on the right, lines arrive on a step's right edge and
+  leave on its left. Controls (with Tidy up) moves to the bottom right, the MiniMap to the bottom left.
+  Automate ships no Arabic translation, so its own labels (Design, Trigger, Body, Done, Save) stay
+  English; the CMS's own section names are Arabic, and step names are whatever the author typed.
+  Shows a For each container's Body and Done exits as rows.
+  From the automation-canvas starter (docs/mockups/starters).
+-->
+<html lang="ar" dir="rtl">
+<head>
+	<meta charset="utf-8">
+	<title>Mockup: Right-to-left canvas</title>
+	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@umbraco-ui/uui@2/dist/themes/light.css">
+	<link rel="stylesheet" href="_mockup.css">
+	<link rel="stylesheet" href="automation-canvas.css">
+	<link rel="stylesheet" href="left-to-right-canvas.css">
+	<script type="module" src="_mockup.js"></script>
+	<script type="module" src="automation-canvas.js"></script>
+</head>
+<body class="uui-font uui-text">
+	<header class="app-header">
+		<span class="logo">Umbraco</span>
+		<uui-tab-group class="sections">
+			<uui-tab label="المحتوى">المحتوى</uui-tab>
+			<uui-tab label="الوسائط">الوسائط</uui-tab>
+			<uui-tab label="الإعدادات">الإعدادات</uui-tab>
+			<uui-tab label="Automation" active>Automation</uui-tab>
+		</uui-tab-group>
+		<div class="apps">
+			<uui-button look="primary" compact label="Search"><uui-icon name="icon-search"></uui-icon></uui-button>
+			<uui-button look="primary" compact label="Help"><uui-icon name="icon-help-alt"></uui-icon></uui-button>
+			<uui-button look="primary" compact label="User"><uui-avatar name="Layla Haddad"></uui-avatar></uui-button>
+		</div>
+	</header>
+
+	<div class="section">
+		<nav class="section-sidebar">
+			<h3>Automation</h3> <!-- mockup-ok: the editor.html starter sidebar heading -->
+			<uui-menu-item label="التسويق" has-children show-children>
+				<uui-icon slot="icon" name="icon-folder"></uui-icon>
+				<uui-menu-item label="تحديث أسعار المنتجات" active>
+					<uui-icon slot="icon" name="icon-mindmap"></uui-icon>
+				</uui-menu-item>
+				<uui-menu-item label="النشرة الأسبوعية">
+					<uui-icon slot="icon" name="icon-mindmap"></uui-icon>
+				</uui-menu-item>
+			</uui-menu-item>
+		</nav>
+
+		<main class="section-main">
+			<div class="body-layout">
+				<div class="header">
+					<div class="header-content workspace-header">
+						<uui-button compact class="back" label="Back"><uui-icon name="icon-arrow-left"></uui-icon></uui-button>
+						<uui-icon class="entity-icon" name="icon-mindmap"></uui-icon>
+						<uui-input class="name" label="Name" value="تحديث أسعار المنتجات"></uui-input>
+					</div>
+					<div class="action-menu">
+						<uui-button compact label="Actions"><uui-symbol-more></uui-symbol-more></uui-button>
+					</div>
+					<div class="navigation">
+						<uui-tab-group class="view-tabs">
+							<uui-tab label="Design" active><uui-icon slot="icon" name="icon-mindmap"></uui-icon>Design</uui-tab>
+							<uui-tab label="Runs"><uui-icon slot="icon" name="icon-history"></uui-icon>Runs</uui-tab>
+							<uui-tab label="Notifications"><uui-icon slot="icon" name="icon-message"></uui-icon>Notifications</uui-tab>
+							<uui-tab label="Info"><uui-icon slot="icon" name="icon-info"></uui-icon>Info</uui-tab>
+						</uui-tab-group>
+					</div>
+				</div>
+
+				<div class="main no-padding">
+					<div class="ua-canvas">
+						<!-- Replace from here: the automation drawn on the canvas. -->
+						<div class="ua-canvas__viewport" data-x="60" data-y="190" data-zoom="0.8">
+							<svg class="ua-canvas__edges">
+								<path data-from="trigger" data-to="forEach"></path>
+								<path data-from="forEach:body" data-to="update"></path>
+								<path data-from="update" data-to="logItem"></path>
+								<path data-from="forEach:done" data-to="slack"></path>
+							</svg>
+
+							<div class="ua-node ua-node--trigger" id="trigger" data-x="0" data-y="130">
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-time"></uui-icon></span>
+									<div class="ua-node__title">
+										<uui-tag class="ua-node__kind-tag" look="secondary">Trigger</uui-tag>
+										<span class="ua-node__type">كل يوم الساعة 06:00</span>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--end ua-handle--source"></span>
+							</div>
+
+							<div class="ua-node ua-node--container" id="forEach" data-x="300" data-y="100">
+								<span class="ua-handle ua-handle--start ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-repeat"></uui-icon></span>
+									<span class="ua-node__type">لكل منتج</span>
+								</div>
+								<div class="ua-node__body">
+									<div class="ua-node__chips">
+										<code class="ua-node__chip">eachProduct</code>
+										<code class="ua-node__chip ua-node__chip--id">5e2a91c4-0d73</code>
+									</div>
+								</div>
+								<div class="ua-node__switch-cases">
+									<div class="ua-node__switch-case"><span class="ua-node__switch-case-label">Body</span><span class="ua-handle ua-handle--end" data-handle="body"></span></div>
+									<div class="ua-node__switch-case"><span class="ua-node__switch-case-label">Done</span><span class="ua-handle ua-handle--end" data-handle="done"></span></div>
+								</div>
+							</div>
+
+							<div class="ua-node ua-node--action is-hovered" id="update" data-x="600" data-y="20">
+								<span class="ua-handle ua-handle--start ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-edit"></uui-icon></span>
+									<span class="ua-node__type">تحديث السعر</span>
+								</div>
+								<div class="ua-node__body">
+									<div class="ua-node__chips">
+										<code class="ua-node__chip">updatePrice</code>
+										<code class="ua-node__chip ua-node__chip--id">c7f04e18-3b92</code>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--end ua-handle--source"></span>
+								<button class="ua-node__add-action" title="Add action"><uui-icon name="icon-add"></uui-icon></button>
+							</div>
+
+							<div class="ua-node ua-node--action" id="logItem" data-x="900" data-y="20">
+								<span class="ua-handle ua-handle--start ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-file-cabinet"></uui-icon></span>
+									<span class="ua-node__type">Log message</span>
+								</div>
+								<div class="ua-node__body">
+									<div class="ua-node__chips">
+										<code class="ua-node__chip">logPrice</code>
+										<code class="ua-node__chip ua-node__chip--id">9a13d6b0-7e45</code>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--end ua-handle--source"></span>
+							</div>
+
+							<div class="ua-node ua-node--action" id="slack" data-x="600" data-y="200">
+								<span class="ua-handle ua-handle--start ua-handle--target"></span>
+								<div class="ua-node__header">
+									<span class="ua-node__icon"><uui-icon name="icon-chat"></uui-icon></span>
+									<span class="ua-node__type">إرسال رسالة إلى Slack</span>
+								</div>
+								<div class="ua-node__body">
+									<div class="ua-node__chips">
+										<code class="ua-node__chip">notifyTeam</code>
+										<code class="ua-node__chip ua-node__chip--id">2f6b8c03-a1d9</code>
+									</div>
+								</div>
+								<span class="ua-handle ua-handle--end ua-handle--source"></span>
+							</div>
+						</div>
+						<!-- Replace to here. -->
+
+						<!-- React Flow <Controls /> at the inline start (bottom right in RTL), plus Tidy up. -->
+						<div class="react-flow__panel react-flow__controls bottom right">
+							<button class="react-flow__controls-button" title="Zoom In"><svg viewBox="0 0 32 32"><path d="M32 18.133H18.133V32h-4.266V18.133H0v-4.266h13.867V0h4.266v13.867H32z"/></svg></button>
+							<button class="react-flow__controls-button" title="Zoom Out"><svg viewBox="0 0 32 5"><path d="M0 0h32v4.2H0z"/></svg></button>
+							<button class="react-flow__controls-button" title="Fit View"><svg viewBox="0 0 32 30"><path d="M3.692 4.63c0-.53.4-.938.939-.938h5.215V0H4.708C2.13 0 0 2.054 0 4.63v5.216h3.692V4.631zM27.354 0h-5.2v3.692h5.17c.53 0 .984.4.984.939v5.215H32V4.631A4.624 4.624 0 0027.354 0zm.954 24.83c0 .532-.4.94-.939.94h-5.215v3.768h5.215c2.577 0 4.631-2.13 4.631-4.707v-5.139h-3.692v5.139zm-23.677.94c-.531 0-.939-.4-.939-.94v-5.138H0v5.139c0 2.577 2.13 4.707 4.708 4.707h5.138V25.77H4.631z"/></svg></button>
+							<button class="react-flow__controls-button" title="Toggle Interactivity"><svg viewBox="0 0 25 32"><path d="M21.333 10.667H19.81V7.619C19.81 3.429 16.38 0 12.19 0c-4.114 1.828-1.37 2.133.305 2.438 1.676.305 4.42 2.59 4.42 5.181v3.048H3.047A3.056 3.056 0 000 13.714v15.238A3.056 3.056 0 003.048 32h18.285a3.056 3.056 0 003.048-3.048V13.714a3.056 3.056 0 00-3.048-3.047zM12.19 24.533a3.056 3.056 0 01-3.047-3.047 3.056 3.056 0 013.047-3.048 3.056 3.056 0 013.048 3.048 3.056 3.056 0 01-3.048 3.047z"/></svg></button>
+							<button class="react-flow__controls-button" title="Tidy up" aria-label="Tidy up"><uui-icon name="icon-wand"></uui-icon></button>
+						</div>
+
+						<div class="react-flow__panel react-flow__minimap bottom left">
+							<svg viewBox="0 0 200 150">
+								<rect class="trigger" x="160" y="74" width="30" height="10" rx="2"/>
+								<rect x="120" y="70" width="30" height="20" rx="2"/>
+								<rect x="80" y="56" width="30" height="13" rx="2"/>
+								<rect x="40" y="56" width="30" height="13" rx="2"/>
+								<rect x="80" y="90" width="30" height="13" rx="2"/>
+								<path class="mask" d="M0 0h200v150H0z M8 30h188v90H8z"/>
+							</svg>
+						</div>
+					</div>
+				</div>
+
+				<div class="footer">
+					<uui-breadcrumbs>
+						<uui-breadcrumb-item href="#">التسويق</uui-breadcrumb-item>
+						<uui-breadcrumb-item last-item>تحديث أسعار المنتجات</uui-breadcrumb-item>
+					</uui-breadcrumbs>
+					<div class="actions">
+						<uui-button look="secondary" color="positive" label="Save">Save</uui-button>
+						<uui-button look="primary" color="positive" label="Save and publish">Save and publish</uui-button>
+					</div>
+				</div>
+			</div>
+		</main>
+	</div>
+</body>
+</html>
