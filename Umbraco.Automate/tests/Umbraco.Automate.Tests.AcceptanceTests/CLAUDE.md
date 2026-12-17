@@ -298,20 +298,29 @@ steps.
   .NET unit/integration test projects skips the suite. A PR whose only acceptance changes are
   specs (`tests/`, `umbraco.config.ts`) runs **one** unsharded leg with Playwright's
   `--only-changed=HEAD~1 --pass-with-no-tests`: the changed specs plus any spec importing a
-  changed file, plus the setup project. `lib/` changes run the whole sharded suite: every spec
-  imports `lib/index`, so `--only-changed` would pick everything and run it on one agent.
-  `package*.json`, `playwright.config.ts`, `tsconfig.json` or install-script changes run the whole
-  suite too, because specs don't import those files and `--only-changed` would miss them. A PR
-  whose only product changes are under a product's `src/` (core, OpenIddict and Slack, front end
-  and Management API included) runs **one** leg of the `@smoke` tests. A PR that changes specs as
-  well runs the whole suite: Playwright ANDs `--grep` with `--only-changed`, so no single leg
-  covers both. Anything else, such as `Directory.Packages.props`, the root `package*.json` or
-  `scripts/install-demo-site.*`, runs the whole suite. All of that narrowing is for PRs into a
-  `vN/dev` branch: a PR into anything else (`vN/main`, a release or hotfix branch) always runs the
-  whole suite, as in Umbraco Forms, since no `vN/dev` push after merge will. The stage's matrix
-  step applies that rule from the PR's target branch. Pushes always run the whole suite, so a
-  regression the smoke set misses shows up on the `vN/dev` push after merge. A manual run of the
-  PR's branch forces it too. Use `HEAD~1`, never `HEAD^1`: npm runs the
+  changed file, plus the setup project. Every other acceptance-relevant change runs **one** leg of
+  the `@smoke` tests: product `src/` (core, OpenIddict and Slack, front end and Management API
+  included), `Directory.Packages.props`, the root `package*.json`, `scripts/install-demo-site.*`
+  and the pipeline files alike. A PR that changes specs as well runs **two** legs, smoke and
+  changed specs (`smoke+changed`): Playwright ANDs `--grep` with `--only-changed`, so no single leg
+  covers both. A PR that changes `lib/` as well as specs (most feature PRs: new specs plus new
+  helpers) runs smoke plus a leg with the spec files it adds or changes, by name
+  (`smoke+files`): every spec imports `lib/index`, so `--only-changed` would pick the whole suite.
+  That leg calls `npx playwright test <files>`, not `npm run test`, whose `DefaultConfig` filter
+  Playwright would OR with the files. Build's change detection still says `full` for most of
+  these; the stage's matrix step narrows it, as Umbraco Forms does. The whole sharded suite still
+  runs on a PR that:
+  - changes the acceptance project's config or packages (`package*.json`, `playwright.config.ts`,
+    `tsconfig.json`), or `lib/` without adding or changing a spec: there is nothing narrower that
+    would exercise it, and specs don't import the config files
+  - has `[full acceptance]` in any of its commit messages. Use it for a change that warrants the
+    whole suite (a CMS bump, a wide front-end change); pushing an empty commit with it works.
+    A manual run of the PR's branch also runs everything.
+  - targets anything but a `vN/dev` branch (`vN/main`, a release or hotfix branch), as in
+    Umbraco Forms, since no `vN/dev` push after merge will run it
+
+  Pushes and the nightly always run the whole suite, so a regression the smoke set misses shows
+  up on the `vN/dev` push after merge. Use `HEAD~1`, never `HEAD^1`: npm runs the
   script through cmd.exe on Windows, where `^` is the escape character. The job condition skips
   only on an explicit `'false'`.
 - **`@smoke` gates most product PRs, front end included.** Keep the tagged set small: one test
