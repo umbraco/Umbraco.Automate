@@ -109,4 +109,18 @@ public class AutomationSettingsProtectorTests
     [Fact]
     public void GetSensitiveKeys_WithUnregisteredOwner_ReturnsEmpty()
         => _protector.GetSensitiveKeys(SensitiveSettingsOwner.NotificationChannel, "missing").ShouldBeEmpty();
+
+    [Fact]
+    public void ProtectStep_ThenUnprotect_KeepsConnectionBinding()
+    {
+        // ProtectStep/UnprotectStep rebuild the step field by field on every save and load.
+        var step = Step("header-value");
+        step.ConnectionBinding = "${ loop.item.id }";
+
+        var protectedStep = _protector.ProtectStep(step);
+        protectedStep.ShouldNotBeSameAs(step);
+        protectedStep.ConnectionBinding.ShouldBe("${ loop.item.id }");
+
+        _protector.UnprotectStep(protectedStep).ConnectionBinding.ShouldBe("${ loop.item.id }");
+    }
 }
