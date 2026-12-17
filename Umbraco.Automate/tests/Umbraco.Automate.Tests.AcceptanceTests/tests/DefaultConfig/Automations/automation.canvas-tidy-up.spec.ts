@@ -6,6 +6,7 @@ import {
   automationStep,
   horizontalCanvasState,
   manualTrigger,
+  switchStep,
   uniqueName
 } from '../../../lib/index';
 
@@ -81,8 +82,7 @@ test.describe('Feature: Tidy up arranges the automation', () => {
     let caseRects: any[];
 
     test.beforeEach(async ({ automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
-      const cases = ['news', 'blog'].map((name) => ({ name, conditions: { groups: [] } }));
-      const router = automationStep(actions.switch, 'router', { cases }, { x: 250, y: 200 });
+      const router = switchStep('router', ['news', 'blog'], { x: 250, y: 200 });
       // Seeded in the opposite order to the rows, so a tidy has to reorder them.
       const onDefault = delay('onDefault', { x: 100, y: 400 });
       const onBlog = delay('onBlog', { x: 300, y: 400 });
@@ -171,8 +171,7 @@ test.describe('Feature: Tidy up arranges the automation', () => {
     let tightPairs: string[];
 
     test.beforeEach(async ({ automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
-      const cases = ['news', 'blog'].map((name) => ({ name, conditions: { groups: [] } }));
-      const router = automationStep(actions.switch, 'router', { cases });
+      const router = switchStep('router', ['news', 'blog']);
       const inner = automationStep(actions.if, 'inner', { conditions: { groups: [] } });
       const innerTrue = delay('innerTrue');
       const innerFalse = delay('innerFalse');

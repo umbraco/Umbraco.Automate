@@ -6,6 +6,7 @@ import {
   automationStep,
   horizontalCanvasState,
   manualTrigger,
+  switchStep,
   uniqueName
 } from '../../../lib/index';
 
@@ -145,8 +146,7 @@ test.describe('Feature: every step reads left to right', () => {
     let stepId: string;
 
     test.beforeEach(async ({ automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
-      const cases = ['news', 'blog'].map((name) => ({ name, conditions: { groups: [] } }));
-      const step = automationStep(actions.switch, 'router', { cases }, { x: 300, y: 100 });
+      const step = switchStep('router', ['news', 'blog'], { x: 300, y: 100 });
       const seeded = await seedOneStep(umbracoAutomateApi, automateWorkspace.id, step);
       stepId = seeded.ids.router;
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
@@ -204,7 +204,7 @@ test.describe('Feature: every step reads left to right', () => {
         automationStep(actions.if, 'branch', { conditions: { groups: [] } }, { x: 300, y: 300 }),
         automationStep(actions.requestApproval, 'approval', {}, { x: 300, y: 500 }),
         automationStep(actions.forEach, 'loop', { collection: '', runParallel: false }, { x: 300, y: 700 }),
-        automationStep(actions.switch, 'router', { cases: [{ name: 'news', conditions: { groups: [] } }] }, { x: 300, y: 900 }),
+        switchStep('router', ['news'], { x: 300, y: 900 }),
         automationStep(actions.getContent, 'lookup', {}, { x: 300, y: 1100 })
       ];
       const id = await umbracoAutomateApi.automations.create(uniqueName('Canvas LTR all types'), automateWorkspace.id, {

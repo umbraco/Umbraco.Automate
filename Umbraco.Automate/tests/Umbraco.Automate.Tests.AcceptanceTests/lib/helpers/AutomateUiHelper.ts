@@ -16,6 +16,14 @@ import { ConstantHelper } from './ConstantHelper';
 /** An outcome as the catalogue and outcomes endpoints return it (`label` may be a `#term`). */
 export type StubbedOutcome = { key: string; label: string; isDefault: boolean };
 
+/** A rectangle in unzoomed canvas (React Flow) units: the node's top-left corner and its size. */
+export type FlowRect = { x: number; y: number; width: number; height: number };
+
+/** Which edge of its node a handle sits on. */
+export type HandleSide = 'left' | 'right' | 'top' | 'bottom';
+
+export type CanvasCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+
 export class AutomateUiHelper {
   page: Page;
 
@@ -1057,6 +1065,8 @@ export class AutomateUiHelper {
 
   /* The id xyflow gives the trigger node. Pass it to `addActionFromNode` to add from the trigger. */
   static readonly triggerNodeId = '__trigger__';
+  private static readonly exitRowSelector = '.ua-node__switch-case';
+  private static readonly exitLabelSelector = '.ua-node__switch-case-label';
 
   /* Waits until the canvas has rendered the saved graph, not just the React Flow shell. */
   async waitForCanvas(timeout: number = 30000) {
@@ -1133,7 +1143,7 @@ export class AutomateUiHelper {
 
   /* The right-edge exit rows of an action that declares outcomes, in render order. */
   outcomeExits(stepId: string): Locator {
-    return this.canvasNode(stepId).locator('.ua-node__switch-case');
+    return this.canvasNode(stepId).locator(AutomateUiHelper.exitRowSelector);
   }
 
   /* One exit row, found by the handle it carries (the outcome key, or `ConstantHelper.outcomes.anyResult`). */
@@ -1257,5 +1267,425 @@ export class AutomateUiHelper {
         { intervals: [100] }
       )
       .toBe(true);
+  }
+
+  /* --- Canvas: left-to-right layout ----------------------------------------------------- *
+   *
+   * Handles, exit rows, geometry, gestures, Tidy up and the old-layout notice.
+   *
+   * Geometry is in unzoomed canvas units read from React Flow's node transforms, so a result does
+   * not change with the zoom or the pan. In a right-to-left canvas a node's transform is still its
+   * top-left corner; saved positions are in a mirrored "logical" space, so only left-to-right
+   * specs compare these with saved positions.
+   *
+   * Locators for things the canvas renders (chosen here so the components render to them):
+   *   - an exit row is `.ua-node__switch-case`, its label `.ua-node__switch-case-label`, and the
+   *     row holds the exit's source handle;
+   *   - the Tidy up button carries `data-action="tidy-up"`, in `.react-flow__controls` (the
+   *     canvas control) or in the notice (the notice's button);
+   *   - the old-layout notice carries `data-notice="old-layout"`.
+   */
+
+  /* Every node's id and top-left corner and size in canvas units, trigger included. */
+  private async readFlowNodes(): Promise<({ id: string } & FlowRect)[]> {
+    return await this.automationCanvas.locator('.react-flow').evaluate((flow) =>
+      Array.from(flow.querySelectorAll<HTMLElement>('.react-flow__node')).map((node) => {
+        const matrix = new DOMMatrixReadOnly(getComputedStyle(node).transform);
+        return { id: node.dataset.id ?? '', x: matrix.m41, y: matrix.m42, width: node.offsetWidth, height: node.offsetHeight };
+      })
+    );
+  }
+
+  /* Every node, trigger included; throws when no step node is there, so a geometry check cannot pass on an empty canvas. */
+  private async readNodesOfSteps(): Promise<({ id: string } & FlowRect)[]> {
+    const nodes = await this.readFlowNodes();
+    if (!nodes.some((n) => n.id !== AutomateUiHelper.triggerNodeId)) throw new Error('The canvas has no step nodes to measure.');
+    return nodes;
+  }
+
+  /* One node's rectangle in canvas units. */
+  private async flowRectOf(nodeId: string): Promise<FlowRect> {
+    const node = (await this.readFlowNodes()).find((n) => n.id === nodeId);
+    if (!node) throw new Error(`No canvas node with id ${nodeId}.`);
+    const { x, y, width, height } = node;
+    return { x, y, width, height };
+  }
+
+  /* A step's rectangle: its top-left corner and size, in unzoomed canvas units. */
+  async nodeFlowRect(stepId: string): Promise<FlowRect> {
+    return await this.flowRectOf(stepId);
+  }
+
+  async triggerFlowRect(): Promise<FlowRect> {
+    return await this.flowRectOf(AutomateUiHelper.triggerNodeId);
+  }
+
+  /* Every step's top-left corner in canvas units, by step id. The trigger is left out: its position
+   * is not part of what a save keeps. */
+  async nodeFlowPositions(): Promise<Record<string, { x: number; y: number }>> {
+    const nodes = await this.readNodesOfSteps();
+    return Object.fromEntries(
+      nodes.filter((n) => n.id !== AutomateUiHelper.triggerNodeId).map((n) => [n.id, { x: n.x, y: n.y }])
+    );
+  }
+
+  /* The ids of every pair of nodes whose rectangles overlap, as `"<id>|<id>"`; empty when none do. */
+  async overlappingNodes(): Promise<string[]> {
+    const nodes = await this.readNodesOfSteps();
+    const pairs: string[] = [];
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i];
+        const b = nodes[j];
+        const apart = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+        if (!apart) pairs.push(`${a.id}|${b.id}`);
+      }
+    }
+    return pairs;
+  }
+
+  /* The pairs of nodes in the same column (the same left edge, in canvas units) with less than `px`
+   * between the lower edge of the upper one and the top of the lower one, as `"<id>|<id>"`. An
+   * overlap counts. For left-to-right canvases: a right-to-left node's left edge depends on its width. */
+  async sameColumnPairsCloserThan(px: number): Promise<string[]> {
+    const nodes = await this.readNodesOfSteps();
+    const pairs: string[] = [];
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        if (Math.abs(nodes[i].x - nodes[j].x) > 1) continue;
+        const [upper, lower] = nodes[i].y <= nodes[j].y ? [nodes[i], nodes[j]] : [nodes[j], nodes[i]];
+        if (lower.y - (upper.y + upper.height) < px) pairs.push(`${upper.id}|${lower.id}`);
+      }
+    }
+    return pairs;
+  }
+
+  /* The ids of the nodes not fully inside the visible canvas (the `.react-flow` pane), to 1 px. */
+  async nodesOutsideView(): Promise<string[]> {
+    await this.readNodesOfSteps();
+    return await this.automationCanvas.locator('.react-flow').evaluate((flow) => {
+      const view = flow.getBoundingClientRect();
+      const slack = 1;
+      return Array.from(flow.querySelectorAll<HTMLElement>('.react-flow__node'))
+        .filter((node) => {
+          const box = node.getBoundingClientRect();
+          return (
+            box.left < view.left - slack ||
+            box.top < view.top - slack ||
+            box.right > view.right + slack ||
+            box.bottom > view.bottom + slack
+          );
+        })
+        .map((node) => node.dataset.id ?? '');
+    });
+  }
+
+  /* The canvas's current zoom. */
+  async canvasZoom(): Promise<number> {
+    return await this.automationCanvas
+      .locator('.react-flow__viewport')
+      .evaluate((viewport) => new DOMMatrixReadOnly(getComputedStyle(viewport).transform).a);
+  }
+
+  /* Waits until the viewport has stopped moving, as after a fit view's animation. */
+  private async waitForViewportSettled() {
+    const viewport = this.automationCanvas.locator('.react-flow__viewport');
+    let previous = '';
+    let identicalReads = 0;
+    await expect
+      .poll(
+        async () => {
+          const transform = await viewport.evaluate((el) => getComputedStyle(el).transform);
+          identicalReads = transform === previous ? identicalReads + 1 : 1;
+          previous = transform;
+          return identicalReads >= 3;
+        },
+        { intervals: [100], timeout: 10_000 }
+      )
+      .toBe(true);
+  }
+
+  /* --- Canvas: handles and exit rows ---------------------------------------------------- */
+
+  /**
+   * The edge of its node each handle is on: the edge nearest the centre of the handle's box.
+   * `type` picks input (`target`) or exit (`source`) handles, `handleId` one named handle;
+   * the result is in DOM order unless `byRow` sorts it top to bottom.
+   */
+  private async sidesOfHandles(nodeSelector: Locator, type: 'source' | 'target' | 'any', handleId?: string, byRow = false): Promise<HandleSide[]> {
+    return await nodeSelector.evaluateAll(
+      (nodes, args) => {
+        const found: { side: 'left' | 'right' | 'top' | 'bottom'; y: number }[] = [];
+        for (const node of nodes) {
+          const nodeBox = node.getBoundingClientRect();
+          const selector = `.react-flow__handle${args.type === 'any' ? '' : `.${args.type}`}${
+            args.handleId ? `[data-handleid="${args.handleId}"]` : ''
+          }`;
+          for (const handle of Array.from(node.querySelectorAll(selector))) {
+            const box = handle.getBoundingClientRect();
+            if (box.width === 0 || box.height === 0) throw new Error('A handle has a zero-size box, so its side cannot be told.');
+            const cx = box.left + box.width / 2;
+            const cy = box.top + box.height / 2;
+            const distances: [number, 'left' | 'right' | 'top' | 'bottom'][] = [
+              [Math.abs(cx - nodeBox.left), 'left'],
+              [Math.abs(cx - nodeBox.right), 'right'],
+              [Math.abs(cy - nodeBox.top), 'top'],
+              [Math.abs(cy - nodeBox.bottom), 'bottom']
+            ];
+            distances.sort((a, b) => a[0] - b[0]);
+            found.push({ side: distances[0][1], y: cy });
+          }
+        }
+        if (args.byRow) found.sort((a, b) => a.y - b.y);
+        return found.map((f) => f.side);
+      },
+      { type, handleId, byRow }
+    );
+  }
+
+  /**
+   * Which edge of the step a handle sits on: `left`, `right`, `top` or `bottom`, from the handle's
+   * box against the node's. Omit `handleId` for a plain step's single output and every input; for a
+   * step with several exits, name one (see `handleSides`).
+   */
+  async handleSide(stepId: string, type: 'source' | 'target', handleId?: string): Promise<HandleSide> {
+    const sides = await this.sidesOfHandles(this.canvasNode(stepId), type, handleId);
+    if (sides.length === 0) throw new Error(`Step ${stepId} has no ${type} handle${handleId ? ` "${handleId}"` : ''}.`);
+    return sides[0];
+  }
+
+  /* The side of every `type` handle on the step, top to bottom (in row order). */
+  async handleSides(stepId: string, type: 'source' | 'target'): Promise<HandleSide[]> {
+    return await this.sidesOfHandles(this.canvasNode(stepId), type, undefined, true);
+  }
+
+  /* The side the trigger's output handle is on. */
+  async triggerHandleSide(): Promise<HandleSide> {
+    return await this.handleSide(AutomateUiHelper.triggerNodeId, 'source');
+  }
+
+  /* The side of every handle on every node on the canvas. */
+  async allHandleSides(): Promise<HandleSide[]> {
+    return await this.sidesOfHandles(this.automationCanvas.locator('.react-flow__node'), 'any');
+  }
+
+  /* The labels of a step's exit rows, top to bottom. */
+  async exitRowLabels(stepId: string): Promise<string[]> {
+    const labels = await this.canvasNode(stepId)
+      .locator(AutomateUiHelper.exitRowSelector)
+      .evaluateAll(
+        (rows, labelSelector) =>
+          rows
+            .map((row) => ({ y: row.getBoundingClientRect().top, text: row.querySelector(labelSelector)?.textContent ?? '' }))
+            .sort((a, b) => a.y - b.y)
+            .map((row) => row.text.trim()),
+        AutomateUiHelper.exitLabelSelector
+      );
+    return labels;
+  }
+
+  /**
+   * The vertical centre, in canvas units, of the exit row the handle `handleId` belongs to. Falls
+   * back to the handle's own centre for an exit that is not a row.
+   */
+  async exitRowFlowY(stepId: string, handleId: string): Promise<number> {
+    const rect = await this.flowRectOf(stepId);
+    const zoom = await this.canvasZoom();
+    const offset = await this.canvasNode(stepId).evaluate(
+      (node, args) => {
+        const handle = node.querySelector(`.react-flow__handle.source[data-handleid="${args.id}"]`);
+        if (!handle) return null;
+        const target = handle.closest(args.rowSelector) ?? handle;
+        const box = target.getBoundingClientRect();
+        return box.top + box.height / 2 - node.getBoundingClientRect().top;
+      },
+      { id: handleId, rowSelector: AutomateUiHelper.exitRowSelector }
+    );
+    if (offset === null) throw new Error(`Step ${stepId} has no exit "${handleId}".`);
+    return rect.y + offset / zoom;
+  }
+
+  /**
+   * The label of the exit row a line leaves from: the row whose handle is nearest the line's
+   * start. Read from the geometry, because the line carries no record of its handle.
+   */
+  async edgeSourceRowLabel(sourceStepId: string, targetStepId: string): Promise<string> {
+    const start = await this.pointOnEdge(sourceStepId, targetStepId, 0);
+    const label = await this.canvasNode(sourceStepId).evaluate((node, args) => {
+      const point = args.point;
+      let best: { distance: number; text: string } | null = null;
+      for (const handle of Array.from(node.querySelectorAll('.react-flow__handle.source'))) {
+        const box = handle.getBoundingClientRect();
+        const distance = Math.hypot(box.left + box.width / 2 - point.x, box.top + box.height / 2 - point.y);
+        const row = handle.closest(args.rowSelector);
+        const text = row?.querySelector(args.labelSelector)?.textContent?.trim() ?? '';
+        if (best === null || distance < best.distance) best = { distance, text };
+      }
+      return best?.text ?? null;
+    }, { point: start, rowSelector: AutomateUiHelper.exitRowSelector, labelSelector: AutomateUiHelper.exitLabelSelector });
+    if (label === null) throw new Error(`Step ${sourceStepId} has no exit handles.`);
+    return label;
+  }
+
+  /* --- Canvas: gestures ----------------------------------------------------------------- */
+
+  /* Drags a step by (dx, dy) screen pixels, from its title, moving in steps as xyflow needs. */
+  async dragNode(stepId: string, by: { dx: number; dy: number }) {
+    const grip = await this.canvasNode(stepId).locator('.ua-node__type').boundingBox();
+    if (!grip) throw new Error(`Could not locate step ${stepId} to drag it.`);
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    await this.page.mouse.move(x, y);
+    await this.page.mouse.down();
+    await this.page.mouse.move(x + by.dx, y + by.dy, { steps: 15 });
+    await this.page.mouse.up();
+  }
+
+  /**
+   * Drags a line from a step's exit (`handleId`, or its single output when undefined) onto empty
+   * canvas, which opens the action picker for a new step there. `point` is in screen pixels from the
+   * canvas's top-left corner; the drop point comes back in canvas units, which is where the new
+   * step's top-left corner should land.
+   */
+  async dropNewStepOnPane(stepId: string, handleId: string | undefined, point: { x: number; y: number }): Promise<{ x: number; y: number }> {
+    const handle = await this.canvasHandle(stepId, 'source', handleId).first().boundingBox();
+    const pane = await this.automationCanvas.locator('.react-flow').boundingBox();
+    if (!handle || !pane) throw new Error(`Could not locate the exit of ${stepId} to drag from.`);
+
+    const target = { x: pane.x + point.x, y: pane.y + point.y };
+    const onPane = await this.page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.react-flow__pane'), target);
+    if (!onPane) throw new Error(`The drop point (${point.x}, ${point.y}) is not on empty canvas: it is over a node, the MiniMap or the Controls.`);
+    await this.page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await this.page.mouse.down();
+    await this.page.mouse.move(target.x, target.y, { steps: 15 });
+    await this.page.mouse.up();
+
+    const viewport = await this.automationCanvas
+      .locator('.react-flow__viewport')
+      .evaluate((el) => {
+        const matrix = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+        return { x: matrix.e, y: matrix.f, zoom: matrix.a };
+      });
+    return { x: (point.x - viewport.x) / viewport.zoom, y: (point.y - viewport.y) / viewport.zoom };
+  }
+
+  /**
+   * Presses Tab, from the trigger node, until the locator has focus; throws if it never does.
+   * Proves a control can be reached by keyboard without focusing it directly.
+   */
+  async tabTo(locator: Locator, maxPresses: number = 100) {
+    await this.triggerNode.focus();
+    for (let i = 0; i < maxPresses; i++) {
+      if (await locator.evaluate((el) => el.matches(':focus'))) return;
+      await this.page.keyboard.press('Tab');
+    }
+    if (await locator.evaluate((el) => el.matches(':focus'))) return;
+    throw new Error(`Tab did not reach the control within ${maxPresses} presses.`);
+  }
+
+  /* --- Canvas: chrome, direction ---------------------------------------------------------- */
+
+  /* Which corner of the canvas an overlay (`.react-flow__controls`, `.react-flow__minimap`) sits in. */
+  private async cornerOf(selector: string): Promise<CanvasCorner> {
+    const flow = this.automationCanvas.locator('.react-flow');
+    const pane = await flow.boundingBox();
+    const box = await flow.locator(selector).boundingBox();
+    if (!pane || !box) throw new Error(`Could not locate ${selector} on the canvas.`);
+    const vertical = box.y + box.height / 2 < pane.y + pane.height / 2 ? 'top' : 'bottom';
+    const horizontal = box.x + box.width / 2 < pane.x + pane.width / 2 ? 'left' : 'right';
+    return `${vertical}-${horizontal}`;
+  }
+
+  async canvasControlsCorner(): Promise<CanvasCorner> {
+    return await this.cornerOf('.react-flow__controls');
+  }
+
+  async miniMapCorner(): Promise<CanvasCorner> {
+    return await this.cornerOf('.react-flow__minimap');
+  }
+
+  /**
+   * Sets `dir` on `ua-automation-canvas` and re-attaches it so it reads the direction again.
+   * No released CMS sets a right-to-left language yet, and the canvas reads its direction from the
+   * element's own `dir` first, so this is the path a user's language takes.
+   */
+  async setCanvasDirection(direction: 'rtl' | 'ltr') {
+    await this.automationCanvas.evaluate((canvas, dir) => canvas.setAttribute('dir', dir), direction);
+    await this.reattachCanvas();
+    await this.waitForCanvas();
+    await this.waitForViewportSettled();
+  }
+
+  /* --- Canvas: Tidy up and the old-layout notice ---------------------------------------- */
+
+  /* The Tidy up button in the canvas controls. Absent on a read-only canvas. */
+  tidyUpControl(): Locator {
+    return this.automationCanvas.locator('.react-flow__controls [data-action="tidy-up"]');
+  }
+
+  /* Tidies the automation from the canvas control, and waits for the view to finish fitting. */
+  async tidyUp() {
+    await this.tidyUpControl().click({ force: true });
+    await this.waitForViewportSettled();
+  }
+
+  /* The notice an old-layout automation shows. */
+  oldLayoutNotice(): Locator {
+    return this.page.locator('[data-notice="old-layout"]');
+  }
+
+  oldLayoutTidyUpButton(): Locator {
+    return this.oldLayoutNotice().locator('[data-action="tidy-up"]');
+  }
+
+  /* Tidies the automation from the notice's button, and waits for the view to finish fitting. */
+  async clickOldLayoutTidyUp() {
+    await this.oldLayoutTidyUpButton().click({ force: true });
+    await this.waitForViewportSettled();
+  }
+
+  /* --- Workspace: unsaved changes -------------------------------------------------------- */
+
+  private get discardChangesButton(): Locator {
+    return this.page.locator('[data-mark="action:discard-changes"]');
+  }
+
+  /**
+   * Whether the workspace holds unsaved changes. Asks the way the CMS router does before it leaves
+   * a route: a cancelable `willchangestate` event for a URL outside the workspace. The workspace
+   * cancels it, and opens its discard prompt, only when it has unpersisted changes. The prompt is
+   * dismissed with Stay, so nothing is lost or navigated.
+   */
+  async hasUnsavedChanges(): Promise<boolean> {
+    const cancelled = await this.page.evaluate((url) => {
+      const proceed = window.dispatchEvent(
+        new CustomEvent('willchangestate', { cancelable: true, detail: { url, eventName: 'pushstate' } })
+      );
+      return !proceed;
+    }, this.sectionUrl());
+    if (!cancelled) return false;
+    await this.page.locator('[data-mark="action:stay"]').click({ force: true });
+    await expect(this.discardChangesButton).toHaveCount(0);
+    return true;
+  }
+
+  /**
+   * Leaves the automation for the section's root through the router, discarding unsaved changes:
+   * confirms the CMS's discard prompt when it appears. A full page load would be accepted by the
+   * fixture's `beforeunload` handler instead, but would not go through the prompt the editor sees.
+   */
+  async leaveAndDiscard() {
+    const target = this.sectionUrl();
+    await this.page.evaluate((url) => history.pushState({}, '', url), target);
+    await expect
+      .poll(async () => {
+        if (await this.discardChangesButton.isVisible()) {
+          await this.discardChangesButton.click({ force: true });
+          return 'confirmed';
+        }
+        return new URL(this.page.url()).pathname.replace(/\/+$/, '') === target ? 'left' : 'waiting';
+      })
+      .not.toBe('waiting');
+    await expect.poll(() => new URL(this.page.url()).pathname.replace(/\/+$/, '')).toBe(target);
   }
 }

@@ -93,7 +93,8 @@ export class ConstantHelper {
     slackSendMessage: 'slack.sendMessage',
     if: 'umbracoAutomate.if',
     switch: 'umbracoAutomate.switch',
-    while: 'umbracoAutomate.while'
+    while: 'umbracoAutomate.while',
+    parallel: 'umbracoAutomate.parallel'
   };
 
   /* The outcome keys Get Content declares, and the handle id the canvas gives an unnamed
@@ -123,6 +124,20 @@ export class ConstantHelper {
     missing: 'Missing outcome',
     exitTaken: 'Exit taken',
     withDefault: (label: string): string => `${label} (default)`
+  };
+
+  /* English text of the left-to-right canvas's labels, from lang/en.ts (uaCanvas_*, and the exit
+   * rows' labels). The canvas-localization spec is about this text, so specs take it from here and
+   * never spell it out. `oldLayoutNotice` is the notice's sentence, without its Tidy up button. */
+  public static readonly canvasLabels = {
+    ifTrue: 'True',
+    ifFalse: 'False',
+    approved: 'Approved',
+    rejected: 'Rejected',
+    body: 'Body',
+    done: 'Done',
+    tidyUp: 'Tidy up',
+    oldLayoutNotice: 'This automation is laid out top to bottom.'
   };
 
   /* English exit tooltips, from an outcome's description (lang/en.ts, uaOutcomes). */
