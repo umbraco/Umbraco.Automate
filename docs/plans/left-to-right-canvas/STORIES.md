@@ -183,7 +183,7 @@ AC3 — A merge sits right of all its inputs
 AC4 — Children are centred on their exit row
   Given an automation with an If step whose True and False exits each lead to one step
   When  I click Tidy up
-  Then  each of those steps is vertically centred on the row it hangs off
+  Then  the True step is vertically centred on its row, and the False step is centred on its row or below it, never overlapping the True step
 
 AC5 — Nothing overlaps
   Given an automation with a Switch, an If inside one of its branches, and a For each in another

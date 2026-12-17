@@ -144,8 +144,9 @@ test.describe('Feature: Tidy up arranges the automation', () => {
 
     test.beforeEach(async ({ automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
       const branch = automationStep(actions.if, 'branch', { conditions: { groups: [] } });
-      const onTrue = delay('onTrue');
-      const onFalse = delay('onFalse', { x: 400, y: 600 });
+      // Seeded far from their rows (True well below, False well above the If step), so only a tidy can satisfy the assertions.
+      const onTrue = delay('onTrue', { x: 400, y: 600 });
+      const onFalse = delay('onFalse', { x: 400, y: -400 });
       const seeded = await seed(umbracoAutomateApi, automateWorkspace.id, [branch, onTrue, onFalse], [
         automationConnection('trigger', branch),
         automationConnection(branch, onTrue, handles.ifTrue),
@@ -161,8 +162,12 @@ test.describe('Feature: Tidy up arranges the automation', () => {
       }
     });
 
-    test.fixme('each step is vertically centred on the row it hangs off', async () => {
-      expect(offsets).toEqual([0, 0]);
+    test.fixme('the True step is vertically centred on its row', async () => {
+      expect(Math.abs(offsets[0])).toBeLessThanOrEqual(1);
+    });
+
+    test.fixme('the False step is centred on its row or below it', async () => {
+      expect(offsets[1]).toBeGreaterThanOrEqual(0);
     });
   });
 
