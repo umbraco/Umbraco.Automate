@@ -99,7 +99,7 @@ test.describe('Feature: the canvas mirrors for right-to-left languages', () => {
       after = (await umbracoAutomateApi.automations.getById(seeded.id)).steps[0].position.x;
     });
 
-    test.fixme("dragging a step 150 px left increases its saved x", async () => {
+    test("dragging a step 150 px left increases its saved x", async () => {
       expect(after).toBeGreaterThan(before);
     });
   });
@@ -131,11 +131,11 @@ test.describe('Feature: the canvas mirrors for right-to-left languages', () => {
       ltrGaps = ltrBoxes.slice(1).map((b: any, i) => Math.round(Math.abs(b.x - (ltrBoxes[i] as any).x)));
     });
 
-    test.fixme('the steps keep the same order along the flow', async () => {
+    test('the steps keep the same order along the flow', async () => {
       expect(ltrOrder).toEqual(rtlOrder);
     });
 
-    test.fixme('no step moves relative to the others', async () => {
+    test('no step moves relative to the others', async () => {
       expect(ltrGaps).toEqual(rtlGaps);
     });
   });
@@ -189,7 +189,7 @@ test.describe('Feature: the canvas mirrors for right-to-left languages', () => {
       outside = await umbracoAutomateUi.automate.nodesOutsideView();
     });
 
-    test.fixme('the canvas fits every step into view', async () => {
+    test('the canvas fits every step into view', async () => {
       expect(outside).toEqual([]);
     });
   });

@@ -20,7 +20,14 @@ import { CanvasDirectionContext } from "./direction-context.js";
 import { nodeTypes } from "./nodes/node-types.js";
 import AutomationEdge from "./edges/AutomationEdge.js";
 import type { CanvasChangeDetail, AddNodeRequestDetail, ActionNodeData, CanvasDirection } from "./types.js";
-import { ANY_RESULT_HANDLE, BODY_HANDLE, PARALLEL_ALIAS } from "./utils/model-to-flow.js";
+import { ANY_RESULT_HANDLE, BODY_HANDLE, PARALLEL_ALIAS, toFlowNodes } from "./utils/model-to-flow.js";
+import { toLogicalNodes } from "./utils/flow-to-model.js";
+import { toLogicalPosition } from "./utils/logical-space.js";
+
+// In right to left a node's position is its right (inline-start) edge, as it is its left edge in
+// left to right, so a node keeps the same logical position in both.
+const LTR_NODE_ORIGIN: [number, number] = [0, 0];
+const RTL_NODE_ORIGIN: [number, number] = [1, 0];
 
 const defaultLocalize: LocalizeString = (value) => value;
 
@@ -33,10 +40,14 @@ const defaultEdgeOptions = {
     animated: true,
 };
 
+/** A saved viewport remembers the direction it was saved in; a missing one predates right to left. */
+type SavedViewport = Viewport & { direction?: CanvasDirection };
+
 interface AutomationCanvasProps {
+    /** Nodes at their saved (logical) positions; the canvas converts them for its direction. */
     nodes: Node[];
     edges: Edge[];
-    viewport?: Viewport;
+    viewport?: SavedViewport;
     colorMode?: ColorMode;
     readOnly?: boolean;
     /** Reading direction from the user's language; defaults to left-to-right. */
@@ -60,15 +71,15 @@ export default function AutomationCanvas({
     onAddNodeRequest,
     onDeleteRequest,
 }: AutomationCanvasProps) {
-    const [nodes, setNodes, onNodesChange] = useNodesState(externalNodes);
+    const [nodes, setNodes, onNodesChange] = useNodesState(toFlowNodes(externalNodes, direction));
     const [edges, setEdges, onEdgesChange] = useEdgesState(externalEdges);
     const rfInstance = useRef<ReactFlowInstance | null>(null);
 
     // Sync external prop changes into internal state.
     // This handles new nodes/edges added from outside React (e.g. modal picker).
     useEffect(() => {
-        setNodes(externalNodes);
-    }, [externalNodes, setNodes]);
+        setNodes(toFlowNodes(externalNodes, direction));
+    }, [externalNodes, direction, setNodes]);
 
     useEffect(() => {
         setEdges(externalEdges);
@@ -78,9 +89,13 @@ export default function AutomationCanvas({
         (updatedNodes: Node[], updatedEdges: Edge[]) => {
             if (!onCanvasChange || !rfInstance.current) return;
             const vp = rfInstance.current.getViewport();
-            onCanvasChange({ nodes: updatedNodes, edges: updatedEdges, viewport: vp });
+            onCanvasChange({
+                nodes: toLogicalNodes(updatedNodes, direction),
+                edges: updatedEdges,
+                viewport: { ...vp, direction },
+            });
         },
-        [onCanvasChange],
+        [onCanvasChange, direction],
     );
 
     const handleNodesChange: typeof onNodesChange = useCallback(
@@ -251,7 +266,10 @@ export default function AutomationCanvas({
             const clientX = "changedTouches" in event ? event.changedTouches[0].clientX : (event as MouseEvent).clientX;
             const clientY = "changedTouches" in event ? event.changedTouches[0].clientY : (event as MouseEvent).clientY;
 
-            const position = rfInstance.current.screenToFlowPosition({ x: clientX, y: clientY });
+            const position = toLogicalPosition(
+                rfInstance.current.screenToFlowPosition({ x: clientX, y: clientY }),
+                direction,
+            );
             const { nodeId, handleId } = connectStartRef.current;
             connectStartRef.current = null;
 
@@ -260,7 +278,7 @@ export default function AutomationCanvas({
                 connectFrom: { sourceStepId: nodeId, sourceHandle: handleId },
             });
         },
-        [onAddNodeRequest],
+        [onAddNodeRequest, direction],
     );
 
     const onInit = useCallback((instance: ReactFlowInstance) => {
@@ -276,13 +294,17 @@ export default function AutomationCanvas({
             if (!onCanvasChange || !event) return;
             setNodes((currentNodes) => {
                 setEdges((currentEdges) => {
-                    onCanvasChange({ nodes: currentNodes, edges: currentEdges, viewport: vp });
+                    onCanvasChange({
+                        nodes: toLogicalNodes(currentNodes, direction),
+                        edges: currentEdges,
+                        viewport: { ...vp, direction },
+                    });
                     return currentEdges;
                 });
                 return currentNodes;
             });
         },
-        [onCanvasChange, setNodes, setEdges],
+        [onCanvasChange, direction, setNodes, setEdges],
     );
 
     const handleBeforeDelete = useCallback(
@@ -299,13 +321,13 @@ export default function AutomationCanvas({
             if (event.detail !== 2) return;
             const bounds = (event.target as HTMLElement).closest(".react-flow")?.getBoundingClientRect();
             if (!bounds) return;
-            const position = rfInstance.current.screenToFlowPosition({
-                x: event.clientX,
-                y: event.clientY,
-            });
+            const position = toLogicalPosition(
+                rfInstance.current.screenToFlowPosition({ x: event.clientX, y: event.clientY }),
+                direction,
+            );
             onAddNodeRequest({ position });
         },
-        [onAddNodeRequest],
+        [onAddNodeRequest, direction],
     );
 
     // Route placeholder-node clicks to the workflow view via a custom event so the user
@@ -322,6 +344,9 @@ export default function AutomationCanvas({
         },
         [],
     );
+
+    // A viewport saved in the other direction frames the wrong side of the flow, so fit the view.
+    const restoredViewport = viewport && (viewport.direction ?? "ltr") === direction ? viewport : undefined;
 
     return (
         <CanvasDirectionContext.Provider value={direction}>
@@ -343,8 +368,9 @@ export default function AutomationCanvas({
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             defaultEdgeOptions={defaultEdgeOptions}
-            defaultViewport={viewport}
-            fitView={!viewport}
+            defaultViewport={restoredViewport}
+            fitView={!restoredViewport}
+            nodeOrigin={direction === "rtl" ? RTL_NODE_ORIGIN : LTR_NODE_ORIGIN}
             fitViewOptions={{ padding: 0.3, maxZoom: 0.85 }}
             colorMode={colorMode}
             deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}

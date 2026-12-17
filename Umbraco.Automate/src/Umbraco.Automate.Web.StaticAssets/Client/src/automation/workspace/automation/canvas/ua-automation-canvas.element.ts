@@ -21,7 +21,7 @@ export class UaAutomationCanvasElement extends UmbLitElement {
     edges: Edge[] = [];
 
     @property({ type: Object })
-    viewport?: Viewport;
+    viewport?: Viewport & { direction?: CanvasDirection };
 
     @property({ type: Boolean, attribute: "read-only" })
     readOnly = false;

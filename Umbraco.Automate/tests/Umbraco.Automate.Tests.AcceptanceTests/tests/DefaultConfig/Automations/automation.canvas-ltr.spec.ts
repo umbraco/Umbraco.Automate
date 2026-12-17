@@ -240,7 +240,7 @@ test.describe('Feature: opening an automation changes nothing', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, id);
     });
 
-    test.fixme('every step is at its saved position', async ({ umbracoAutomateUi }) => {
+    test('every step is at its saved position', async ({ umbracoAutomateUi }) => {
       const rendered: Record<string, { x: number; y: number }> = {};
       for (const step of saved.steps) {
         const rect = await umbracoAutomateUi.automate.nodeFlowRect(step.id);
@@ -271,7 +271,7 @@ test.describe('Feature: opening an automation changes nothing', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('the workspace reports no unsaved changes', async ({ umbracoAutomateUi }) => {
+    test('the workspace reports no unsaved changes', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.hasUnsavedChanges()).toBe(false);
     });
   });
@@ -282,7 +282,7 @@ test.describe('Feature: opening an automation changes nothing', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('the workspace reports no unsaved changes', async ({ umbracoAutomateUi }) => {
+    test('the workspace reports no unsaved changes', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.hasUnsavedChanges()).toBe(false);
     });
   });

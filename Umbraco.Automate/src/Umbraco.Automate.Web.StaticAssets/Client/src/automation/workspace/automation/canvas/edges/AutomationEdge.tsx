@@ -7,6 +7,8 @@ import {
     type EdgeProps,
 } from "@xyflow/react";
 import type { EdgeFilterData } from "../types.js";
+import { useCanvasDirection } from "../direction-context.js";
+import { toLogicalPosition } from "../utils/logical-space.js";
 
 function AutomationEdge({
     id,
@@ -34,6 +36,7 @@ function AutomationEdge({
     });
 
     const { deleteElements } = useReactFlow();
+    const direction = useCanvasDirection();
 
     const onDelete = () => {
         deleteElements({ edges: [{ id }] });
@@ -56,11 +59,11 @@ function AutomationEdge({
     const onInsertClick = useCallback(
         (e: React.MouseEvent) => {
             e.stopPropagation();
+            // The view saves this as a step position, so it must be logical; a logical position is
+            // the node's start edge, so centre a 200px-wide node on the midpoint there.
+            const mid = toLogicalPosition({ x: (sourceX + targetX) / 2, y: (sourceY + targetY) / 2 }, direction);
             const detail = {
-                position: {
-                    x: (sourceX + targetX) / 2 - 100,
-                    y: (sourceY + targetY) / 2,
-                },
+                position: { x: mid.x - 100, y: mid.y },
                 insertBetween: {
                     sourceStepId: source,
                     sourceHandle: sourceHandleId ?? null,
@@ -75,7 +78,7 @@ function AutomationEdge({
             });
             (e.currentTarget as HTMLElement).closest(".react-flow")?.dispatchEvent(event);
         },
-        [source, target, sourceHandleId, targetHandleId, sourceX, sourceY, targetX, targetY],
+        [source, target, sourceHandleId, targetHandleId, sourceX, sourceY, targetX, targetY, direction],
     );
 
     return (

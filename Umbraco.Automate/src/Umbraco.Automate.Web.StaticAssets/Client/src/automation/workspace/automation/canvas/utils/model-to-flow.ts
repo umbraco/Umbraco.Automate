@@ -5,7 +5,8 @@ import type {
     StepConnectionModel,
 } from "../../../../../api/types.gen.js";
 import type { UaStepOutcome } from "../../../../../catalogue/types.js";
-import type { CanvasState, CatalogueLookupEntry, TriggerNodeData, ActionNodeData } from "../types.js";
+import type { CanvasDirection, CanvasState, CatalogueLookupEntry, TriggerNodeData, ActionNodeData } from "../types.js";
+import { toFlowPosition } from "./logical-space.js";
 
 const TRIGGER_NODE_ID = "__trigger__";
 const DEFAULT_TRIGGER_POSITION = { x: 250, y: 50 };
@@ -110,6 +111,24 @@ export function getContinuationSourceHandle(
         default:
             return (outcomes?.find((o) => o.isDefault) ?? outcomes?.[0])?.key ?? null;
     }
+}
+
+/**
+ * Whether an automation was laid out top to bottom: its canvas state is empty or lacks the
+ * `"layout": "horizontal"` marker that every save from the left-to-right canvas writes.
+ */
+export function isOldLayout(canvasState: CanvasState | null | undefined): boolean {
+    return canvasState?.layout !== "horizontal";
+}
+
+/**
+ * Moves nodes whose positions are saved (logical) into React Flow's space for a direction. The
+ * canvas calls this at the one point where the model meets React Flow, so `modelToNodes` and the
+ * views above the canvas only ever deal with logical positions.
+ */
+export function toFlowNodes(nodes: readonly Node[], direction: CanvasDirection): Node[] {
+    if (direction === "ltr") return nodes as Node[];
+    return nodes.map((node) => ({ ...node, position: toFlowPosition(node.position, direction) }));
 }
 
 export function modelToNodes(

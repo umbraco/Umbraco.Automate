@@ -3,7 +3,7 @@ import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import { UmbTextStyles } from "@umbraco-cms/backoffice/style";
 import { UMB_MODAL_MANAGER_CONTEXT, UMB_CONFIRM_MODAL } from "@umbraco-cms/backoffice/modal";
 import { UMB_NOTIFICATION_CONTEXT } from "@umbraco-cms/backoffice/notification";
-import type { Node, Edge, Viewport } from "@xyflow/react";
+import type { Node, Edge } from "@xyflow/react";
 import { UA_AUTOMATION_WORKSPACE_CONTEXT } from "../automation-workspace.context-token.js";
 import type { UaAutomationDetailModel } from "../../../types.js";
 import {
@@ -73,7 +73,7 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
     private _edges: Edge[] = [];
 
     @state()
-    private _viewport?: Viewport;
+    private _viewport?: CanvasState["viewport"];
 
     @state()
     private _model?: UaAutomationDetailModel;

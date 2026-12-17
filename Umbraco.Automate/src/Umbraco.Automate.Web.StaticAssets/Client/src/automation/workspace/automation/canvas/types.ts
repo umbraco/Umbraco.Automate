@@ -62,7 +62,8 @@ export interface CanvasState {
 export interface CanvasChangeDetail {
     nodes: import("@xyflow/react").Node[];
     edges: import("@xyflow/react").Edge[];
-    viewport: { x: number; y: number; zoom: number };
+    /** `direction` is the direction the canvas was in, so a saved viewport can be matched to it. */
+    viewport: { x: number; y: number; zoom: number; direction: CanvasDirection };
 }
 
 export interface NodeSettingsOpenDetail {
