@@ -90,8 +90,10 @@ internal sealed class StepConnectionResolver
 
         if (!Guid.TryParse(resolved, out var connectionId))
         {
+            // Name the expression, never the resolved value: the error is shown unmasked in the
+            // run view, so a binding to the wrong field (e.g. a token) must not echo its contents.
             throw new ConnectionBindingException(
-                $"Connection is bound to '{binding}', which resolved to '{resolved}'. Expected a connection ID.");
+                $"Connection is bound to '{binding}', which did not resolve to a connection ID.");
         }
 
         // Check the workspace first, so a connection outside the workspace is reported the same

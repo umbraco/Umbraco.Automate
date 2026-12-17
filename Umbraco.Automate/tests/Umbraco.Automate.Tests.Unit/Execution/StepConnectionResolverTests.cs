@@ -84,14 +84,17 @@ public class StepConnectionResolverTests
     }
 
     [Fact]
-    public async Task Binding_ResolvingToSomethingOtherThanAGuid_Throws()
+    public async Task Binding_ResolvingToSomethingOtherThanAGuid_ThrowsWithoutEchoingTheValue()
     {
+        // The value could be anything the binding points at, e.g. a token bound by mistake, and
+        // the error is shown unmasked in the run view, so only the expression is named.
         var ex = await Should.ThrowAsync<ConnectionBindingException>(() => ResolveAsync(
             BoundStep("${ loop.item.id }"),
-            bindingData: LoopItem("vehicle-a")));
+            bindingData: LoopItem("secret-token-value")));
 
-        ex.Message.ShouldContain("'vehicle-a'");
-        ex.Message.ShouldContain("Expected a connection ID");
+        ex.Message.ShouldContain("${ loop.item.id }");
+        ex.Message.ShouldContain("did not resolve to a connection ID");
+        ex.Message.ShouldNotContain("secret-token-value");
     }
 
     [Fact]
