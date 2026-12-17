@@ -6,14 +6,9 @@ namespace Umbraco.Automate.Core.Triggers.BuiltIn;
 public sealed class RelationDeletedTriggerOutput
 {
     /// <summary>
-    /// Gets the relation's unique key.
+    /// Gets the relation's ID.
     /// </summary>
-    /// <remarks>
-    /// For automatic relations (<see cref="IsAutomatic"/> is <c>true</c>) Umbraco may build
-    /// fresh relation objects, so this key does not necessarily match the key of the
-    /// stored relation.
-    /// </remarks>
-    public Guid Key { get; init; }
+    public int Id { get; init; }
 
     /// <summary>
     /// Gets the relation type's unique key.
@@ -56,11 +51,4 @@ public sealed class RelationDeletedTriggerOutput
     /// Gets the comment associated with the relation.
     /// </summary>
     public string? Comment { get; init; }
-
-    /// <summary>
-    /// Gets a value indicating whether the relation was deleted automatically by Umbraco
-    /// as a side-effect of saving content, media or members (reference tracking),
-    /// rather than explicitly via the relation service.
-    /// </summary>
-    public bool IsAutomatic { get; init; }
 }

@@ -43,21 +43,13 @@ public class RelationDeletedTriggerTests
         => _trigger.OutputType.ShouldBe(typeof(RelationDeletedTriggerOutput));
 
     [Fact]
-    public void HasSettingsSchema()
-    {
-        var schema = _trigger.GetSettingsSchema();
-        schema.ShouldNotBeNull();
-        schema.Fields.ShouldContain(f => f.PropertyName == "IncludeAutomaticRelations");
-    }
-
-    [Fact]
     public void HasOutputProperties()
     {
         var schema = _trigger.GetOutputSchema();
         schema.ShouldNotBeNull();
         var properties = schema.GetKeyword<PropertiesKeyword>()?.Properties;
         properties.ShouldNotBeNull();
-        properties.Keys.ShouldContain("key");
+        properties.Keys.ShouldContain("id");
         properties.Keys.ShouldContain("relationTypeKey");
         properties.Keys.ShouldContain("childId");
         properties.Keys.ShouldContain("childKey");
@@ -66,7 +58,6 @@ public class RelationDeletedTriggerTests
         properties.Keys.ShouldContain("childObjectTypeKey");
         properties.Keys.ShouldContain("parentObjectTypeKey");
         properties.Keys.ShouldContain("comment");
-        properties.Keys.ShouldContain("isAutomatic");
     }
 
     [Fact]
@@ -97,7 +88,6 @@ public class RelationDeletedTriggerTests
     [Fact]
     public void MapEvent_MapsAllOutputFields()
     {
-        var key = Guid.NewGuid();
         var relationTypeKey = Guid.NewGuid();
         var parentKey = Guid.NewGuid();
         var childKey = Guid.NewGuid();
@@ -107,13 +97,14 @@ public class RelationDeletedTriggerTests
         _idKeyMap.Setup(m => m.GetKeyForId(20, UmbracoObjectTypes.Media)).Returns(Attempt.Succeed(childKey));
 
         var relation = RelationSavedTriggerTests.CreateRelation(
-            key,
+            Guid.NewGuid(),
             relationTypeKey,
             parentId: 10,
             childId: 20,
             parentObjectType: parentObjectType,
             childObjectType: childObjectType,
-            comment: "a comment");
+            comment: "a comment",
+            id: 42);
 
         var notification = new RelationDeletedNotification(relation, new EventMessages());
 
@@ -122,7 +113,7 @@ public class RelationDeletedTriggerTests
             .ShouldBeOfType<TriggerEvent<RelationDeletedTriggerOutput>>()
             .Output;
 
-        output.Key.ShouldBe(key);
+        output.Id.ShouldBe(42);
         output.RelationTypeKey.ShouldBe(relationTypeKey);
         output.ParentId.ShouldBe(10);
         output.ParentKey.ShouldBe(parentKey);
@@ -131,7 +122,6 @@ public class RelationDeletedTriggerTests
         output.ParentObjectTypeKey.ShouldBe(parentObjectType);
         output.ChildObjectTypeKey.ShouldBe(childObjectType);
         output.Comment.ShouldBe("a comment");
-        output.IsAutomatic.ShouldBeFalse();
     }
 
     [Fact]
@@ -156,23 +146,18 @@ public class RelationDeletedTriggerTests
         output.ChildKey.ShouldBeNull();
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void MapEvent_MapsIsAutomaticFromNotification(bool isAutomatic)
+    [Fact]
+    public void MapEvent_AutomaticNotification_ProducesNoEvents()
     {
+        // Reference-tracking relations raised by content, media or member saves are skipped
+        // before they reach the outbox.
         var relation = RelationSavedTriggerTests.CreateRelation(Guid.NewGuid(), Guid.NewGuid(), 1, 2);
         var notification = new RelationDeletedNotification(relation, new EventMessages())
         {
-            IsAutomatic = isAutomatic,
+            IsAutomatic = true,
         };
 
-        var output = _trigger.MapEvent(notification)
-            .ShouldHaveSingleItem()
-            .ShouldBeOfType<TriggerEvent<RelationDeletedTriggerOutput>>()
-            .Output;
-
-        output.IsAutomatic.ShouldBe(isAutomatic);
+        _trigger.MapEvent(notification).ShouldBeEmpty();
     }
 
     [Fact]
@@ -203,24 +188,7 @@ public class RelationDeletedTriggerTests
     [Fact]
     public void CanHandle_NoSettings_ReturnsTrue()
     {
-        var output = new RelationDeletedTriggerOutput { Key = Guid.NewGuid(), RelationTypeKey = Guid.NewGuid() };
+        var output = new RelationDeletedTriggerOutput { Id = 1, RelationTypeKey = Guid.NewGuid() };
         ((ITrigger)_trigger).CanHandle(output, null).ShouldBeTrue();
-    }
-
-    [Theory]
-    [InlineData(false, null, true)]
-    [InlineData(false, false, true)]
-    [InlineData(false, true, true)]
-    [InlineData(true, null, false)]
-    [InlineData(true, false, false)]
-    [InlineData(true, true, true)]
-    public void CanHandle_RespectsIncludeAutomaticRelations(bool isAutomatic, bool? includeAutomatic, bool expected)
-    {
-        var output = new RelationDeletedTriggerOutput { Key = Guid.NewGuid(), IsAutomatic = isAutomatic };
-        var settings = includeAutomatic is null
-            ? null
-            : new RelationDeletedTriggerSettings { IncludeAutomaticRelations = includeAutomatic.Value };
-
-        ((ITrigger)_trigger).CanHandle(output, settings).ShouldBe(expected);
     }
 }

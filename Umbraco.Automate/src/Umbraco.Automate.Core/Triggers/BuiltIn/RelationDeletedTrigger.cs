@@ -11,8 +11,9 @@ namespace Umbraco.Automate.Core.Triggers.BuiltIn;
 /// <remarks>
 /// Umbraco also raises <see cref="RelationDeletedNotification"/> (with
 /// <see cref="RelationDeletedNotification.IsAutomatic"/> set) when saving content, media or
-/// members removes reference-tracking relations. Those are skipped unless
-/// <see cref="RelationDeletedTriggerSettings.IncludeAutomaticRelations"/> is enabled.
+/// members removes reference-tracking relations. Those are skipped in <see cref="MapEvent"/>,
+/// before anything is written to the outbox, as they would otherwise fire on most content
+/// edits.
 /// </remarks>
 [Trigger(
     "umbracoAutomate.relationDeleted",
@@ -38,16 +39,23 @@ public sealed class RelationDeletedTrigger
     /// <inheritdoc />
     public override IEnumerable<TriggerEvent> MapEvent(RelationDeletedNotification notification)
     {
+        if (notification.IsAutomatic)
+        {
+            yield break;
+        }
+
         foreach (var relation in notification.DeletedEntities)
         {
             yield return new TriggerEvent<RelationDeletedTriggerOutput>
             {
                 TriggerAlias = Alias,
                 InitiatorType = TriggerInitiatorType.System,
+                // Relations have no stored GUID: Key is generated per instance, so it is only
+                // stable within this notification.
                 IdempotencyKey = GenerateVersionlessIdempotencyKey(relation.Key),
                 Output = new RelationDeletedTriggerOutput
                 {
-                    Key = relation.Key,
+                    Id = relation.Id,
                     RelationTypeKey = relation.RelationType.Key,
                     ChildId = relation.ChildId,
                     ChildKey = RelationEntityKeyResolver.ResolveEntityKey(_idKeyMap, relation.ChildId, relation.ChildObjectType),
@@ -56,13 +64,8 @@ public sealed class RelationDeletedTrigger
                     ChildObjectTypeKey = relation.ChildObjectType,
                     ParentObjectTypeKey = relation.ParentObjectType,
                     Comment = relation.Comment,
-                    IsAutomatic = notification.IsAutomatic,
                 },
             };
         }
     }
-
-    /// <inheritdoc />
-    protected override bool CanHandle(RelationDeletedTriggerOutput output, RelationDeletedTriggerSettings? settings)
-        => !output.IsAutomatic || settings?.IncludeAutomaticRelations == true;
 }
