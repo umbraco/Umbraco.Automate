@@ -33,9 +33,9 @@ Each product has its own solution file, CLAUDE.md, and can be built independentl
 
 A demo Umbraco site is available at `demos/vN/Umbraco.Automate.DemoSite/` (N = major from `Umbraco.Cms.Core` version in `Directory.Packages.props`) for manual testing. Use the `/demo-site-management` skill to start/stop it.
 
-- **Path convention:** demo sites live under `demos/vN/` — one directory per CMS major version line (e.g. `demos/v19/`, `demos/v18/`). Never the old top-level `demo/`. The whole `demos/` tree is gitignored and generated per-developer.
+- **Path convention:** demo sites live under `demos/vN/` â€” one directory per CMS major version line (e.g. `demos/v19/`, `demos/v18/`). Never the old top-level `demo/`. The whole `demos/` tree is gitignored and generated per-developer.
 - **If `demos/vN/` doesn't exist**, generate it with `scripts/install-demo-site.{sh,ps1}` (auto-detects the version from your branch) or run `/repo-setup`. Do not create demo files by hand.
-- One `DemoSite` profile for everyone — each worktree gets its own stable port, assigned once by the `Umbraco.Community.WorktreeDevPort` NuGet package and stored in that worktree's own git config. The main checkout gets the familiar `44380` when free; other worktrees get the next free port from the pool
+- One `DemoSite` profile for everyone â€” each worktree gets its own stable port, assigned once by the `Umbraco.Community.WorktreeDevPort` NuGet package and stored in that worktree's own git config. The main checkout gets the familiar `44380` when free; other worktrees get the next free port from the pool
 - Port lookup: `git config --worktree --get wdp.port 2>/dev/null`
 
 ## Build Commands
@@ -58,22 +58,22 @@ dotnet test Umbraco.Automate/Umbraco.Automate.slnx
 
 ```
 ProductName/
-├── src/
-│   ├── ProductName.Core/           # Domain models, services, interfaces
-│   ├── ProductName.Web/            # Management API (controllers, models)
-│   ├── ProductName.Web.StaticAssets/  # TypeScript/Lit frontend
-│   │   └── Client/                 # npm project
-│   ├── ProductName.Persistence/    # EF Core DbContext, repositories
-│   ├── ProductName.Persistence.SqlServer/  # SQL Server migrations
-│   ├── ProductName.Persistence.Sqlite/     # SQLite migrations
-│   ├── ProductName.Startup/        # Umbraco Composer for DI
-│   └── ProductName/                # Meta-package bundling all
-├── tests/
-│   ├── ProductName.Tests.Unit/
-│   ├── ProductName.Tests.Integration/
-│   └── ProductName.Tests.Common/
-├── ProductName.slnx                # Individual solution (XML solution format)
-└── CLAUDE.md                       # Product-specific guidance
+â”œâ”€â”€ src/
+â”‚   â”œâ”€â”€ ProductName.Core/           # Domain models, services, interfaces
+â”‚   â”œâ”€â”€ ProductName.Web/            # Management API (controllers, models)
+â”‚   â”œâ”€â”€ ProductName.Web.StaticAssets/  # TypeScript/Lit frontend
+â”‚   â”‚   â””â”€â”€ Client/                 # npm project
+â”‚   â”œâ”€â”€ ProductName.Persistence/    # EF Core DbContext, repositories
+â”‚   â”œâ”€â”€ ProductName.Persistence.SqlServer/  # SQL Server migrations
+â”‚   â”œâ”€â”€ ProductName.Persistence.Sqlite/     # SQLite migrations
+â”‚   â”œâ”€â”€ ProductName.Startup/        # Umbraco Composer for DI
+â”‚   â””â”€â”€ ProductName/                # Meta-package bundling all
+â”œâ”€â”€ tests/
+â”‚   â”œâ”€â”€ ProductName.Tests.Unit/
+â”‚   â”œâ”€â”€ ProductName.Tests.Integration/
+â”‚   â””â”€â”€ ProductName.Tests.Common/
+â”œâ”€â”€ ProductName.slnx                # Individual solution (XML solution format)
+â””â”€â”€ CLAUDE.md                       # Product-specific guidance
 ```
 
 ### Core Concepts (Umbraco.Automate)
@@ -102,7 +102,7 @@ See [docs/vocabulary.md](docs/vocabulary.md) for the complete terminology refere
 - Reuse built-in step bodies, control-flow primitives (`If`, `While`, `ForEach`, `Parallel`, `Schedule`, `Saga`, etc.), event handling, and persistence interfaces wherever possible.
 - Extend via the documented extension points (custom `IStepBody`, `IWorkflowMiddleware`, `IPersistenceProvider`, `ILifeCycleEventHub`, etc.) rather than wrapping or replacing the engine.
 - Only build a custom implementation when there is a concrete, documented reason WorkflowCore cannot meet the requirement (e.g. EF Core version conflict in the existing `IPersistenceProvider`, or a feature genuinely missing from the engine). Capture the reason in a comment, commit message, or design doc so future maintainers know why the deviation exists.
-- When in doubt, ask before reimplementing — a custom implementation is the exception, not the default.
+- When in doubt, ask before reimplementing â€” a custom implementation is the exception, not the default.
 
 ### Key Domain Services
 
@@ -116,7 +116,7 @@ See [docs/vocabulary.md](docs/vocabulary.md) for the complete terminology refere
 
 ### Runtime & Dispatch
 
-- Custom lightweight outbox pattern (`IOutboxStore`, `OutboxDispatcher`) for reliable trigger dispatch — replaced DotNetCore.CAP
+- Custom lightweight outbox pattern (`IOutboxStore`, `OutboxDispatcher`) for reliable trigger dispatch â€” replaced DotNetCore.CAP
 - `TriggerEventHandler` / `TriggerNotificationHandler` integrate with Umbraco notifications
 - Custom `IPersistenceProvider` for WorkflowCore (avoids external EF provider to prevent EF Core version conflicts)
 
@@ -193,7 +193,7 @@ Umbraco.Automate major versions track Umbraco CMS major versions, and multiple v
 
 ### Keep Active Versions in Sync
 
-A bug fix or feature is developed against one version line but usually applies to every version still in an active phase. **Before treating any fix or feature as done, ask whether it should be ported to the other active version(s) and confirm with the user.** This applies in both directions — a fix on `v18/dev` may need backporting to `v17/dev`, and a fix on `v17/dev` may need porting up to `v18/dev`. Respect each version's phase: security phase → security patches only; EOL → skip unless explicitly requested. Version lines are maintained independently (no forward-merge), so port each one via the Backport Workflow in CONTRIBUTING.md.
+A bug fix or feature is developed against one version line but usually applies to every version still in an active phase. **Before treating any fix or feature as done, ask whether it should be ported to the other active version(s) and confirm with the user.** This applies in both directions â€” a fix on `v18/dev` may need backporting to `v17/dev`, and a fix on `v17/dev` may need porting up to `v18/dev`. Respect each version's phase: security phase â†’ security patches only; EOL â†’ skip unless explicitly requested. Version lines are maintained independently (no forward-merge), so port each one via the Backport Workflow in CONTRIBUTING.md.
 
 ## Coding Standards
 
@@ -254,9 +254,23 @@ All commits should follow the [Conventional Commits](https://www.conventionalcom
 
 **Subject must be sentence-case** - Capitalize the first word after the scope.
 
+## Security process
+
+How `advisory-fix` handles a reported vulnerability in this package.
+
+- Report a vulnerability to: security@umbraco.dk
+- Reports arrive as: a work item in the InfoSec project on Azure DevOps, which names the GitHub security advisory when there is one
+- Read with: the Azure DevOps MCP server for the work item, and the GitHub CLI for the advisory
+- Updates go to: a private Slack channel per advisory, named dxp-security-{ticket} (moving to dxp-automate-security-{ticket}; check which one exists)
+- Security team needs: affected and fixed version ranges for each package, and everything gathered for the advisory before release (description and impact, affected and patched versions, workarounds, severity, anything else known); InfoSec uses what they need, including to request the CVE
+- Approves release: the release date is approved in advance by InfoSec; the dev team pushes the release on that date
+- Release timing: InfoSec decides the severity (CVSS 3.1), sometimes asking the team for a view. Critical or High: fix every supported version as soon as possible; a blog post goes out on the Thursday and the release on the following Tuesday, or at once if the issue is under active exploitation. Moderate: fix every supported version within a reasonable time, with a blog post on release day. Low: decide whether to fix; if so, it ships in the next minor, with LTS versions patched the same day, and a short note in the release blog post. If, on a Cloud site with the product installed, the issue could affect Cloud's infrastructure or other sites on the same shared resources, InfoSec invites the Cloud team, who need to know before 14:00 CEST on the Thursday before release. Release candidates are left out of the advisory: fix the RC branch too, but list only stable releases in its affected and patched versions.
+- Private fork: GitHub advisory fork
+- Advisory published by: InfoSec, once the release is out
+
 ## Issue tracker
 - Type: GitHub Issues
 - Location: umbraco/Umbraco.Automate (same repo as the source code)
 - Access: `gh` CLI
-- State labels: ready → `state/sprint-candidate`, needs-decision → `state/needs-design`, blocked → `state/blocked`, in-progress → `state/in-progress`, needs-info → `question`, needs-investigation → no label (comment only; the issue stays untriaged until proven)
+- State labels: ready â†’ `state/sprint-candidate`, needs-decision â†’ `state/needs-design`, blocked â†’ `state/blocked`, in-progress â†’ `state/in-progress`, needs-info â†’ `question`, needs-investigation â†’ no label (comment only; the issue stays untriaged until proven)
 - Needs-info timeout: 30 days
