@@ -16,7 +16,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
 
 ## Setup
 
-- [ ] **T1** - story: LTR-1 to LTR-9 (test support for every criterion). Add what the pending specs call, so no spec inlines a locator. In the acceptance project's `lib/helpers/`:
+- [x] **T1** - story: LTR-1 to LTR-9 (test support for every criterion). Add what the pending specs call, so no spec inlines a locator. In the acceptance project's `lib/helpers/`:
   - `AutomateUiHelper` handles: `handleSide(stepId, 'source' | 'target', handleId?)` (`left`, `right`, `top` or `bottom`, from the handle's box against the node's), `handleSides(stepId, 'source')` in row order, `triggerHandleSide()`, `allHandleSides()`, `exitRowLabels(stepId)` top to bottom, `exitRowFlowY(stepId, handleId)`, `edgeSourceRowLabel(sourceId, targetId)`.
   - Geometry, in unzoomed canvas units read from React Flow's node transforms: `nodeFlowRect(stepId)`, `triggerFlowRect()`, `nodeFlowPositions()` (by step id), `overlappingNodes()`, `sameColumnPairsCloserThan(px)`, `nodesOutsideView()`, `canvasZoom()`.
   - Gestures: `dragNode(stepId, { dx, dy })`, `dropNewStepOnPane(stepId, handleId, point)` returning the drop point in canvas units, `tabTo(locator)`.
