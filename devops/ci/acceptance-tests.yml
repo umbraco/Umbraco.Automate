@@ -6,8 +6,9 @@
 # Automate's own stage, built from Umbraco.Build's step templates (`@build`). It started
 # as Umbraco.Build's devops/monorepo/stages/acceptance-tests.yml. What is Automate's own:
 #   - the matrix (Compute acceptance matrix below): full runs split the shards by recorded test
-#     duration with the acceptance folder's shard-test-list.js, not Playwright's --shard, and a
-#     pull request into anything but a vN/dev branch always runs the whole suite
+#     duration with the acceptance folder's shard-test-list.js, not Playwright's --shard; a pull
+#     request into a vN/dev branch runs the smoke tests unless it asks for more (see the step),
+#     and one into anything else always runs the whole suite
 #   - the demo site starts as soon as it is built and LocalDB is up, and boots while the test
 #     tooling installs (Start demo site, then Wait for demo site)
 #   - the results upload skips the results folder when a leg has none
@@ -18,7 +19,7 @@
 # Jobs:
 #   Changes         - whether a pull request needs the suite, and whether only its changed specs or
 #                     its smoke tests (detect-acceptance-changes.yml@build), and the matrix
-#   AcceptanceTests - one Windows job per leg (shards of the whole suite, or one changed-specs or
+#   AcceptanceTests - one Windows job per leg (shards of the whole suite, or a changed-specs and/or
 #                     smoke leg), each with its own demo site and LocalDB, as the specs share site
 #                     data
 #
@@ -78,9 +79,9 @@ stages:
         pool:
           vmImage: ubuntu-latest
         steps:
-          # Only the PR merge commit and its two parents are needed
+          # Full history: the PR's own commits (HEAD^1..HEAD^2) are searched for [full acceptance]
           - checkout: self
-            fetchDepth: 2
+            fetchDepth: 0
 
           - template: /devops/monorepo/steps/detect-acceptance-changes.yml@build
             parameters:
@@ -101,29 +102,105 @@ stages:
           #   smoke    one leg running the @smoke tests. Setup projects still run: --grep filters
           #            only the tests in the projects that depend on them. --grep=@smoke keeps the
           #            tag attached, so no shell can read @smoke on its own.
-          # Only a pull request into a vN/dev branch narrows to changed or smoke: one into anything
-          # else (vN/main, a release or hotfix branch) runs the whole suite, as in Umbraco Forms,
-          # because no vN/dev push after merge will run it. Pushes and manual runs are full already.
+          #   smoke+changed  both of those legs, for a PR that changes specs and something else.
+          #            Playwright ANDs --grep with --only-changed, so no single leg covers both.
+          #   smoke+files  the smoke leg, plus one leg running the spec files the PR adds or changes,
+          #            by name, for a PR that changes lib/ as well as specs. --only-changed can't
+          #            narrow that: every spec imports lib/index, so it would pick the whole suite.
+          #            The leg calls `npx playwright test` itself, not `npm run test`: that script
+          #            passes `DefaultConfig` as a file filter, and Playwright ORs file filters, so
+          #            it would run everything. A file filter still runs the setup project.
+          #
+          # A pull request into a vN/dev branch runs the smoke tests, not the whole suite, as in
+          # Umbraco Forms. detect-acceptance-changes.yml@build says `full` for anything outside
+          # smoke_paths (dependency bumps, Directory.Packages.props, the pipeline files), for lib/,
+          # and for specs changed alongside anything else; this step narrows that to `smoke`,
+          # `smoke+changed` or `smoke+files`. The whole suite still runs on the vN/dev push after
+          # merge and on the nightly, so a regression the smoke set misses (a lib/ change breaking
+          # a spec the PR didn't touch, say) shows up there. A PR keeps the whole suite when:
+          #   - it changes the acceptance project's config or packages (package.json,
+          #     playwright.config.ts, ...), or lib/ without adding or changing a spec: there is
+          #     nothing narrower that would exercise the change
+          #   - any of its commits has `[full acceptance]` in its message, for a change that warrants
+          #     it (a CMS bump, a wide frontend change). Pushing an empty commit with it works.
+          #     Queuing the pipeline on the PR's branch by hand also runs everything.
+          #   - it targets anything but a vN/dev branch (vN/main, a release or hotfix branch):
+          #     no vN/dev push after merge will run the suite
+          # Pushes and manual runs are `full` already.
+          #
           # Each leg has a `leg` name (for step titles, test run titles and artifact names) and its
           # `testCommand`, which run-acceptance-tests.yml@build runs in tests_dir.
           - bash: |
               shards=${{ parameters.shards }}
               list=playwright/shard-test-list.txt
+              acc='${{ parameters.tests_dir }}'
               scope="$(changes.acceptanceScope)"
               target="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
               target="${target#refs/heads/}"
-              if [ "$BUILD_REASON" = PullRequest ] && [ "$scope" != full ]; then
+              if [ "$BUILD_REASON" = PullRequest ] && git rev-parse -q --verify HEAD^2 >/dev/null; then
                 case "$target" in
-                  v*/dev) ;;
-                  *) echo "Into $target, not a vN/dev branch: running the whole suite, not $scope."; scope=full ;;
+                  v*/dev)
+                    if git log --format=%B HEAD^1..HEAD^2 | grep -qi '\[full acceptance\]'; then
+                      echo "A commit asks for [full acceptance]: running the whole suite, not $scope."
+                      scope=full
+                    elif [ "$scope" = full ]; then
+                      # Narrow `full` to smoke, plus the changed specs if there are any. The same
+                      # rules as detect-acceptance-changes.yml@build for the acceptance project:
+                      # skip_paths first (its CLAUDE.md is docs), then specs, then the rest of it.
+                      specs=false
+                      lib=false
+                      project=false
+                      while IFS= read -r file; do
+                        case "$file" in
+                          ${{ coalesce(join('|', parameters.skip_paths), '/no-skip-paths/') }}) ;;
+                          "$acc"/tests/*|"$acc"/umbraco.config.ts) specs=true ;;
+                          "$acc"/lib/*) lib=true ;;
+                          "$acc"/*) project=true; echo "Acceptance project change: $file" ;;
+                        esac
+                      done <<< "$(git diff --name-only --no-renames HEAD^1 HEAD)"
+                      # The spec files the PR adds or changes, relative to tests_dir, on one line
+                      files=$(git diff --name-only --no-renames --diff-filter=d HEAD^1 HEAD -- "$acc/tests/*.spec.ts" | sed "s|^$acc/||" | tr '\n' ' ')
+                      files="${files% }"
+                      if [ "$project" = true ]; then
+                        echo "The acceptance project's config or packages changed: running the whole suite."
+                      elif [ "$lib" = true ] && [ -z "$files" ]; then
+                        echo "lib/ changed with no spec to run: running the whole suite."
+                      elif [ "$lib" = true ] && [ "${#files}" -gt 6000 ]; then
+                        echo "Too many changed specs for one command line: running the whole suite."
+                      elif [ "$lib" = true ]; then
+                        echo "Into $target: running the smoke tests and the PR's specs ($files), not the whole suite."
+                        scope=smoke+files
+                      elif [ "$specs" = true ]; then
+                        echo "Into $target: running the smoke tests and the changed specs, not the whole suite."
+                        scope=smoke+changed
+                      else
+                        echo "Into $target: running the smoke tests, not the whole suite."
+                        scope=smoke
+                      fi
+                    fi
+                    ;;
+                  *)
+                    if [ "$scope" != full ]; then
+                      echo "Into $target, not a vN/dev branch: running the whole suite, not $scope."
+                      scope=full
+                    fi
+                    ;;
                 esac
               fi
+              changed='"Changed specs":{"leg":"Changed specs","testCommand":"npm run test -- --only-changed=HEAD~1 --pass-with-no-tests"}'
+              smoke='"Smoke":{"leg":"Smoke","testCommand":"npm run test -- --grep=@smoke"}'
               case "$scope" in
                 changed)
-                  matrix='{"Changed specs":{"leg":"Changed specs","testCommand":"npm run test -- --only-changed=HEAD~1 --pass-with-no-tests"}}'
+                  matrix="{$changed}"
                   ;;
                 smoke)
-                  matrix='{"Smoke":{"leg":"Smoke","testCommand":"npm run test -- --grep=@smoke"}}'
+                  matrix="{$smoke}"
+                  ;;
+                smoke+changed)
+                  matrix="{$smoke,$changed}"
+                  ;;
+                smoke+files)
+                  matrix="{$smoke,\"Changed spec files\":{\"leg\":\"Changed spec files\",\"testCommand\":\"npx playwright test $files\"}}"
                   ;;
                 *)
                   if [ "$shards" -le 1 ]; then

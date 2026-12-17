@@ -185,9 +185,10 @@ extends:
                   # Management API and the frontends alike. The .NET tests in Build cover the server
                   # side, and the smoke set proves the site still builds, migrates, boots and serves its
                   # main screens. The push to vN/dev after merge runs the whole suite, and a manual run
-                  # of the PR's branch forces it. A PR that also changes specs runs the whole suite, and
-                  # so does anything not listed here: Directory.Packages.props, the root package*.json,
-                  # scripts/install-demo-site.*, the acceptance project outside its specs.
+                  # of the PR's branch or `[full acceptance]` in a commit message forces it. Files not
+                  # listed here (Directory.Packages.props, the root package*.json, the pipeline files)
+                  # come out of Build's detection as `full`, and the stage's matrix step narrows them to
+                  # smoke too on a PR into vN/dev; see devops/ci/acceptance-tests.yml.
                   smoke_paths:
                       - "Umbraco.Automate/src/*"
                       - "Umbraco.Automate.OpenIddict/src/*"
