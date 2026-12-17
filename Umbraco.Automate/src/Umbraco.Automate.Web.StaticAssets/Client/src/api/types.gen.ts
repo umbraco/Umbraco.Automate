@@ -435,6 +435,7 @@ export type StepConfigurationModel = {
     name: string;
     alias?: null | string;
     connectionId?: null | string;
+    connectionBinding?: null | string;
     settings: {
         [key: string]: unknown;
     };
