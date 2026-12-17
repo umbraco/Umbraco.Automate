@@ -12,18 +12,27 @@
     transition: box-shadow 120ms ease;
 }
 
-/* Type stripe — left edge accent. Each node type sets --ua-node-stripe.
+/* React Flow's stylesheet pins `direction: ltr` on .react-flow so its pointer maths stay physical,
+ * which also stops the logical properties below flipping. Node content isn't part of that maths,
+ * so give it the reading direction. The canvas adds `ua-canvas--rtl` to the flow root, because the
+ * document's language sets `dir` on <html>, not on this host. */
+.ua-canvas--rtl .ua-node {
+    direction: rtl;
+}
+
+/* Type stripe — inline-start edge accent. Each node type sets --ua-node-stripe.
  * Inset by 1px and rounded so it fits inside the rounded border without overflow:hidden
  * (which would clip handles and the floating + button). */
 .ua-node::before {
     content: "";
     position: absolute;
     top: -1px;
-    left: -1px;
+    inset-inline-start: -1px;
     bottom: -1px;
     width: 4px;
     background: var(--ua-node-stripe, var(--uui-color-text-alt, #6b7280));
-    border-radius: 6px 0 0 6px;
+    border-start-start-radius: 6px;
+    border-end-start-radius: 6px;
 }
 
 .ua-node:hover {
@@ -36,7 +45,7 @@
     align-items: center;
     gap: var(--uui-size-space-4, 12px);
     padding: var(--uui-size-space-3, 9px) var(--uui-size-space-4, 12px);
-    padding-left: calc(var(--uui-size-space-4, 12px) + 4px); /* clear the stripe */
+    padding-inline-start: calc(var(--uui-size-space-4, 12px) + 4px); /* clear the stripe */
     border-bottom: 1px solid var(--uui-color-divider-standalone, #e9e9eb);
 }
 
@@ -69,7 +78,7 @@
 }
 
 .ua-action-bar__btn + .ua-action-bar__btn {
-    border-left: 1px solid var(--uui-color-divider-standalone, #e9e9eb);
+    border-inline-start: 1px solid var(--uui-color-divider-standalone, #e9e9eb);
 }
 
 .ua-action-bar__btn:hover {
@@ -98,7 +107,7 @@
 /* Node action-bar — show on node hover only */
 .ua-node__actions {
     opacity: 0;
-    margin-left: var(--uui-size-space-5, 18px);
+    margin-inline-start: var(--uui-size-space-5, 18px);
     transition: opacity 120ms ease;
 }
 
@@ -148,7 +157,7 @@
 
 .ua-node__body {
     padding: var(--uui-size-space-3, 9px) var(--uui-size-space-4, 12px);
-    padding-left: calc(var(--uui-size-space-4, 12px) + 4px);
+    padding-inline-start: calc(var(--uui-size-space-4, 12px) + 4px);
     display: flex;
     flex-direction: column;
     gap: var(--uui-size-space-1, 3px);
@@ -197,11 +206,13 @@
     background: rgba(255, 255, 255, 0.08);
 }
 
+/* "+" add-action button: just past the node's (or exit row's) inline-end edge, level with its
+ * centre — where the end-side handle sits. */
 .ua-node__add-action {
     position: absolute;
-    bottom: -28px;
-    left: 50%;
-    transform: translateX(-50%);
+    top: 50%;
+    inset-inline-end: -28px;
+    transform: translateY(-50%);
     width: 22px;
     height: 22px;
     display: flex;
@@ -216,6 +227,17 @@
     opacity: 0;
     transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
     z-index: 5;
+}
+
+/* Legacy placement for nodes that still have a bottom source handle (If, Approval, Container,
+ * Action, Trigger): below the node, centred or at the inline style's `left`. Remove when no node
+ * renders a bottom source handle. */
+.ua-node:has(> .react-flow__handle-bottom) > .ua-node__add-action {
+    top: auto;
+    bottom: -28px;
+    inset-inline-end: auto;
+    left: 50%;
+    transform: translateX(-50%);
 }
 
 .ua-node:hover .ua-node__add-action,
@@ -267,7 +289,8 @@
     font-size: var(--uui-size-4, 12px);
 }
 
-/* Handle labels for branching nodes */
+/* Handle labels under the bottom handle pair (If, Approval, Container). Remove these
+ * rules once no node renders a bottom source handle (the labels move onto exit rows). */
 .ua-node__handle-labels {
     display: flex;
     justify-content: space-around;
@@ -283,8 +306,10 @@
     flex: 1;
 }
 
-/* Vertical switch layout — cases stack as rows so the node grows downward, not sideways.
- * Each row carries its source handle on the node's right edge (see SwitchNode). */
+/* Exit rows — one per exit of a multi-exit node (Switch cases, outcomes, If, Approval, loops).
+ * Cases stack as rows so the node grows downward, not sideways. Each row carries its source
+ * handle on the node's inline-end edge and its "+" just past it. The row class is still named
+ * `switch-case`, and the acceptance helpers locate rows by it. */
 .ua-node__switch-cases {
     display: flex;
     flex-direction: column;
@@ -296,14 +321,14 @@
     align-items: center;
     min-height: 32px;
     padding: var(--uui-size-space-2, 6px) var(--uui-size-space-4, 12px);
-    padding-left: calc(var(--uui-size-space-4, 12px) + 4px); /* clear the stripe */
+    padding-inline-start: calc(var(--uui-size-space-4, 12px) + 4px); /* clear the stripe */
     border-top: 1px solid var(--uui-color-divider-standalone, #e9e9eb);
 }
 
 .ua-node__switch-case-label {
     flex: 1;
     min-width: 0;
-    padding-right: var(--uui-size-space-2, 6px);
+    padding-inline-end: var(--uui-size-space-2, 6px);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -311,13 +336,12 @@
     color: var(--uui-color-text-alt, #6b7280);
 }
 
-/* Add-action button variant for right-edge handles (vertical switch rows). Overrides the
- * default bottom-centre placement to sit just outside the node, level with the row. */
+/* Variant class on a row's "+". The default placement is now identical, so this is redundant;
+ * the class stays on the markup until the last legacy node is converted. */
 .ua-node__add-action--right {
-    bottom: auto;
-    left: auto;
-    right: -28px;
     top: 50%;
+    bottom: auto;
+    inset-inline-end: -28px;
     transform: translateY(-50%);
 }
 
@@ -459,7 +483,7 @@
     align-items: flex-start;
     gap: var(--uui-size-space-2, 6px);
     padding: var(--uui-size-space-2, 6px) var(--uui-size-space-4, 12px);
-    padding-left: calc(var(--uui-size-space-4, 12px) + 4px);
+    padding-inline-start: calc(var(--uui-size-space-4, 12px) + 4px);
     border-top: 1px solid var(--uui-color-divider-standalone, #e9e9eb);
     background: color-mix(in srgb, var(--uui-color-warning, #fbd142) 20%, transparent);
     color: var(--uui-color-text, #060606);

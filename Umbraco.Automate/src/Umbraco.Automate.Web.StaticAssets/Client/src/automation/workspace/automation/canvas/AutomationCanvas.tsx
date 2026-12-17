@@ -352,6 +352,7 @@ export default function AutomationCanvas({
         <CanvasDirectionContext.Provider value={direction}>
         <LocalizeContext.Provider value={localize ?? defaultLocalize}>
         <ReactFlow
+            className={direction === "rtl" ? "ua-canvas--rtl" : undefined}
             nodes={nodes}
             edges={edges}
             onNodesChange={readOnly ? undefined : handleNodesChange}
