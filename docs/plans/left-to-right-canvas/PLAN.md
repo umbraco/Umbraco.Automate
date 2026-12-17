@@ -46,7 +46,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
   Acceptance: LTR-2 AC1, AC3, AC4 and LTR-7 AC3, AC4, AC7 go green.
   depends-on: T1, T2, T3. parallel-group: B
 
-- [ ] **T5** - story: LTR-4 (AC1–AC6). Add `canvas/utils/layout.ts` with the pure `layoutAutomation(nodes, edges, sizes)`: exits sorted by row index, column = longest path from the trigger (memoised, cycle-guarded), depth-first order from the trigger taking exits in row order, columns 80 px apart, each child centred on its exit row's y and at least 40 px below the column's last node, unreachable steps afterwards. Returns logical positions. No caller yet.
+- [x] **T5** - story: LTR-4 (AC1–AC6). Add `canvas/utils/layout.ts` with the pure `layoutAutomation(nodes, edges, sizes)`: exits sorted by row index, column = longest path from the trigger (memoised, cycle-guarded), depth-first order from the trigger taking exits in row order, columns 80 px apart, each child centred on its exit row's y and at least 40 px below the column's last node, unreachable steps afterwards. Returns logical positions. No caller yet.
   Acceptance: the frontend builds; T9 proves it through LTR-4.
   depends-on: T2. parallel-group: B
 
