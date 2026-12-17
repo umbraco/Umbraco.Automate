@@ -35,7 +35,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
   Acceptance: the frontend builds; no behaviour change on the demo site.
   depends-on: none. parallel-group: A
 
-- [ ] **T3** - story: LTR-7 (AC2). Add `canvas/direction-context.ts` (`CanvasDirectionContext`, `startSide()`/`endSide()` returning a React Flow `Position`). In `canvas/ua-automation-canvas.element.ts`, read `this.localize.dir()` when the canvas mounts and on a language change, and pass it to `AutomationCanvas`, which provides the context. Nodes don't read it yet.
+- [x] **T3** - story: LTR-7 (AC2). Add `canvas/direction-context.ts` (`CanvasDirectionContext`, `startSide()`/`endSide()` returning a React Flow `Position`). In `canvas/ua-automation-canvas.element.ts`, read `this.localize.dir()` when the canvas mounts and on a language change, and pass it to `AutomationCanvas`, which provides the context. Nodes don't read it yet.
   Acceptance: the frontend builds; with `dir="rtl"` set on the element and the canvas re-attached, React DevTools shows the context as `rtl`.
   depends-on: none. parallel-group: A
 
