@@ -35,13 +35,16 @@ public class RunCancellationStepMiddlewareTests : IDisposable
             Times.Never);
     }
 
-    [Fact]
-    public async Task HandleAsync_RunNotCancelled_PassesThrough()
+    [Theory]
+    [InlineData(AutomationRunStatus.Running)]
+    [InlineData(AutomationRunStatus.Pending)]
+    [InlineData(AutomationRunStatus.Suspended)]
+    public async Task HandleAsync_RunNotTerminal_PassesThrough(AutomationRunStatus status)
     {
         var runId = Guid.NewGuid();
         _runRepository
             .Setup(r => r.GetRunStatusAsync(runId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(AutomationRunStatus.Running);
+            .ReturnsAsync(status);
 
         var context = CreateContext(workflowData: new AutomationWorkflowData { RunId = runId });
 
@@ -52,13 +55,19 @@ public class RunCancellationStepMiddlewareTests : IDisposable
         context.Workflow.Status.ShouldBe(WorkflowStatus.Runnable);
     }
 
-    [Fact]
-    public async Task HandleAsync_RunCancelled_TerminatesWorkflowWithoutCallingNext()
+    // Failed covers the reported case: startup recovery failed a run the engine went on to resume,
+    // re-running an AI step behind a run the backoffice showed as failed and would not terminate.
+    [Theory]
+    [InlineData(AutomationRunStatus.Cancelled)]
+    [InlineData(AutomationRunStatus.Failed)]
+    [InlineData(AutomationRunStatus.Completed)]
+    [InlineData(AutomationRunStatus.Rejected)]
+    public async Task HandleAsync_RunTerminal_TerminatesWorkflowWithoutCallingNext(AutomationRunStatus status)
     {
         var runId = Guid.NewGuid();
         _runRepository
             .Setup(r => r.GetRunStatusAsync(runId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(AutomationRunStatus.Cancelled);
+            .ReturnsAsync(status);
 
         var context = CreateContext(workflowData: new AutomationWorkflowData { RunId = runId });
         context.PersistenceData = "persisted-pointer-data";
@@ -70,6 +79,44 @@ public class RunCancellationStepMiddlewareTests : IDisposable
         context.Workflow.CompleteTime.ShouldNotBeNull();
         result.Proceed.ShouldBeFalse();
         result.PersistenceData.ShouldBe(context.PersistenceData);
+    }
+
+    // An earlier step in the same execution pass ended the workflow (a terminal failure, or a
+    // Terminate/Suspend error handler). Sibling pointers WorkflowCore already collected for the
+    // pass must not run their steps.
+    [Theory]
+    [InlineData(WorkflowStatus.Terminated)]
+    [InlineData(WorkflowStatus.Suspended)]
+    public async Task HandleAsync_WorkflowNoLongerRunnable_DoesNotCallNext(WorkflowStatus status)
+    {
+        var context = CreateContext(workflowData: new AutomationWorkflowData { RunId = Guid.NewGuid() });
+        context.Workflow.Status = status;
+
+        var (_, nextCalled) = await InvokeAsync(context);
+
+        nextCalled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task HandleAsync_WorkflowNoLongerRunnable_DoesNotProceed()
+    {
+        var context = CreateContext(workflowData: new AutomationWorkflowData { RunId = Guid.NewGuid() });
+        context.Workflow.Status = WorkflowStatus.Terminated;
+
+        var (result, _) = await InvokeAsync(context);
+
+        result.Proceed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task HandleAsync_WorkflowSuspendedEarlierInThePass_StaysSuspended()
+    {
+        var context = CreateContext(workflowData: new AutomationWorkflowData { RunId = Guid.NewGuid() });
+        context.Workflow.Status = WorkflowStatus.Suspended;
+
+        await InvokeAsync(context);
+
+        context.Workflow.Status.ShouldBe(WorkflowStatus.Suspended);
     }
 
     private async Task<(ExecutionResult Result, bool NextCalled)> InvokeAsync(IStepExecutionContext context)

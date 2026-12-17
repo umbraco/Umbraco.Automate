@@ -14,7 +14,7 @@ namespace Umbraco.Automate.Core.Execution;
 /// issued while a run is actively executing (the common case when a user cancels a long loop)
 /// silently fails and the workflow runs to completion. The run row is the durable source of
 /// truth for cancellation, so this middleware checks it before every step and, when the run
-/// is <see cref="AutomationRunStatus.Cancelled"/>, skips the step and flips the in-memory
+/// is <see cref="AutomationRunStatus.Cancelled"/> (or any other terminal status), skips the step and flips the in-memory
 /// instance to <see cref="WorkflowStatus.Terminated"/> — mirroring WorkflowCore's own
 /// <c>TerminateHandler</c>. The executor persists that status at the end of the pass and the
 /// consumer skips the workflow from then on. Because the check reads the shared database, it
@@ -32,6 +32,13 @@ namespace Umbraco.Automate.Core.Execution;
 /// (the cross-node source of truth) and sets the terminal status, which the native primitive
 /// cannot do. <c>IWorkflowStepMiddleware</c> is itself WorkflowCore's documented per-step
 /// extension point, so the reuse stays within the engine's model.
+/// </para>
+/// <para>
+/// It also skips any step whose workflow has already left <see cref="WorkflowStatus.Runnable"/>
+/// earlier in the same execution pass. WorkflowCore's executor walks every pointer it collected at
+/// the start of a pass without re-checking the workflow status, so once a step has terminated or
+/// suspended the workflow, a sibling Parallel branch or parallel ForEach iteration would otherwise
+/// still run its step.
 /// </para>
 /// <para>
 /// The status check is cached per run for a short TTL (see <see cref="StatusCacheDuration"/>)
@@ -75,15 +82,39 @@ internal sealed class RunCancellationStepMiddleware : IWorkflowStepMiddleware
             return await next();
         }
 
+        // An earlier step in this same execution pass has already ended the workflow — a step
+        // failing under Terminate/Suspend, or under Retry when retrying cannot help (see
+        // AutomateRetryHandler), via WorkflowCore's error handlers. WorkflowExecutor still walks
+        // every pointer it collected at the start of the pass, so without this a sibling Parallel
+        // branch or parallel ForEach iteration would run its step after the run was over. Leave
+        // the pointer unadvanced, as below, so a Suspended workflow re-runs it on resume.
+        if (context.Workflow.Status != WorkflowStatus.Runnable)
+        {
+            _logger.LogInformation(
+                "Workflow {WorkflowInstanceId} is {Status} — skipping step for run {RunId}",
+                context.Workflow.Id,
+                context.Workflow.Status,
+                data.RunId);
+
+            return ExecutionResult.Persist(context.PersistenceData);
+        }
+
+        // Any terminal status stops the workflow, not only Cancelled. Only RunFinalizer writes the
+        // other terminal statuses in the normal course, once the workflow itself has finished, so
+        // seeing one here means the run row and the engine have diverged (e.g. startup recovery
+        // failed a run whose instance another node went on to resume). The run row wins: letting
+        // the step run would repeat its side effects behind a run the backoffice reports as over.
         var status = await GetRunStatusAsync(data.RunId, context.CancellationToken);
-        if (status is not AutomationRunStatus.Cancelled)
+        if (status is not (AutomationRunStatus.Cancelled or AutomationRunStatus.Failed
+            or AutomationRunStatus.Completed or AutomationRunStatus.Rejected))
         {
             return await next();
         }
 
         _logger.LogInformation(
-            "Run {RunId} is cancelled — skipping step and terminating workflow {WorkflowInstanceId}",
+            "Run {RunId} is {Status} — skipping step and terminating workflow {WorkflowInstanceId}",
             data.RunId,
+            status,
             context.Workflow.Id);
 
         // Two benign timing quirks, both bounded and safe to leave as-is:

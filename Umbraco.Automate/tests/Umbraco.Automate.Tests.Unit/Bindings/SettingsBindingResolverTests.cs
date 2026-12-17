@@ -1,6 +1,7 @@
 using Shouldly;
 using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Bindings.Filters;
+using Umbraco.Automate.Core.Security;
 using Umbraco.Automate.Core.Settings;
 
 namespace Umbraco.Automate.Tests.Unit.Bindings;
@@ -174,7 +175,151 @@ public class SettingsBindingResolverTests
         settings.Columns.ShouldBe(["${ trigger.name }", "literal"]);
     }
 
+    [Fact]
+    public void ResolveBindings_ResolvesBindingsInRowProperties()
+    {
+        // A list of rows rather than of strings — the HTTP Request action's headers and form
+        // fields. Both the key and the value of a row accept bindings.
+        var settings = new MarkedRowListSettings
+        {
+            Rows =
+            [
+                new Row { Key = "X-${ trigger.key }", Value = "HELLO ${ trigger.name }" },
+                new Row { Key = "Static", Value = null },
+            ],
+        };
+
+        _resolver.ResolveBindings(settings, _data);
+
+        settings.Rows[0].Key.ShouldBe("X-abc-123");
+        settings.Rows[0].Value.ShouldBe("HELLO Hello World");
+        settings.Rows[1].Key.ShouldBe("Static");
+        settings.Rows[1].Value.ShouldBeNull();
+    }
+
+    [Fact]
+    public void ResolveBindings_SkipsUnmarkedRowListProperty()
+    {
+        var settings = new MixedRowListSettings
+        {
+            Marked = [new Row { Key = "k", Value = "${ trigger.name }" }],
+            Unmarked = [new Row { Key = "k", Value = "${ trigger.name }" }],
+        };
+
+        _resolver.ResolveBindings(settings, _data);
+
+        settings.Marked[0].Value.ShouldBe("Hello World");
+        settings.Unmarked[0].Value.ShouldBe("${ trigger.name }");
+    }
+
+    [Fact]
+    public void ResolveBindings_BoundAndEmpty_Throws()
+    {
+        var settings = new MustResolveSettings { ParentKey = "${ trigger.missing }" };
+
+        var act = () => _resolver.ResolveBindings(settings, _data);
+
+        act.ShouldThrow<SettingsBindingException>();
+    }
+
+    [Fact]
+    public void ResolveBindings_BoundAndEmpty_NamesTheFieldAndExpression()
+    {
+        var settings = new MustResolveSettings { ParentKey = "${ trigger.missing }" };
+
+        var act = () => _resolver.ResolveBindings(settings, _data);
+
+        act.ShouldThrow<SettingsBindingException>().Message
+            .ShouldBe("Setting 'ParentKey' is bound to '${ trigger.missing }', which resolved to no value.");
+    }
+
+    [Fact]
+    public void ResolveBindings_BoundAndWhitespaceOnly_Throws()
+    {
+        var settings = new MustResolveSettings { ParentKey = "${ trigger.blank }" };
+        var data = new Dictionary<string, object?>
+        {
+            ["trigger"] = new Dictionary<string, object?> { ["blank"] = "   " },
+        };
+
+        var act = () => _resolver.ResolveBindings(settings, data);
+
+        act.ShouldThrow<SettingsBindingException>();
+    }
+
+    [Fact]
+    public void ResolveBindings_BoundAndNonEmpty_Resolves()
+    {
+        var settings = new MustResolveSettings { ParentKey = "${ trigger.key }" };
+
+        _resolver.ResolveBindings(settings, _data);
+
+        settings.ParentKey.ShouldBe("abc-123");
+    }
+
+    [Fact]
+    public void ResolveBindings_LiterallyEmptyWithoutBinding_Passes()
+    {
+        var settings = new MustResolveSettings { ParentKey = string.Empty };
+
+        var act = () => _resolver.ResolveBindings(settings, _data);
+
+        act.ShouldNotThrow();
+    }
+
+    [Fact]
+    public void ResolveBindings_LiteralTextWithoutBinding_Passes()
+    {
+        var settings = new MustResolveSettings { ParentKey = "   " };
+
+        var act = () => _resolver.ResolveBindings(settings, _data);
+
+        act.ShouldNotThrow();
+    }
+
+    [Fact]
+    public void ResolveBindings_UnflaggedBoundAndEmpty_ResolvesToEmpty()
+    {
+        var settings = new MarkedSettings { Message = "${ trigger.missing }" };
+
+        _resolver.ResolveBindings(settings, _data);
+
+        settings.Message.ShouldBe(string.Empty);
+    }
+
+    [Fact]
+    public void ResolveBindings_SensitiveFieldBoundAndEmpty_DoesNotLeakTheLiteralText()
+    {
+        var settings = new SensitiveMustResolveSettings { ApiKey = " ${ trigger.sk_live_abc } " };
+
+        var act = () => _resolver.ResolveBindings(settings, _data);
+
+        act.ShouldThrow<SettingsBindingException>().Message.ShouldNotContain("sk_live_abc");
+    }
+
+    [Fact]
+    public void ResolveBindings_SensitiveFieldBoundAndEmpty_ShowsTheMaskedPlaceholder()
+    {
+        var settings = new SensitiveMustResolveSettings { ApiKey = " ${ trigger.sk_live_abc } " };
+
+        var act = () => _resolver.ResolveBindings(settings, _data);
+
+        act.ShouldThrow<SettingsBindingException>().Message.ShouldContain(SensitiveDataMasker.MaskedValue);
+    }
+
     // --- Test settings POCOs ---
+
+    private sealed class MustResolveSettings
+    {
+        [Field(SupportsBindings = true, BindingMustResolve = true)]
+        public string ParentKey { get; set; } = string.Empty;
+    }
+
+    private sealed class SensitiveMustResolveSettings
+    {
+        [Field(SupportsBindings = true, BindingMustResolve = true, IsSensitive = true)]
+        public string ApiKey { get; set; } = string.Empty;
+    }
 
     private sealed class MarkedSettings
     {
@@ -221,6 +366,28 @@ public class SettingsBindingResolverTests
     {
         [Field(SupportsBindings = true)]
         public string[] Columns { get; set; } = [];
+    }
+
+    private sealed class MarkedRowListSettings
+    {
+        [Field(SupportsBindings = true)]
+        public List<Row> Rows { get; set; } = [];
+    }
+
+    private sealed class MixedRowListSettings
+    {
+        [Field(SupportsBindings = true)]
+        public List<Row> Marked { get; set; } = [];
+
+        [Field]
+        public List<Row> Unmarked { get; set; } = [];
+    }
+
+    private sealed class Row
+    {
+        public string Key { get; set; } = string.Empty;
+
+        public string? Value { get; set; }
     }
 
     private sealed class ReadOnlyListSettings

@@ -1,36 +1,99 @@
 # Azure DevOps CI Pipeline for Umbraco.Automate
-# Adapted from Umbraco.AI pipeline
+#
+# The stages, and when each runs, come from Umbraco.Build's shared monorepo template:
+# https://github.com/umbraco/Umbraco.Build/tree/main/devops/monorepo
+# This file holds what is Automate's own: its products, its queue-time switches, its triggers and
+# its acceptance test patterns. The acceptance test stage itself is in devops/ci/.
 
-# ============================================================
-# Product Definitions - UPDATE HERE WHEN ADDING NEW PACKAGES
-# ============================================================
-# Level 0: Core package (no internal dependencies)
-# Level 1: All packages that depend on Core
-# Level 2: All packages that depend on Level 1 packages
 parameters:
-    - name: level1Products
+    # ============================================================
+    # Product Definitions - UPDATE HERE WHEN ADDING NEW PACKAGES
+    # ============================================================
+    # Tiers in dependency order. A tier is packed after every lower tier, against what they packed
+    # in the same run. change_var is the variable change detection sets for the product.
+    - name: tiers
       type: object
       default:
-          # OpenIddict (OAuth infrastructure - no frontend)
-          - name: Umbraco.Automate.OpenIddict
-            changeVar: OpeniddictChanged
-            hasNpm: false
-    - name: level2Products
-      type: object
-      default:
-          # Slack (depends on OpenIddict - no frontend)
-          - name: Umbraco.Automate.Slack
-            changeVar: SlackChanged
-            hasNpm: false
+          - level: 0
+            products:
+                - name: Umbraco.Automate
+                  change_var: CoreChanged
+                  has_npm: false
+          - level: 1
+            products:
+                # OpenIddict (OAuth infrastructure - no frontend)
+                - name: Umbraco.Automate.OpenIddict
+                  change_var: OpeniddictChanged
+                  has_npm: false
+          - level: 2
+            products:
+                # Slack (depends on OpenIddict - no frontend)
+                - name: Umbraco.Automate.Slack
+                  change_var: SlackChanged
+                  has_npm: false
 
+    # Queue-time choice: where to publish this run's packages. Nothing publishes on a push; queue a
+    # run (by hand or with `az pipelines run --parameters publish=<value>`) to publish.
+    #   nightly    - MyGet nightly feed
+    #   prerelease - MyGet prereleases feed
+    #   release    - NuGet.org after approval in the "Umbraco Automate Release" environment, then
+    #                <product>@<version> tags and a GitHub release. vN/release/* and vN/hotfix/* only.
+    - name: publish
+      displayName: Publish packages to
+      type: string
+      default: none
+      values:
+          - none
+          - nightly
+          - prerelease
+          - release
+
+    # Queue-time override: pack every product regardless of what changed, and allow packing from a
+    # vN/feature/* branch (with project references, as vN/dev packs).
+    - name: forcePackAll
+      displayName: Pack all products (allows packing a feature branch)
+      type: boolean
+      default: false
+
+    # Queue-time override: pack dev builds with NuGet version ranges instead of project references.
+    - name: packWithNuGetRanges
+      displayName: Pack with NuGet version ranges (dev only override)
+      type: boolean
+      default: false
+
+    # Queue-time override: generate SBOMs and run the license policy check on any branch.
+    # SBOMs normally only run on vN/release/* and vN/hotfix/*, where they are also uploaded to
+    # Dependency-Track. Elsewhere this covers every product and never uploads, so in-progress
+    # versions don't land in Dependency-Track.
+    - name: generateSbom
+      displayName: Generate SBOMs and check licenses (no upload off release/hotfix)
+      type: boolean
+      default: false
+
+    # Which tests run: the same choice as the main Umbraco.Build template.
+    #   auto  - Linux on every run; Windows and macOS too on vN/release/* and vN/hotfix/*
+    #   force - Linux, Windows and macOS on any branch
+    #   skip  - no tests (e.g. to check packing while a test is flaky); refused with publish=release
+    - name: runTests
+      displayName: Test
+      type: string
+      default: auto
+      values:
+          - auto
+          - force
+          - skip
+
+# Feature branches are not listed: their pull request builds them, and a branch
+# trigger as well would build every push twice.
+# batch: a burst of merges builds once, from the latest commit, rather than once per merge.
 trigger:
+    batch: true
     branches:
         include:
             - v*/main
             - v*/dev
             - v*/release/*
             - v*/hotfix/*
-            - v*/feature/*
 
 pr:
     branches:
@@ -38,757 +101,94 @@ pr:
             - v*/main
             - v*/dev
 
+resources:
+    repositories:
+        - repository: build
+          type: github
+          name: umbraco/Umbraco.Build
+          ref: refs/heads/main
+          endpoint: umbraco
+
 variables:
-    - group: dependency-track
-    - name: NODE_VERSION
-      value: "22.x"
     - name: DOTNET_NOLOGO
       value: "true"
     - name: DOTNET_CLI_TELEMETRY_OPTOUT
       value: "true"
 
-stages:
-    # ============================================================
-    # Build & Test everything
-    # ============================================================
-    - stage: Build
-      displayName: Build & Test
-      jobs:
-          - job: BuildAndTest
-            displayName: Build & Test
-            pool:
-                vmImage: "ubuntu-latest"
-            steps:
-                - checkout: self
-                  fetchDepth: 0
-
-                - task: UseDotNet@2
-                  displayName: Setup .NET
-                  inputs:
-                      useGlobalJson: true
-
-                - task: UseNode@1
-                  displayName: Setup Node.js
-                  inputs:
-                      version: $(NODE_VERSION)
-
-                - script: |
-                      npm ci --include=optional
-                      npm run build
-                  displayName: Build frontend
-
-                - script: dotnet restore Umbraco.Automate.slnx
-                  displayName: Restore
-
-                - script: dotnet build Umbraco.Automate.slnx --configuration Release --no-restore -p:DisableCloudBuildNumber=true
-                  displayName: Build
-
-                - script: dotnet test Umbraco.Automate.slnx --configuration Release --no-build --verbosity normal --logger trx --results-directory $(Agent.TempDirectory)/TestResults
-                  displayName: Test
-
-                - task: PublishTestResults@2
-                  displayName: Publish test results
-                  condition: always()
-                  inputs:
-                      testResultsFormat: VSTest
-                      testResultsFiles: "$(Agent.TempDirectory)/TestResults/**/*.trx"
-                      mergeTestResults: true
-
-                - task: PublishPipelineArtifact@1
-                  displayName: Upload build outputs
-                  inputs:
-                      targetPath: $(Build.SourcesDirectory)
-                      artifact: build-outputs
-                      publishLocation: pipeline
-
-    # ============================================================
-    # Generate & Upload SBOMs - Only runs on push to vN/main, vN/dev, vN/hotfix/*, vN/release/*
-    # Generates per-product SBOMs and uploads to Dependency-Track
-    # ============================================================
-    - stage: GenerateSBOM
-      displayName: Generate & Upload SBOMs
-      dependsOn: Build
-      condition: |
-          and(
-            succeeded(),
-            ne(variables['Build.Reason'], 'PullRequest')
-          )
-      jobs:
-          # Core product
-          - job: GenerateSBOM_Core
-            displayName: Generate SBOM - Umbraco.Automate
-            continueOnError: true
-            pool:
-                vmImage: "ubuntu-latest"
-            steps:
-                - checkout: self
-                  fetchDepth: 1
-
-                - task: UseNode@1
-                  displayName: Setup Node.js
-                  inputs:
-                      version: $(NODE_VERSION)
-
-                - template: .azure-pipelines/templates/generate-sbom.yml
-                  parameters:
-                      product: Umbraco.Automate
-
-          # Level 1 products (matrix)
-          - job: GenerateSBOM_Level1
-            displayName: Generate SBOM - Level 1
-            continueOnError: true
-            pool:
-                vmImage: "ubuntu-latest"
-            strategy:
-                matrix:
-                    ${{ each product in parameters.level1Products }}:
-                        ${{ replace(replace(product.name, 'Umbraco.Automate.', ''), '.', '_') }}:
-                            product: ${{ product.name }}
-                maxParallel: 10
-            steps:
-                - checkout: self
-                  fetchDepth: 1
-
-                - task: UseNode@1
-                  displayName: Setup Node.js
-                  inputs:
-                      version: $(NODE_VERSION)
-
-                - template: .azure-pipelines/templates/generate-sbom.yml
-                  parameters:
-                      product: $(product)
-
-          # Level 2 products (matrix)
-          - job: GenerateSBOM_Level2
-            displayName: Generate SBOM - Level 2
-            continueOnError: true
-            pool:
-                vmImage: "ubuntu-latest"
-            strategy:
-                matrix:
-                    ${{ each product in parameters.level2Products }}:
-                        ${{ replace(replace(product.name, 'Umbraco.Automate.', ''), '.', '_') }}:
-                            product: ${{ product.name }}
-                maxParallel: 10
-            steps:
-                - checkout: self
-                  fetchDepth: 1
-
-                - task: UseNode@1
-                  displayName: Setup Node.js
-                  inputs:
-                      version: $(NODE_VERSION)
-
-                - template: .azure-pipelines/templates/generate-sbom.yml
-                  parameters:
-                      product: $(product)
-
-          # ============================================================
-          # Collect all SBOMs into single artifact
-          # Downloads artifacts from all SBOM jobs and combines them
-          # ============================================================
-          - job: CollectSBOMs
-            displayName: Collect All SBOMs
-            dependsOn:
-                - GenerateSBOM_Core
-                - GenerateSBOM_Level1
-                - GenerateSBOM_Level2
-            condition: |
-                and(
-                  not(failed()),
-                  not(canceled())
-                )
-            pool:
-                vmImage: "ubuntu-latest"
-            steps:
-                - checkout: none
-
-                # Download Core SBOM
-                - task: DownloadPipelineArtifact@2
-                  displayName: Download Umbraco.Automate SBOM
-                  inputs:
-                      artifact: "Umbraco.Automate-sbom"
-                      targetPath: "$(Pipeline.Workspace)/sboms"
-
-                # Download Level 1 SBOMs
-                - ${{ each product in parameters.level1Products }}:
-                      - task: DownloadPipelineArtifact@2
-                        displayName: Download ${{ product.name }} SBOM
-                        inputs:
-                            artifact: "${{ product.name }}-sbom"
-                            targetPath: "$(Pipeline.Workspace)/sboms"
-
-                # Download Level 2 SBOMs
-                - ${{ each product in parameters.level2Products }}:
-                      - task: DownloadPipelineArtifact@2
-                        displayName: Download ${{ product.name }} SBOM
-                        inputs:
-                            artifact: "${{ product.name }}-sbom"
-                            targetPath: "$(Pipeline.Workspace)/sboms"
-
-                # Flatten SBOM files into single directory
-                - task: Bash@3
-                  displayName: Collect SBOM files
-                  inputs:
-                      targetType: inline
-                      script: |
-                          mkdir -p all-sboms
-
-                          # Find all SBOM JSON files and move to single directory
-                          if [ -d "$(Pipeline.Workspace)/sboms" ]; then
-                            find "$(Pipeline.Workspace)/sboms" -name "*-bom.json" -exec mv {} all-sboms/ \;
-                          fi
-
-                          # List collected SBOMs
-                          if [ -d "all-sboms" ] && [ "$(ls -A all-sboms 2>/dev/null)" ]; then
-                            echo "Collected SBOMs:"
-                            ls -la all-sboms/
-                          else
-                            echo "No SBOMs collected"
-                          fi
-
-                - task: PublishPipelineArtifact@1
-                  displayName: Upload combined SBOM artifact
-                  inputs:
-                      targetPath: $(Build.SourcesDirectory)/all-sboms
-                      artifact: all-sboms
-                      publishLocation: pipeline
-
-    # ============================================================
-    # Validate Changelogs - Only runs on release and hotfix branches
-    # Ensures CHANGELOGs are present and match version.json
-    # Runs in parallel with GenerateSBOM after Build
-    # ============================================================
-    - stage: ValidateChangelogs
-      displayName: Validate Changelogs
-      dependsOn: Build
-      # Only validate on release and hotfix branches (not main or dev)
-      condition: |
-          and(
-            succeeded(),
-            ne(variables['Build.Reason'], 'PullRequest'),
-            or(
-              contains(variables['Build.SourceBranch'], '/release/'),
-              contains(variables['Build.SourceBranch'], '/hotfix/')
-            )
-          )
-      jobs:
-          - job: ValidateChangelogFiles
-            displayName: Validate CHANGELOG.md Files
-            pool:
-                vmImage: "ubuntu-latest"
-            steps:
-                - checkout: self
-                  fetchDepth: 0
-
-                - task: PowerShell@2
-                  displayName: Validate changelogs
-                  inputs:
-                      filePath: .azure-pipelines/scripts/validate-changelogs.ps1
-                      pwsh: true
-                      failOnStderr: false
-
-    # ============================================================
-    # Pack Stage - Only runs on push to vN/main, vN/dev, vN/hotfix/*, vN/release/* branches
-    # Uses dynamic change detection to only pack products that changed
-    # Runs in parallel with GenerateSBOM after Build (through ValidateChangelogs dependency)
-    # ============================================================
-    - stage: Pack
-      displayName: Pack NuGet & NPM Packages
-      dependsOn:
-          - Build
-          - ValidateChangelogs
-      # Only pack on push (not PR) to vN/main, vN/dev, vN/hotfix/*, vN/release/* branches
-      # ValidateChangelogs may be skipped (on vN/main, vN/dev branches), which is OK
-      condition: |
-          and(
-            in(dependencies.Build.result, 'Succeeded'),
-            in(dependencies.ValidateChangelogs.result, 'Succeeded', 'Skipped'),
-            ne(variables['Build.Reason'], 'PullRequest'),
-            or(
-              contains(variables['Build.SourceBranch'], '/hotfix/'),
-              contains(variables['Build.SourceBranch'], '/release/'),
-              endsWith(variables['Build.SourceBranch'], '/main'),
-              endsWith(variables['Build.SourceBranch'], '/dev')
-            )
-          )
-      jobs:
-          # ============================================================
-          # Detect which products changed
-          # ============================================================
-          - job: DetectChanges
-            displayName: Detect Changed Products
-            pool:
-                vmImage: "ubuntu-latest"
-            steps:
-                - checkout: self
-                  fetchDepth: 0
-
-                - task: PowerShell@2
-                  displayName: Run change detection
-                  name: detect
-                  inputs:
-                      filePath: .azure-pipelines/scripts/detect-changes.ps1
-                      pwsh: true
-                  env:
-                      # Required by Get-LastSuccessfulBuildCommit to query the Azure DevOps REST API
-                      # for the previous successful build's source version on this branch.
-                      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
-
-                - task: Bash@3
-                  displayName: Summarize packed products + tag build
-                  inputs:
-                      targetType: inline
-                      script: |
-                          PRODUCTS="$(detect.AllChangedProducts)"
-                          ANY="$(detect.AnyChanged)"
-                          MAX_LEVEL="$(detect.MaxLevel)"
-
-                          if [ -z "$PRODUCTS" ]; then
-                            PRODUCTS="(none)"
-                          fi
-
-                          SUMMARY_FILE="$(Build.ArtifactStagingDirectory)/pack-summary.md"
-                          {
-                            echo "## Pack Summary"
-                            echo ""
-                            echo "- AnyChanged: ${ANY:-false}"
-                            echo "- MaxLevel: ${MAX_LEVEL:-0}"
-                            echo "- CoreChanged: $(detect.CoreChanged)"
-                            echo "- Products: ${PRODUCTS}"
-                            echo ""
-                            echo "Artifacts (if produced):"
-                            echo "- all-nuget-packages"
-                            echo "- all-npm-packages"
-                          } > "$SUMMARY_FILE"
-
-                          echo "##vso[task.uploadsummary]$SUMMARY_FILE"
-
-                          if [ "$PRODUCTS" = "(none)" ]; then
-                            echo "##vso[build.addbuildtag]pack-none"
-                            exit 0
-                          fi
-
-                          if [ "$(detect.CoreChanged)" = "true" ]; then
-                            echo "##vso[build.addbuildtag]pack-core"
-                          fi
-
-                          IFS=',' read -ra ITEMS <<< "$PRODUCTS"
-                          for item in "${ITEMS[@]}"; do
-                            trimmed="$(echo "$item" | xargs)"
-                            if [ -n "$trimmed" ]; then
-                              name="$trimmed"
-                              if [[ "$name" == Umbraco.Automate.* ]]; then
-                                name="${name#Umbraco.Automate.}"
-                              elif [[ "$name" == Umbraco.Automate ]]; then
-                                name="core"
-                              fi
-                              safe="$(echo "$name" | tr '[:upper:]' '[:lower:]' | tr '.' '-' | tr -cd 'a-z0-9-')"
-                              echo "##vso[build.addbuildtag]pack-$safe"
-                            fi
-                          done
-
-          # ============================================================
-          # Pack Core (Level 0 - no internal dependencies)
-          # Conditional based on change detection
-          # ============================================================
-          - job: PackCore
-            displayName: Pack Umbraco.Automate
-            dependsOn: DetectChanges
-            condition: eq(dependencies.DetectChanges.outputs['detect.CoreChanged'], 'true')
-            pool:
-                vmImage: "ubuntu-latest"
-            steps:
-                - checkout: self
-                  fetchDepth: 0
-
-                - task: UseDotNet@2
-                  displayName: Setup .NET
-                  inputs:
-                      useGlobalJson: true
-
-                - task: DownloadPipelineArtifact@2
-                  displayName: Download build outputs
-                  inputs:
-                      artifact: build-outputs
-                      path: $(Build.SourcesDirectory)
-
-                - template: .azure-pipelines/templates/pack-product.yml
-                  parameters:
-                      product: Umbraco.Automate
-                      # Use project references on vN/dev (preview releases), NuGet packages on vN/release, vN/hotfix, vN/main (validate ranges)
-                      useProjectReferences: ${{ endsWith(variables['Build.SourceBranch'], '/dev') }}
-
-                - template: .azure-pipelines/templates/upload-packages.yml
-                  parameters:
-                      product: Umbraco.Automate
-
-          # ============================================================
-          # Pack Level 1 (OpenIddict - depends on Core)
-          # Matrix generated from parameters.level1Products
-          # ============================================================
-          - job: PackLevel1
-            displayName: Pack Level 1
-            dependsOn:
-                - DetectChanges
-                - PackCore
-            condition: |
-                and(
-                  not(failed()),
-                  not(canceled()),
-                  eq(dependencies.DetectChanges.outputs['detect.Level1Changed'], 'true')
-                )
-            pool:
-                vmImage: "ubuntu-latest"
-            strategy:
-                matrix:
-                    # Generated from parameters.level1Products
-                    ${{ each product in parameters.level1Products }}:
-                        ${{ replace(replace(product.name, 'Umbraco.Automate.', ''), '.', '_') }}:
-                            product: ${{ product.name }}
-                            changeVar: ${{ product.changeVar }}
-                maxParallel: 10
-            variables:
-                # Pass all per-product change flags as job variables
-                CoreChanged: $[ dependencies.DetectChanges.outputs['detect.CoreChanged'] ]
-                ${{ each product in parameters.level1Products }}:
-                    ${{ product.changeVar }}: $[ dependencies.DetectChanges.outputs['detect.${{ product.changeVar }}'] ]
-            steps:
-                - checkout: self
-                  fetchDepth: 0
-
-                - template: .azure-pipelines/templates/check-should-pack.yml
-
-                - template: .azure-pipelines/templates/setup-pack-job.yml
-                  parameters:
-                      downloadCore: true
-                      downloadLevel1: false
-
-                - template: .azure-pipelines/templates/pack-product.yml
-                  parameters:
-                      product: $(product)
-                      # Use project references on vN/dev (preview releases), NuGet packages on vN/release, vN/hotfix, vN/main (validate ranges)
-                      useProjectReferences: ${{ endsWith(variables['Build.SourceBranch'], '/dev') }}
-                      condition: eq(variables['check.shouldPack'], 'true')
-
-                - template: .azure-pipelines/templates/upload-packages.yml
-                  parameters:
-                      product: $(product)
-                      condition: eq(variables['check.shouldPack'], 'true')
-
-          # ============================================================
-          # Pack Level 2 (Slack - depends on OpenIddict)
-          # Matrix generated from parameters.level2Products
-          # ============================================================
-          - job: PackLevel2
-            displayName: Pack Level 2
-            dependsOn:
-                - DetectChanges
-                - PackCore
-                - PackLevel1
-            condition: |
-                and(
-                  not(failed()),
-                  not(canceled()),
-                  eq(dependencies.DetectChanges.outputs['detect.Level2Changed'], 'true')
-                )
-            pool:
-                vmImage: "ubuntu-latest"
-            strategy:
-                matrix:
-                    # Generated from parameters.level2Products
-                    ${{ each product in parameters.level2Products }}:
-                        ${{ replace(replace(product.name, 'Umbraco.Automate.', ''), '.', '_') }}:
-                            product: ${{ product.name }}
-                            changeVar: ${{ product.changeVar }}
-                maxParallel: 10
-            variables:
-                # Pass all per-product change flags as job variables
-                CoreChanged: $[ dependencies.DetectChanges.outputs['detect.CoreChanged'] ]
-                ${{ each product in parameters.level1Products }}:
-                    ${{ product.changeVar }}: $[ dependencies.DetectChanges.outputs['detect.${{ product.changeVar }}'] ]
-                ${{ each product in parameters.level2Products }}:
-                    ${{ product.changeVar }}: $[ dependencies.DetectChanges.outputs['detect.${{ product.changeVar }}'] ]
-            steps:
-                - checkout: self
-                  fetchDepth: 0
-
-                - template: .azure-pipelines/templates/check-should-pack.yml
-
-                - template: .azure-pipelines/templates/setup-pack-job.yml
-                  parameters:
-                      downloadCore: true
-                      downloadLevel1: true
-                      level1Products: ${{ parameters.level1Products }}
-
-                - template: .azure-pipelines/templates/pack-product.yml
-                  parameters:
-                      product: $(product)
-                      # Use project references on vN/dev (preview releases), NuGet packages on vN/release, vN/hotfix, vN/main (validate ranges)
-                      useProjectReferences: ${{ endsWith(variables['Build.SourceBranch'], '/dev') }}
-                      condition: eq(variables['check.shouldPack'], 'true')
-
-                - template: .azure-pipelines/templates/upload-packages.yml
-                  parameters:
-                      product: $(product)
-                      condition: eq(variables['check.shouldPack'], 'true')
-
-          # ============================================================
-          # Collect all packages into single artifact
-          # Downloads artifacts from all pack jobs
-          # ============================================================
-          - job: CollectPackages
-            displayName: Collect All Packages
-            dependsOn:
-                - DetectChanges
-                - PackCore
-                - PackLevel1
-                - PackLevel2
-            condition: |
-                and(
-                  not(failed()),
-                  not(canceled()),
-                  eq(dependencies.DetectChanges.outputs['detect.AnyChanged'], 'true')
-                )
-            pool:
-                vmImage: "ubuntu-latest"
-            variables:
-                # Map dependency outputs to job variables (dependencies context only works at job level)
-                CoreChanged: $[ dependencies.DetectChanges.outputs['detect.CoreChanged'] ]
-                ${{ each product in parameters.level1Products }}:
-                    ${{ product.changeVar }}: $[ dependencies.DetectChanges.outputs['detect.${{ product.changeVar }}'] ]
-                ${{ each product in parameters.level2Products }}:
-                    ${{ product.changeVar }}: $[ dependencies.DetectChanges.outputs['detect.${{ product.changeVar }}'] ]
-            steps:
-                - checkout: self
-                  fetchDepth: 0
-
-                # Download Core NuGet packages (only if Core changed)
-                - task: DownloadPipelineArtifact@2
-                  displayName: Download Umbraco.Automate NuGet packages
-                  condition: eq(variables.CoreChanged, 'true')
-                  inputs:
-                      artifact: "Umbraco.Automate-packages"
-                      targetPath: "$(Pipeline.Workspace)/nuget"
-
-                # Download Level 1 NuGet packages (only if product changed)
-                - ${{ each product in parameters.level1Products }}:
-                      - task: DownloadPipelineArtifact@2
-                        displayName: Download ${{ product.name }} NuGet packages
-                        condition: eq(variables.${{ product.changeVar }}, 'true')
-                        inputs:
-                            artifact: "${{ product.name }}-packages"
-                            targetPath: "$(Pipeline.Workspace)/nuget"
-
-                # Download Level 1 npm packages (only for products that have npm packages)
-                - ${{ each product in parameters.level1Products }}:
-                      - ${{ if eq(product.hasNpm, true) }}:
-                            - task: DownloadPipelineArtifact@2
-                              displayName: Download ${{ product.name }} npm packages
-                              condition: eq(variables.${{ product.changeVar }}, 'true')
-                              inputs:
-                                  artifact: "${{ product.name }}-npm-packages"
-                                  targetPath: "$(Pipeline.Workspace)/npm"
-
-                # Download Level 2 NuGet packages (only if product changed)
-                - ${{ each product in parameters.level2Products }}:
-                      - task: DownloadPipelineArtifact@2
-                        displayName: Download ${{ product.name }} NuGet packages
-                        condition: eq(variables.${{ product.changeVar }}, 'true')
-                        inputs:
-                            artifact: "${{ product.name }}-packages"
-                            targetPath: "$(Pipeline.Workspace)/nuget"
-
-                # Download Level 2 npm packages (only for products that have npm packages)
-                - ${{ each product in parameters.level2Products }}:
-                      - ${{ if eq(product.hasNpm, true) }}:
-                            - task: DownloadPipelineArtifact@2
-                              displayName: Download ${{ product.name }} npm packages
-                              condition: eq(variables.${{ product.changeVar }}, 'true')
-                              inputs:
-                                  artifact: "${{ product.name }}-npm-packages"
-                                  targetPath: "$(Pipeline.Workspace)/npm"
-
-                - task: PowerShell@2
-                  displayName: Build pack manifest (projects -> version)
-                  name: buildManifest
-                  inputs:
-                      targetType: inline
-                      pwsh: true
-                      script: |
-                          $manifestDir = Join-Path $env:BUILD_SOURCESDIRECTORY "artifacts"
-                          $manifestFile = Join-Path $manifestDir "pack-manifest.json"
-                          New-Item -ItemType Directory -Force -Path $manifestDir | Out-Null
-
-                          $entries = New-Object System.Collections.Generic.List[object]
-                          $packages = @()
-                          $nugetRoot = Join-Path $env:PIPELINE_WORKSPACE "nuget"
-
-                          if (Test-Path $nugetRoot) {
-                            Add-Type -AssemblyName System.IO.Compression.FileSystem
-                            $files = Get-ChildItem -Path $nugetRoot -Recurse -Filter "*.nupkg" -File
-                            foreach ($f in $files) {
-                              $zip = [System.IO.Compression.ZipFile]::OpenRead($f.FullName)
-                              try {
-                                $nuspecEntry = $zip.Entries | Where-Object { $_.FullName -like "*.nuspec" } | Select-Object -First 1
-                                if ($null -ne $nuspecEntry) {
-                                  $reader = New-Object System.IO.StreamReader($nuspecEntry.Open())
-                                  try {
-                                    $xml = [xml]$reader.ReadToEnd()
-                                  } finally {
-                                    $reader.Close()
-                                  }
-                                  $id = $xml.package.metadata.id
-                                  $version = $xml.package.metadata.version
-                                  if ($id -and $version) {
-                                    $packages += [pscustomobject]@{ id = $id; version = $version }
-                                  }
-                                }
-                              } finally {
-                                $zip.Dispose()
-                              }
-                            }
-                          }
-
-                          function Add-VersionByProduct {
-                            param([string]$Product)
-                            $match = $packages | Where-Object { $_.id -eq $Product } | Select-Object -First 1
-                            if (-not $match) {
-                              $match = $packages | Where-Object { $_.id -like "$Product.*" } | Select-Object -First 1
-                            }
-                            if ($match) {
-                              $entries.Add([pscustomobject]@{ name = $Product; version = $match.version })
-                            }
-                          }
-
-                          if ("$(CoreChanged)" -eq "true") {
-                            Add-VersionByProduct "Umbraco.Automate"
-                          }
-
-                          $level1 = $env:LEVEL1_JSON | ConvertFrom-Json
-                          foreach ($p in $level1) {
-                            $changeVar = [string]$p.changeVar
-                            $changed = [Environment]::GetEnvironmentVariable($changeVar)
-                            if (-not $changed) {
-                              $changed = [Environment]::GetEnvironmentVariable($changeVar.ToUpper())
-                            }
-                            if ($changed -eq "true") {
-                              Add-VersionByProduct $p.name
-                            }
-                          }
-
-                          $level2 = $env:LEVEL2_JSON | ConvertFrom-Json
-                          foreach ($p in $level2) {
-                            $changeVar = [string]$p.changeVar
-                            $changed = [Environment]::GetEnvironmentVariable($changeVar)
-                            if (-not $changed) {
-                              $changed = [Environment]::GetEnvironmentVariable($changeVar.ToUpper())
-                            }
-                            if ($changed -eq "true") {
-                              Add-VersionByProduct $p.name
-                            }
-                          }
-
-                          $json = $entries | ConvertTo-Json -Depth 3
-                          $json | Out-File -FilePath $manifestFile -Encoding utf8
-                          Write-Host "Pack manifest written to $manifestFile"
-                          Write-Host $json
-                  env:
-                      LEVEL1_JSON: ${{ convertToJson(parameters.level1Products) }}
-                      LEVEL2_JSON: ${{ convertToJson(parameters.level2Products) }}
-
-                - task: PublishPipelineArtifact@1
-                  displayName: Upload pack manifest
-                  inputs:
-                      targetPath: $(Build.SourcesDirectory)/artifacts/pack-manifest.json
-                      artifact: pack-manifest
-                      publishLocation: pipeline
-
-                # Flatten and collect NuGet packages
-                - task: Bash@3
-                  displayName: Collect NuGet packages
-                  name: collectNuget
-                  inputs:
-                      targetType: inline
-                      script: |
-                          mkdir -p all-nuget-packages
-
-                          # Find all .nupkg and .snupkg files and move to single directory (only if source dir exists)
-                          if [ -d "$(Pipeline.Workspace)/nuget" ]; then
-                            find "$(Pipeline.Workspace)/nuget" -name "*.nupkg" -exec mv {} all-nuget-packages/ \; 2>/dev/null || true
-                            find "$(Pipeline.Workspace)/nuget" -name "*.snupkg" -exec mv {} all-nuget-packages/ \; 2>/dev/null || true
-                          fi
-
-                          # Check if any packages were collected
-                          if [ -d "all-nuget-packages" ] && [ "$(ls -A all-nuget-packages 2>/dev/null)" ]; then
-                            echo "##vso[task.setvariable variable=hasNugetPackages;isOutput=true]true"
-                            echo "Collected NuGet packages:"
-                            ls -la all-nuget-packages/
-                          else
-                            echo "##vso[task.setvariable variable=hasNugetPackages;isOutput=true]false"
-                            echo "No NuGet packages collected"
-                          fi
-
-                # Flatten and collect npm packages
-                - task: Bash@3
-                  displayName: Collect npm packages
-                  name: collectNpm
-                  inputs:
-                      targetType: inline
-                      script: |
-                          mkdir -p all-npm-packages
-
-                          # Find all .tgz files and move to single directory (only if source dir exists)
-                          if [ -d "$(Pipeline.Workspace)/npm" ]; then
-                            find "$(Pipeline.Workspace)/npm" -name "*.tgz" -exec mv {} all-npm-packages/ \; 2>/dev/null || true
-                          fi
-
-                          # Check if any packages were collected
-                          if [ -d "all-npm-packages" ] && [ "$(ls -A all-npm-packages 2>/dev/null)" ]; then
-                            echo "##vso[task.setvariable variable=hasNpmPackages;isOutput=true]true"
-                            echo "Collected npm packages:"
-                            ls -la all-npm-packages/
-                          else
-                            echo "##vso[task.setvariable variable=hasNpmPackages;isOutput=true]false"
-                            echo "No npm packages collected"
-                          fi
-
-                - task: PublishPipelineArtifact@1
-                  displayName: Upload combined NuGet artifact
-                  condition: eq(variables['collectNuget.hasNugetPackages'], 'true')
-                  inputs:
-                      targetPath: $(Build.SourcesDirectory)/all-nuget-packages
-                      artifact: all-nuget-packages
-                      publishLocation: pipeline
-
-                - task: PublishPipelineArtifact@1
-                  displayName: Upload combined npm artifact
-                  condition: eq(variables['collectNpm.hasNpmPackages'], 'true')
-                  inputs:
-                      targetPath: $(Build.SourcesDirectory)/all-npm-packages
-                      artifact: all-npm-packages
-                      publishLocation: pipeline
-
-    # ============================================================
-    # Finalize - set build number after both parallel paths complete
-    # Waits for both GenerateSBOM and Pack stages
-    # ============================================================
-    - stage: Finalize
-      displayName: Finalize Build
-      dependsOn:
-          - GenerateSBOM
-          - Pack
-      condition: not(canceled())
-      jobs:
-          - job: SetBuildNumber
-            displayName: Set build number
-            pool:
-                vmImage: "ubuntu-latest"
-            steps:
-                - task: Bash@3
-                  displayName: Set build number (branch + date)
-                  inputs:
-                      targetType: inline
-                      script: |
-                          BUILD_DATE=$(date -u +%Y%m%d)
-                          echo "##vso[build.updatebuildnumber]$(Build.SourceBranchName)-${BUILD_DATE}-$(Build.BuildID)"
+extends:
+    template: devops/monorepo/templates/pipeline.yml@build
+    parameters:
+        core_product: Umbraco.Automate
+        solution: Umbraco.Automate.slnx
+        tiers: ${{ parameters.tiers }}
+        node_version: 22.x
+        dt_variable_group: dependency-track
+        force_pack_all: ${{ parameters.forcePackAll }}
+        pack_with_nuget_ranges: ${{ parameters.packWithNuGetRanges }}
+        generate_sbom: ${{ parameters.generateSbom }}
+        run_tests: ${{ parameters.runTests }}
+        publish: ${{ parameters.publish }}
+        # Automate publishes no npm packages
+        nightly_npm_connection: ''
+        prerelease_npm_connection: ''
+        release_npm_connection: ''
+        release_environment: Umbraco Automate Release
+        release_variable_group: umbraco-automate-release
+
+        # Playwright end-to-end tests against the demo site, on Windows + SQL Server LocalDB.
+        # Automate shares the CMS connection string (Umbraco:Automate:UseNamedConnectionString =
+        # umbracoDbDSN), so the stage's LocalDB connection string moves Automate onto it too.
+        # The stage is Automate's own (devops/ci/acceptance-tests.yml), built from Umbraco.Build's
+        # step templates, and inserted through additional_tests, as Umbraco Forms does.
+        additional_tests:
+            - template: devops/ci/acceptance-tests.yml
+              parameters:
+                  node_version: 22.x
+                  tests_dir: Umbraco.Automate/tests/Umbraco.Automate.Tests.AcceptanceTests
+                  demo_project_file: Umbraco.Automate.DemoSite.csproj
+                  # windows-2025, not windows-latest: on the windows-2025-vs2026 image that windows-latest
+                  # started serving on 17-11-2026, LocalDB refuses the AttachDbFilename .mdf (SqlException
+                  # 15350) and the demo site never boots. Move back once that attach works there.
+                  vm_image: windows-2025
+                  # A PR that only touches these never runs the suite: docs, repo tooling, the dotnet new
+                  # templates (not scripts/templates/), changelog and release tooling, marketplace JSON.
+                  skip_paths:
+                      - "*.md"
+                      - "docs/*"
+                      - ".claude/*"
+                      - ".github/*"
+                      - ".githooks/*"
+                      - "assets/*"
+                      - "templates/*"
+                      - "LICENSE"
+                      - "commitlint.config.js"
+                      - ".git-blame-ignore-revs"
+                      - ".prettierrc"
+                      - ".prettierignore"
+                      - ".mcp.json"
+                      - ".worktreeinclude"
+                      - "*/changelog.config.json"
+                      - "*/umbraco-marketplace*.json"
+                      - "scripts/generate-changelog*"
+                      - "scripts/generate-release-manifest*"
+                      - "scripts/list-commit-options.js"
+                      - "scripts/setup-git-hooks*"
+                  # The .NET test projects: Build runs them.
+                  test_paths:
+                      - "Umbraco.Automate/tests/Umbraco.Automate.Tests.Unit/*"
+                      - "Umbraco.Automate/tests/Umbraco.Automate.Tests.Integration/*"
+                      - "Umbraco.Automate/tests/Umbraco.Automate.Tests.Common/*"
+                      - "Umbraco.Automate/tests/Directory.*"
+                      - "Umbraco.Automate.OpenIddict/tests/*"
+                      - "Umbraco.Automate.Slack/tests/*"
+                  # Product source runs only the @smoke tests on a pull request: server-side C#, the
+                  # Management API and the frontends alike. The .NET tests in Build cover the server
+                  # side, and the smoke set proves the site still builds, migrates, boots and serves its
+                  # main screens. The push to vN/dev after merge runs the whole suite, and a manual run
+                  # of the PR's branch forces it. A PR that also changes specs runs the whole suite, and
+                  # so does anything not listed here: Directory.Packages.props, the root package*.json,
+                  # scripts/install-demo-site.*, the acceptance project outside its specs.
+                  smoke_paths:
+                      - "Umbraco.Automate/src/*"
+                      - "Umbraco.Automate.OpenIddict/src/*"
+                      - "Umbraco.Automate.Slack/src/*"

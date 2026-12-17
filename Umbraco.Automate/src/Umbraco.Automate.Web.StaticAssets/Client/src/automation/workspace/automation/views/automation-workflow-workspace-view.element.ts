@@ -2,26 +2,69 @@ import { css, html, customElement, state } from "@umbraco-cms/backoffice/externa
 import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import { UmbTextStyles } from "@umbraco-cms/backoffice/style";
 import { UMB_MODAL_MANAGER_CONTEXT, UMB_CONFIRM_MODAL } from "@umbraco-cms/backoffice/modal";
+import { UMB_NOTIFICATION_CONTEXT } from "@umbraco-cms/backoffice/notification";
 import type { Node, Edge, Viewport } from "@xyflow/react";
 import { UA_AUTOMATION_WORKSPACE_CONTEXT } from "../automation-workspace.context-token.js";
 import type { UaAutomationDetailModel } from "../../../types.js";
-import { modelToNodes, modelToEdges, TRIGGER_NODE_ID, BODY_HANDLE, PARALLEL_ALIAS } from "../canvas/utils/model-to-flow.js";
+import {
+    modelToNodes,
+    modelToEdges,
+    getContinuationSourceHandle,
+    getOutcomeDeclaringNodeIds,
+    isActionNodeType,
+    ANY_RESULT_HANDLE,
+    computeReachableFromTrigger,
+    TRIGGER_NODE_ID,
+    BODY_HANDLE,
+    PARALLEL_ALIAS,
+} from "../canvas/utils/model-to-flow.js";
+import {
+    DEFAULT_NODE_HEIGHT,
+    DEFAULT_NODE_WIDTH,
+    NEW_NODE_GAP,
+    findFreePosition,
+} from "../canvas/utils/placement.js";
 import { flowToSteps, flowToConnections, flowToCanvasState, flowToTrigger } from "../canvas/utils/flow-to-model.js";
 import type { CanvasState, CanvasChangeDetail, CatalogueLookupEntry, AddNodeRequestDetail, NodeSettingsOpenDetail, NodeDeleteRequestDetail, EdgeFilterOpenDetail } from "../canvas/types.js";
 import { UA_NODE_PICKER_MODAL } from "../../../../catalogue/modals/node-picker/node-picker-modal.token.js";
 import { UA_NODE_SETTINGS_MODAL } from "../../../modals/node-settings/node-settings-modal.token.js";
 import { UA_TRIGGER_SETTINGS_MODAL } from "../../../modals/trigger-settings/trigger-settings-modal.token.js";
 import { UA_EDGE_FILTER_MODAL } from "../../../modals/edge-filter/edge-filter-modal.token.js";
+import type { UaStepOutcome } from "../../../../catalogue/types.js";
 import { UaCatalogueRepository } from "../../../../catalogue/repository/catalogue.repository.js";
-import type { EditableModelSchemaModel } from "../../../../api/types.gen.js";
+import type {
+    EditableModelSchemaModel,
+    StepConfigurationModel,
+    StepConnectionModel,
+} from "../../../../api/types.gen.js";
 import { UA_EMPTY_GUID } from "../../../../core/index.js";
 import "../canvas/ua-automation-canvas.element.js";
+
+/**
+ * Room reserved for a step spliced into an existing connection. Node heights are content-driven
+ * and not known until React Flow measures the new node, so this is a generous estimate that covers
+ * the tallest freshly-added node (a container or branching step with its bottom handles).
+ */
+const INSERTED_NODE_HEIGHT = 140;
+const INSERTED_NODE_GAP = 60;
 
 @customElement("ua-automation-workflow-workspace-view")
 export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
     #workspaceContext?: typeof UA_AUTOMATION_WORKSPACE_CONTEXT.TYPE;
     #catalogueRepository: UaCatalogueRepository;
     #isCanvasUpdate = false;
+    /** Bumped per sync so a slower, older sync can't overwrite the nodes of a newer one. */
+    #syncGeneration = 0;
+    /** Catalogue as of the last canvas rebuild, so edits can look up an action's static outcomes. */
+    #catalogueLookup = new Map<string, CatalogueLookupEntry>();
+    /**
+     * Last good outcomes per dynamic step, used only as the fallback when a re-resolve fails.
+     * Request de-duplication is the repository's job (it caches successes per alias + settings).
+     */
+    #lastGoodOutcomes = new Map<string, UaStepOutcome[]>();
+    #notificationContext?: typeof UMB_NOTIFICATION_CONTEXT.TYPE;
+    /** Unreachable step ids as last rendered, to tell when a canvas edit changes them. */
+    #lastUnreachableKey = "";
 
     @state()
     private _nodes: Node[] = [];
@@ -43,6 +86,10 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
     constructor() {
         super();
         this.#catalogueRepository = new UaCatalogueRepository(this);
+
+        this.consumeContext(UMB_NOTIFICATION_CONTEXT, (context) => {
+            this.#notificationContext = context;
+        });
 
         this.consumeContext(UA_AUTOMATION_WORKSPACE_CONTEXT, (context) => {
             if (!context) return;
@@ -67,11 +114,19 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         document.removeEventListener("ua:edge-filter-open", this.#boundEdgeFilterOpen as unknown as EventListener);
     }
 
-    async #syncFromModel(model: UaAutomationDetailModel) {
-        const canvasState = this.#parseCanvasState(model.canvasState);
+    async #syncFromModel(requested: UaAutomationDetailModel) {
+        const generation = ++this.#syncGeneration;
         const catalogue = await this.#buildCatalogueLookup();
-        this._nodes = modelToNodes(model.trigger, model.steps, canvasState, catalogue);
-        this._edges = modelToEdges(model.connections);
+        if (generation !== this.#syncGeneration) return;
+
+        // Phase 1: render the latest model immediately, with each dynamic step's last good exits
+        // (unknown if it has none). Node data (settings, name) is then always current, so a canvas
+        // edit made while outcomes load can't write stale values back to the model.
+        this.#catalogueLookup = catalogue;
+        const model = this._model ?? requested;
+        const canvasState = this.#parseCanvasState(model.canvasState);
+        const renderedOutcomes = new Map(this.#lastGoodOutcomes);
+        this.#renderModel(model, canvasState, catalogue, renderedOutcomes);
         // Capture saved viewport before the canvas mounts. React Flow's defaultViewport is only
         // honoured on initial render, so the canvas must not mount until this is set; otherwise
         // it falls back to fitView and the saved position is lost.
@@ -79,6 +134,100 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
             this._viewport = canvasState?.viewport;
             this._canvasReady = true;
         }
+
+        // Phase 2: resolve, then patch only the exits of the dynamic nodes (no spinner meanwhile).
+        const resolvedOutcomes = await this.#resolveDynamicOutcomes(model.steps, catalogue, generation);
+        if (!resolvedOutcomes || generation !== this.#syncGeneration) return;
+        const latest = this._model ?? model;
+        // Skip the re-render (a nodes prop reset) when no step's exits differ from phase 1.
+        const outcomesKey = (outcomes: ReadonlyMap<string, readonly UaStepOutcome[]>) =>
+            JSON.stringify(latest.steps.map((s) => outcomes.get(s.id) ?? null));
+        if (outcomesKey(renderedOutcomes) === outcomesKey(resolvedOutcomes)) return;
+        // Rebuild from the latest model, which already holds every canvas edit made during the wait.
+        this.#renderModel(latest, this.#parseCanvasState(latest.canvasState), catalogue, resolvedOutcomes);
+    }
+
+    #renderModel(
+        model: UaAutomationDetailModel,
+        canvasState: CanvasState | null,
+        catalogue: Map<string, CatalogueLookupEntry>,
+        resolvedOutcomes: ReadonlyMap<string, UaStepOutcome[]>,
+    ) {
+        const nodes = modelToNodes(model.trigger, model.steps, canvasState, catalogue, resolvedOutcomes);
+        this._nodes = this.#markUnreachableSteps(nodes, model);
+        this._edges = modelToEdges(model.connections, getOutcomeDeclaringNodeIds(nodes));
+    }
+
+    /**
+     * Returns the outcomes of every plain action step whose action has dynamic outcomes, requested
+     * in parallel. The repository caches successes per (alias, settings), so unchanged steps cost
+     * nothing and a settings change re-resolves that step alone.
+     *
+     * If a request fails (error, or neither data nor error), the step falls back to its last good
+     * outcomes and is retried on the next sync. A step that never resolved is left out of the map:
+     * modelToNodes then marks it "unknown" and keeps its lines, instead of treating the failure as
+     * "no outcomes" (which would make every line look stale). Returns undefined when a newer sync
+     * has superseded this one; nothing is written in that case.
+     */
+    async #resolveDynamicOutcomes(
+        steps: StepConfigurationModel[],
+        catalogue: Map<string, CatalogueLookupEntry>,
+        generation: number,
+    ): Promise<Map<string, UaStepOutcome[]> | undefined> {
+        const dynamicSteps = steps.filter(
+            (s) => isActionNodeType(s.actionAlias) && catalogue.get(s.actionAlias)?.hasDynamicOutcomes === true,
+        );
+        const results = await Promise.all(
+            dynamicSteps.map(async (step) => {
+                const { data, error } = await this.#catalogueRepository.resolveOutcomes(step.actionAlias, step.settings);
+                return { step, outcomes: error ? undefined : data, notify: !error && !data };
+            }),
+        );
+        if (generation !== this.#syncGeneration) return undefined;
+
+        const dynamicIds = new Set(dynamicSteps.map((s) => s.id));
+        for (const stepId of this.#lastGoodOutcomes.keys()) {
+            if (!dynamicIds.has(stepId)) this.#lastGoodOutcomes.delete(stepId);
+        }
+        for (const { step, outcomes, notify } of results) {
+            if (outcomes) this.#lastGoodOutcomes.set(step.id, outcomes);
+            if (notify) this.#notifyOutcomesFailed(step.name || catalogue.get(step.actionAlias)?.name || step.actionAlias);
+        }
+        return new Map(
+            results.flatMap(({ step }) => {
+                const outcomes = this.#lastGoodOutcomes.get(step.id);
+                return outcomes ? [[step.id, outcomes] as const] : [];
+            }),
+        );
+    }
+
+    /** tryExecute already notifies on an error; this covers a response with neither data nor error. */
+    #notifyOutcomesFailed(stepName: string) {
+        this.#notificationContext?.peek("danger", {
+            data: { message: this.localize.term("uaOutcomeExits_resolveFailed", stepName) },
+        });
+    }
+
+    /**
+     * Flags steps with no path from the trigger so they stand out on the canvas. The compiler drops
+     * them and they never run; until now the only signal was the save/publish warning toast.
+     * Skipped while there is no trigger, where every step would be flagged and the hint is noise.
+     */
+    #markUnreachableSteps(nodes: Node[], model: UaAutomationDetailModel): Node[] {
+        const unreachable = this.#getUnreachableStepIds(model);
+        this.#lastUnreachableKey = [...unreachable].join(",");
+        if (unreachable.size === 0) return nodes;
+        return nodes.map((node) => (unreachable.has(node.id) ? { ...node, className: "ua-node-unreachable" } : node));
+    }
+
+    #getUnreachableStepIds(model: UaAutomationDetailModel): Set<string> {
+        if (!model.trigger) return new Set();
+        const reachable = computeReachableFromTrigger(model.connections);
+        return new Set(model.steps.filter((s) => !reachable.has(s.id)).map((s) => s.id));
+    }
+
+    #unreachableKey(model: UaAutomationDetailModel): string {
+        return [...this.#getUnreachableStepIds(model)].join(",");
     }
 
     async #buildCatalogueLookup(): Promise<Map<string, CatalogueLookupEntry>> {
@@ -100,6 +249,8 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
                 name: a.name,
                 icon: a.icon ?? undefined,
                 hasSettings: (a.settingsSchema?.fields?.length ?? 0) > 0 || !!a.connectionTypeAlias,
+                outcomes: a.outcomes ?? [],
+                hasDynamicOutcomes: a.hasDynamicOutcomes ?? false,
             });
         }
         for (const cf of controlFlows.data ?? []) {
@@ -144,7 +295,9 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         // When the trigger is removed via the canvas (Delete key or trash button), the model
         // observer is suppressed by #isCanvasUpdate and the trigger-placeholder is never added
         // back. Force a re-sync so the placeholder reappears and the user can add a replacement.
-        if (triggerWasRemoved && this._model) {
+        // Likewise when a connection drawn or deleted on the canvas changes which steps are
+        // unreachable, so their muted styling stays accurate.
+        if (this._model && (triggerWasRemoved || this.#unreachableKey(this._model) !== this.#lastUnreachableKey)) {
             this.#syncFromModel(this._model);
         }
     }
@@ -317,10 +470,27 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
             const { item } = await modal.onSubmit();
             if (!item || !this._model) return;
 
+            // Resolve a dynamic action's outcomes before reading any model state, so the awaited
+            // request can't leave the steps/connections built below stale (e.g. a node dragged
+            // meanwhile). A new step has no settings yet, hence {}.
+            const catalogueEntry = this.#catalogueLookup.get(item.alias);
+            let newStepOutcomes = catalogueEntry?.outcomes;
+            if (catalogueEntry?.hasDynamicOutcomes) {
+                const resolved = await this.#catalogueRepository.resolveOutcomes(item.alias, {});
+                newStepOutcomes = resolved.error ? undefined : (resolved.data ?? undefined);
+            }
+            if (!this._model) return;
+
             // Snapshot state before inserting so we can roll back the whole add (step plus any
             // auto-connected/spliced edges) if the settings modal is closed without saving.
             const previousSteps = this._model.steps;
             const previousConnections = this._model.connections;
+
+            // "+" on an output that already has a connection splices the new step in front of the
+            // existing target rather than replacing that connection. Replacing it used to orphan
+            // the old target: an unreachable step that silently never runs.
+            const connectedInsert = this.#resolveConnectedHandleInsert(event.detail.connectFrom);
+            const insertBetween = this.#normaliseInsertBetween(event.detail.insertBetween) ?? connectedInsert?.insertBetween;
 
             const newStepId = crypto.randomUUID();
             const newStep = {
@@ -331,42 +501,36 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
                 connectionId: null,
                 settings: {},
                 inputMappings: {},
-                position: event.detail.position,
+                // From the "+" button, a connected-handle insert takes the existing target's slot
+                // (the target and everything below it shift down to make room). A drag dropped on
+                // the pane keeps the position the user chose.
+                position: (event.detail.autoPosition ? connectedInsert?.targetPosition : undefined) ?? event.detail.position,
                 errorBehavior: "Terminate" as const,
                 retryInterval: null,
                 maxRetries: null,
             };
 
             const updatedSteps = [...this._model.steps, newStep];
-            this.#workspaceContext?.updateProperty("steps", updatedSteps);
 
-            // Auto-connect when the node was created by dragging from a handle.
-            if (event.detail.connectFrom) {
-                const { sourceStepId, sourceHandle } = event.detail.connectFrom;
-                const normalisedSourceId = sourceStepId === TRIGGER_NODE_ID ? UA_EMPTY_GUID : sourceStepId;
-                const newConnection = {
-                    sourceStepId: normalisedSourceId,
-                    sourceHandle: sourceHandle ?? null,
-                    targetStepId: newStepId,
-                    targetHandle: null,
-                    outcome: sourceHandle ?? null,
-                    filter: null,
-                };
-                // Each handle carries one outgoing connection, replaced by a new one — except a
-                // Parallel branch, which adds alongside its existing branches instead.
-                const previousConnections = this.#isParallelBranchHandle(sourceStepId, sourceHandle ?? null)
-                    ? this._model.connections
-                    : this._model.connections.filter(
-                          (c) => !(c.sourceStepId === normalisedSourceId && (c.sourceHandle ?? null) === (sourceHandle ?? null)),
-                      );
-                const updatedConnections = [...previousConnections, newConnection];
-                this.#workspaceContext?.updateProperty("connections", updatedConnections);
-            } else if (event.detail.insertBetween) {
+            if (insertBetween) {
                 // Splice the new step onto an existing edge: A→B becomes A→new→B.
                 // Preserve the original edge's outcome and filter on the upstream half so
                 // branch labels and conditions stay attached to the source.
-                const { sourceStepId, sourceHandle, targetStepId, targetHandle } = event.detail.insertBetween;
+                const { sourceStepId, sourceHandle, targetStepId, targetHandle } = insertBetween;
                 const normalisedSource = sourceStepId === TRIGGER_NODE_ID ? UA_EMPTY_GUID : sourceStepId;
+                // The downstream half leaves the new step through the handle that continues the
+                // original flow. A null handle only suits plain actions: on a container it would be
+                // read as a body edge, and If/Switch/Approval have no unnamed output at all.
+                //
+                // A dynamic action's static list is empty, so resolve it first. If that fails, or
+                // the step genuinely has no exits yet (e.g. nothing configured), the handle is
+                // null and the downstream line stays unnamed, shown as "Any result". That keeps the
+                // line rather than dropping it; the user moves it once the step has exits.
+                const continuationHandle = getContinuationSourceHandle(
+                    newStep.actionAlias,
+                    newStep.settings,
+                    newStepOutcomes,
+                );
                 const updatedConnections = this._model.connections.flatMap((conn) => {
                     const matchesSource = conn.sourceStepId === normalisedSource
                         && (conn.sourceHandle ?? null) === (sourceHandle ?? null);
@@ -377,15 +541,41 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
                         { ...conn, targetStepId: newStepId, targetHandle: null },
                         {
                             sourceStepId: newStepId,
-                            sourceHandle: null,
+                            sourceHandle: continuationHandle,
                             targetStepId,
                             targetHandle: targetHandle ?? null,
-                            outcome: null,
+                            outcome: continuationHandle,
                             filter: null,
                         },
                     ];
                 });
-                this.#workspaceContext?.updateProperty("connections", updatedConnections);
+                const shiftedSteps = this.#shiftDownstreamSteps(updatedSteps, updatedConnections, newStep, normalisedSource, targetStepId);
+                this.#workspaceContext?.updateProperties({
+                    steps: this.#moveClearOfOtherSteps(shiftedSteps, newStepId),
+                    connections: updatedConnections,
+                });
+            } else if (event.detail.connectFrom) {
+                // Auto-connect a free output (or a further Parallel branch) to the new step.
+                const { sourceStepId } = event.detail.connectFrom;
+                // "__any__" is display-only and must never be saved as a handle or outcome.
+                const sourceHandle = event.detail.connectFrom.sourceHandle === ANY_RESULT_HANDLE
+                    ? null
+                    : event.detail.connectFrom.sourceHandle;
+                const normalisedSourceId = sourceStepId === TRIGGER_NODE_ID ? UA_EMPTY_GUID : sourceStepId;
+                const newConnection = {
+                    sourceStepId: normalisedSourceId,
+                    sourceHandle: sourceHandle ?? null,
+                    targetStepId: newStepId,
+                    targetHandle: null,
+                    outcome: sourceHandle ?? null,
+                    filter: null,
+                };
+                this.#workspaceContext?.updateProperties({
+                    steps: updatedSteps,
+                    connections: [...this._model.connections, newConnection],
+                });
+            } else {
+                this.#workspaceContext?.updateProperty("steps", updatedSteps);
             }
 
             const saved = await this.#openNodeSettingsModal(newStepId, true);
@@ -400,6 +590,14 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         } catch {
             // Modal was dismissed
         }
+    }
+
+    /** "Any result" is a display-only handle; the saved unnamed connection has a null handle. */
+    #normaliseInsertBetween(
+        insertBetween: AddNodeRequestDetail["insertBetween"],
+    ): AddNodeRequestDetail["insertBetween"] {
+        if (insertBetween?.sourceHandle !== ANY_RESULT_HANDLE) return insertBetween;
+        return { ...insertBetween, sourceHandle: null };
     }
 
     async #onAddTrigger() {
@@ -462,6 +660,99 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
     }
 
     /**
+     * Makes room for a step spliced into an existing connection. The new step is placed at the
+     * connection's midpoint, which is usually closer to the downstream step than a node is tall,
+     * so the downstream step and everything reachable from it move down together until it sits
+     * below the new step. Nodes upstream of the insert point never move.
+     */
+    #shiftDownstreamSteps(
+        steps: StepConfigurationModel[],
+        connections: StepConnectionModel[],
+        insertedStep: StepConfigurationModel,
+        upstreamStepId: string,
+        downstreamStepId: string,
+    ): StepConfigurationModel[] {
+        const downstreamStep = steps.find((s) => s.id === downstreamStepId);
+        if (!downstreamStep) return steps;
+
+        const requiredTop = insertedStep.position.y + INSERTED_NODE_HEIGHT + INSERTED_NODE_GAP;
+        const shift = requiredTop - downstreamStep.position.y;
+        if (shift <= 0) return steps;
+
+        // Walk from the downstream step. The inserted step and the step it was inserted after are
+        // excluded, so a cycle back up the graph cannot drag them (or anything above them) down.
+        const toShift = new Set<string>([downstreamStepId]);
+        const queue = [downstreamStepId];
+        for (let i = 0; i < queue.length; i++) {
+            for (const conn of connections) {
+                if (conn.sourceStepId !== queue[i]) continue;
+                const target = conn.targetStepId;
+                if (target === insertedStep.id || target === upstreamStepId || toShift.has(target)) continue;
+                toShift.add(target);
+                queue.push(target);
+            }
+        }
+
+        return steps.map((s) =>
+            toShift.has(s.id) ? { ...s, position: { ...s.position, y: s.position.y + shift } } : s,
+        );
+    }
+
+    /**
+     * When "+" is clicked on an output that already carries a connection, returns that connection
+     * as an insert point plus the current target's position. Returns undefined for a free output,
+     * and for a Parallel body handle, which always adds a new branch alongside the existing ones.
+     */
+    #resolveConnectedHandleInsert(connectFrom: AddNodeRequestDetail["connectFrom"]):
+        | { insertBetween: NonNullable<AddNodeRequestDetail["insertBetween"]>; targetPosition: { x: number; y: number } }
+        | undefined {
+        if (!connectFrom || !this._model) return undefined;
+        const sourceHandle = connectFrom.sourceHandle === ANY_RESULT_HANDLE ? null : (connectFrom.sourceHandle ?? null);
+        if (this.#isParallelBranchHandle(connectFrom.sourceStepId, sourceHandle)) return undefined;
+
+        const normalisedSource = connectFrom.sourceStepId === TRIGGER_NODE_ID ? UA_EMPTY_GUID : connectFrom.sourceStepId;
+        const existing = this._model.connections.find(
+            (c) => c.sourceStepId === normalisedSource && (c.sourceHandle ?? null) === sourceHandle,
+        );
+        if (!existing) return undefined;
+
+        const target = this._model.steps.find((s) => s.id === existing.targetStepId);
+        if (!target) return undefined;
+
+        return {
+            insertBetween: {
+                sourceStepId: connectFrom.sourceStepId,
+                sourceHandle,
+                targetStepId: existing.targetStepId,
+                targetHandle: existing.targetHandle ?? null,
+            },
+            targetPosition: { x: target.position.x, y: target.position.y },
+        };
+    }
+
+    /**
+     * Nudges a spliced-in step sideways until it clears every other step. An edge insert lands at
+     * the connection's midpoint, which can sit on a sibling branch, and the downstream shift only
+     * moves steps below it. Saved positions carry no measured size, so default sizes are used.
+     */
+    #moveClearOfOtherSteps(steps: StepConfigurationModel[], stepId: string): StepConfigurationModel[] {
+        const step = steps.find((s) => s.id === stepId);
+        if (!step) return steps;
+
+        const obstacles = steps
+            .filter((s) => s.id !== stepId)
+            .map((s) => ({ x: s.position.x, y: s.position.y, width: DEFAULT_NODE_WIDTH, height: DEFAULT_NODE_HEIGHT }));
+        const position = findFreePosition(
+            step.position,
+            { width: DEFAULT_NODE_WIDTH, height: INSERTED_NODE_HEIGHT },
+            { x: DEFAULT_NODE_WIDTH + NEW_NODE_GAP, y: 0 },
+            obstacles,
+        );
+        if (position.x === step.position.x && position.y === step.position.y) return steps;
+        return steps.map((s) => (s.id === stepId ? { ...s, position } : s));
+    }
+
+    /**
      * Parallel's body handle fans out to many branches, so unlike every other handle (a single
      * outgoing edge, e.g. done, or an If/Switch case) it must accept more than one connection.
      */
@@ -475,7 +766,8 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         const modalManager = await this.getContext(UMB_MODAL_MANAGER_CONTEXT);
         if (!modalManager || !this._model) return;
 
-        const { source, sourceHandle, target, targetHandle, filter } = event.detail;
+        const { source, target, targetHandle, filter } = event.detail;
+        const sourceHandle = event.detail.sourceHandle === ANY_RESULT_HANDLE ? null : event.detail.sourceHandle;
 
         const modal = modalManager.open(this, UA_EDGE_FILTER_MODAL, {
             data: {

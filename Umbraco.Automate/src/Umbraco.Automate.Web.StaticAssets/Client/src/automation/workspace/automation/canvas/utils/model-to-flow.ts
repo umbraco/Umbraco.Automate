@@ -4,6 +4,7 @@ import type {
     StepConfigurationModel,
     StepConnectionModel,
 } from "../../../../../api/types.gen.js";
+import type { UaStepOutcome } from "../../../../../catalogue/types.js";
 import type { CanvasState, CatalogueLookupEntry, TriggerNodeData, ActionNodeData } from "../types.js";
 
 const TRIGGER_NODE_ID = "__trigger__";
@@ -40,6 +41,33 @@ export const REJECTED_OUTCOME = "rejected";
 export const BODY_HANDLE = "body";
 export const DONE_HANDLE = "done";
 
+/**
+ * Outcome names the If and Switch steps return, used as their source handle ids. Must stay in
+ * step with IfStepBody / SwitchStepBody on the server.
+ */
+export const IF_TRUE_OUTCOME = "true";
+export const SWITCH_DEFAULT_OUTCOME = "default";
+
+/**
+ * Source handle id of the "Any result" exit: where an unnamed connection (no handle, no outcome)
+ * leaving a step that declares outcomes is drawn. It is a display-only id: flow-to-model maps it
+ * back to a null handle and null outcome, so saved data is unchanged.
+ */
+export const ANY_RESULT_HANDLE = "__any__";
+
+/** The entry fields that decide whether an action declares outcomes. Mirrors the server. */
+type OutcomeDeclaration = Pick<CatalogueLookupEntry, "outcomes" | "hasDynamicOutcomes">;
+
+/** An action declares outcomes when they are dynamic or it lists at least one static outcome. */
+export function declaresOutcomes(entry: OutcomeDeclaration | undefined): boolean {
+    return !!entry && (entry.hasDynamicOutcomes === true || (entry.outcomes?.length ?? 0) > 0);
+}
+
+/** Whether a step with this action alias is rendered as a plain action node. */
+export function isActionNodeType(actionAlias: string): boolean {
+    return getNodeType(actionAlias) === "action";
+}
+
 function getNodeType(actionAlias: string): string {
     if (actionAlias === IF_ALIAS) return "if";
     if (actionAlias === SWITCH_ALIAS) return "switch";
@@ -48,11 +76,52 @@ function getNodeType(actionAlias: string): string {
     return "action";
 }
 
+// Settings keys are camelCase (EditableModelSchemaBuilder derives field keys via ToCamelCase),
+// so the field is "cases" — the nested case objects keep their PascalCase Name/Conditions.
+function getSwitchCaseNames(settings: StepConfigurationModel["settings"] | undefined): string[] {
+    const cases = settings?.cases as Array<{ Name: string }> | undefined;
+    return cases?.map((c) => c.Name) ?? [];
+}
+
+/**
+ * The source handle a step continues through when it is spliced into an existing connection:
+ * the done handle for containers (so the downstream step still runs after the container, not
+ * inside it), the first branch for If/Switch/Request Approval, the default outcome (else the
+ * first outcome) for an action that declares outcomes, and null for plain actions that only have
+ * a single unnamed output. A declaring action whose outcomes are currently empty also gets null.
+ *
+ * `outcomes` is the step's current exits (resolved, for a dynamic action); pass the catalogue's
+ * static list when nothing better is known.
+ */
+export function getContinuationSourceHandle(
+    actionAlias: string,
+    settings?: StepConfigurationModel["settings"],
+    outcomes?: readonly UaStepOutcome[],
+): string | null {
+    switch (getNodeType(actionAlias)) {
+        case "container":
+            return DONE_HANDLE;
+        case "if":
+            return IF_TRUE_OUTCOME;
+        case "switch":
+            return getSwitchCaseNames(settings)[0] ?? SWITCH_DEFAULT_OUTCOME;
+        case "approval":
+            return APPROVED_OUTCOME;
+        default:
+            return (outcomes?.find((o) => o.isDefault) ?? outcomes?.[0])?.key ?? null;
+    }
+}
+
 export function modelToNodes(
     trigger: TriggerConfigurationModel | null,
     steps: StepConfigurationModel[],
     canvasState: CanvasState | null,
     catalogue?: Map<string, CatalogueLookupEntry>,
+    /**
+     * Resolved outcomes per step id, for steps whose action has dynamic outcomes. A dynamic step
+     * with no entry here is treated as "unknown" (see ActionNodeData.outcomesUnknown).
+     */
+    resolvedOutcomes?: ReadonlyMap<string, readonly UaStepOutcome[]>,
 ): Node[] {
     const nodes: Node[] = [];
 
@@ -101,12 +170,20 @@ export function modelToNodes(
             settings: step.settings,
         };
 
+        // Only plain actions use the generic outcome exits; If/Switch/Approval/containers keep
+        // their own handles for now.
+        if (nodeType === "action" && declaresOutcomes(entry)) {
+            data.declaresOutcomes = true;
+            const resolved = entry?.hasDynamicOutcomes ? resolvedOutcomes?.get(step.id) : undefined;
+            data.outcomes = [...(resolved ?? entry?.outcomes ?? [])];
+            if (entry?.hasDynamicOutcomes && !resolved) {
+                data.outcomesUnknown = true;
+            }
+        }
+
         // For switch nodes, extract case names from settings so the node can render dynamic handles.
-        // Settings keys are camelCase (EditableModelSchemaBuilder derives field keys via ToCamelCase),
-        // so the field is "cases" — the nested case objects keep their PascalCase Name/Conditions.
         if (nodeType === "switch") {
-            const cases = step.settings?.cases as Array<{ Name: string }> | undefined;
-            data.cases = cases?.map((c) => c.Name) ?? [];
+            data.cases = getSwitchCaseNames(step.settings);
         }
 
         nodes.push({
@@ -122,13 +199,32 @@ export function modelToNodes(
 
 const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
 
+function isUnnamedFromDeclaringStep(
+    conn: StepConnectionModel,
+    outcomeDeclaringStepIds: ReadonlySet<string> | undefined,
+): boolean {
+    return (
+        !!outcomeDeclaringStepIds?.has(conn.sourceStepId) && conn.sourceHandle == null && conn.outcome == null
+    );
+}
+
+/** Ids of the nodes that declare outcomes, for deciding which unnamed lines show as "Any result". */
+export function getOutcomeDeclaringNodeIds(nodes: readonly Node[]): Set<string> {
+    return new Set(
+        nodes.filter((n) => (n.data as ActionNodeData | undefined)?.declaresOutcomes === true).map((n) => n.id),
+    );
+}
+
 export function modelToEdges(
     connections: StepConnectionModel[],
+    outcomeDeclaringStepIds?: ReadonlySet<string>,
 ): Edge[] {
     return connections.map((conn, index) => ({
         id: `edge-${index}`,
         source: !conn.sourceStepId || conn.sourceStepId === EMPTY_GUID ? TRIGGER_NODE_ID : conn.sourceStepId,
-        sourceHandle: conn.sourceHandle ?? undefined,
+        sourceHandle: isUnnamedFromDeclaringStep(conn, outcomeDeclaringStepIds)
+            ? ANY_RESULT_HANDLE
+            : (conn.sourceHandle ?? undefined),
         target: conn.targetStepId,
         targetHandle: conn.targetHandle ?? undefined,
         type: "automation",

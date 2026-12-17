@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging;
+using UmbracoConstants = Umbraco.Cms.Core.Constants;
+using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.Membership;
 using Umbraco.Cms.Core.Security;
 using Umbraco.Cms.Core.Services;
@@ -15,17 +17,20 @@ internal sealed class AutomationActionAuthorizer : IAutomationActionAuthorizer
     private readonly IContentPermissionService _contentPermissionService;
     private readonly IMediaPermissionService _mediaPermissionService;
     private readonly IBackOfficeSecurityAccessor _backOfficeSecurityAccessor;
+    private readonly IEntityService _entityService;
     private readonly ILogger<AutomationActionAuthorizer> _logger;
 
     public AutomationActionAuthorizer(
         IContentPermissionService contentPermissionService,
         IMediaPermissionService mediaPermissionService,
         IBackOfficeSecurityAccessor backOfficeSecurityAccessor,
+        IEntityService entityService,
         ILogger<AutomationActionAuthorizer> logger)
     {
         _contentPermissionService = contentPermissionService;
         _mediaPermissionService = mediaPermissionService;
         _backOfficeSecurityAccessor = backOfficeSecurityAccessor;
+        _entityService = entityService;
         _logger = logger;
     }
 
@@ -62,7 +67,10 @@ internal sealed class AutomationActionAuthorizer : IAutomationActionAuthorizer
             "Content authorisation denied for service account {UserKey} on node {ContentKey} (permissions [{Permissions}]): {Status}",
             user.Key, contentKey, string.Join(", ", permissions), status);
 
-        return AutomationAuthorizationResult.Fail(MapContentReason(status, contentKey, permissions));
+        return status == ContentAuthorizationStatus.NotFound
+            || IsHiddenInRecycleBin(status == ContentAuthorizationStatus.UnauthorizedMissingPathAccess, UmbracoObjectTypes.Document, contentKey, UmbracoConstants.System.RecycleBinContentPathPrefix)
+            ? AutomationAuthorizationResult.NotFound(MapContentReason(ContentAuthorizationStatus.NotFound, contentKey, permissions))
+            : AutomationAuthorizationResult.Fail(MapContentReason(status, contentKey, permissions));
     }
 
     /// <inheritdoc />
@@ -96,7 +104,10 @@ internal sealed class AutomationActionAuthorizer : IAutomationActionAuthorizer
             "Media authorisation denied for service account {UserKey} on node {MediaKey}: {Status}",
             user.Key, mediaKey, status);
 
-        return AutomationAuthorizationResult.Fail(MapMediaReason(status, mediaKey));
+        return status == MediaAuthorizationStatus.NotFound
+            || IsHiddenInRecycleBin(status == MediaAuthorizationStatus.UnauthorizedMissingPathAccess, UmbracoObjectTypes.Media, mediaKey, UmbracoConstants.System.RecycleBinMediaPathPrefix)
+            ? AutomationAuthorizationResult.NotFound(MapMediaReason(MediaAuthorizationStatus.NotFound, mediaKey))
+            : AutomationAuthorizationResult.Fail(MapMediaReason(status, mediaKey));
     }
 
     /// <inheritdoc />
@@ -148,6 +159,67 @@ internal sealed class AutomationActionAuthorizer : IAutomationActionAuthorizer
 
         return AutomationAuthorizationResult.Fail(
             "Service account is not allowed to create at the media root. Pick a parent folder inside its start node instead.");
+    }
+
+    /// <inheritdoc />
+    public async Task<AutomationAuthorizationResult> AuthorizeContentParentAsync(
+        Guid? parentKey,
+        IReadOnlySet<string> permissions,
+        CancellationToken cancellationToken)
+    {
+        var user = _backOfficeSecurityAccessor.BackOfficeSecurity?.CurrentUser;
+        if (user is null)
+        {
+            return AutomationAuthorizationResult.Fail(NoBackofficeIdentityMessage);
+        }
+
+        var permissionSet = new HashSet<string>(permissions, StringComparer.Ordinal);
+
+        var status = parentKey.HasValue
+            ? await _contentPermissionService.AuthorizeAccessAsync(user, [parentKey.Value], permissionSet)
+            : await _contentPermissionService.AuthorizeRootAccessAsync(user, permissionSet);
+
+        if (status == ContentAuthorizationStatus.Success)
+        {
+            return AutomationAuthorizationResult.Success;
+        }
+
+        _logger.LogDebug(
+            "Content authorisation denied for service account {UserKey} on target parent {ParentKey} (permissions [{Permissions}]): {Status}",
+            user.Key, parentKey?.ToString() ?? "<root>", string.Join(", ", permissions), status);
+
+        return AutomationAuthorizationResult.Fail(parentKey.HasValue
+            ? MapContentReason(status, parentKey.Value, permissions)
+            : MapContentRootReason(status, permissions));
+    }
+
+    /// <inheritdoc />
+    public async Task<AutomationAuthorizationResult> AuthorizeMediaParentAsync(
+        Guid? parentKey,
+        CancellationToken cancellationToken)
+    {
+        var user = _backOfficeSecurityAccessor.BackOfficeSecurity?.CurrentUser;
+        if (user is null)
+        {
+            return AutomationAuthorizationResult.Fail(NoBackofficeIdentityMessage);
+        }
+
+        var status = parentKey.HasValue
+            ? await _mediaPermissionService.AuthorizeAccessAsync(user, [parentKey.Value])
+            : await _mediaPermissionService.AuthorizeRootAccessAsync(user);
+
+        if (status == MediaAuthorizationStatus.Success)
+        {
+            return AutomationAuthorizationResult.Success;
+        }
+
+        _logger.LogDebug(
+            "Media authorisation denied for service account {UserKey} on target parent {ParentKey}: {Status}",
+            user.Key, parentKey?.ToString() ?? "<root>", status);
+
+        return AutomationAuthorizationResult.Fail(parentKey.HasValue
+            ? MapMediaReason(status, parentKey.Value)
+            : MapMediaRootReason(status));
     }
 
     /// <inheritdoc />
@@ -223,6 +295,14 @@ internal sealed class AutomationActionAuthorizer : IAutomationActionAuthorizer
         return authorized;
     }
 
+    // The CMS reports a trashed node as "missing path access" to any account without a root
+    // start node, because the recycle bin sits outside every start-node path. Such an account
+    // cannot see the bin, so for it a trashed node is the same as a deleted one.
+    private bool IsHiddenInRecycleBin(bool deniedOnPath, UmbracoObjectTypes objectType, Guid key, string recycleBinPathPrefix)
+        => deniedOnPath
+           && _entityService.GetAllPaths(objectType, key)
+               .Any(p => p.Path.StartsWith(recycleBinPathPrefix, StringComparison.Ordinal));
+
     private Task<ContentAuthorizationStatus> AuthorizeContentKeyAsync(
         IUser user,
         Guid contentKey,
@@ -254,6 +334,16 @@ internal sealed class AutomationActionAuthorizer : IAutomationActionAuthorizer
             _ => $"Service account is not authorised to access content node '{contentKey}'.",
         };
 
+    private static string MapContentRootReason(ContentAuthorizationStatus status, IReadOnlySet<string> permissions)
+        => status switch
+        {
+            ContentAuthorizationStatus.UnauthorizedMissingPermissionAccess =>
+                $"Service account lacks the required permissions ({string.Join(", ", permissions)}) on the content root.",
+            ContentAuthorizationStatus.UnauthorizedMissingRootAccess =>
+                "Service account is not allowed to access the content root.",
+            _ => "Service account is not authorised to access the content root.",
+        };
+
     private static string MapMediaReason(MediaAuthorizationStatus status, Guid mediaKey)
         => status switch
         {
@@ -266,5 +356,13 @@ internal sealed class AutomationActionAuthorizer : IAutomationActionAuthorizer
             MediaAuthorizationStatus.UnauthorizedMissingBinAccess =>
                 "Service account is not allowed to access the media recycle bin.",
             _ => $"Service account is not authorised to access media node '{mediaKey}'.",
+        };
+
+    private static string MapMediaRootReason(MediaAuthorizationStatus status)
+        => status switch
+        {
+            MediaAuthorizationStatus.UnauthorizedMissingRootAccess =>
+                "Service account is not allowed to access the media root.",
+            _ => "Service account is not authorised to access the media root.",
         };
 }

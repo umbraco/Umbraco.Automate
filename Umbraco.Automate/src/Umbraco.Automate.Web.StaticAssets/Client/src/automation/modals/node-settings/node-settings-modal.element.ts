@@ -40,6 +40,14 @@ export class UaNodeSettingsModalElement extends UmbModalBaseElement<
     @state()
     private _bindingSources: BindingSource[] = [];
 
+    /**
+     * False until the binding sources are known. The settings form waits for them because it
+     * picks each field's editor from them: a picker that is swapped for the bindable editor
+     * after the author has opened it loses whatever they then pick.
+     */
+    @state()
+    private _bindingSourcesLoaded = false;
+
     @state()
     private _connectionId: string | null = null;
 
@@ -69,15 +77,22 @@ export class UaNodeSettingsModalElement extends UmbModalBaseElement<
 
     async #loadBindingSources() {
         const ctx = this.data?.automationContext;
-        if (!ctx || !this.data?.stepId) return;
+        if (!ctx || !this.data?.stepId) {
+            this._bindingSourcesLoaded = true;
+            return;
+        }
 
-        this._bindingSources = await buildBindingSources(
-            this.data.stepId,
-            ctx.trigger ?? null,
-            ctx.steps,
-            ctx.connections,
-            this.#catalogueRepo,
-        );
+        try {
+            this._bindingSources = await buildBindingSources(
+                this.data.stepId,
+                ctx.trigger ?? null,
+                ctx.steps,
+                ctx.connections,
+                this.#catalogueRepo,
+            );
+        } finally {
+            this._bindingSourcesLoaded = true;
+        }
     }
 
     /**
@@ -112,9 +127,38 @@ export class UaNodeSettingsModalElement extends UmbModalBaseElement<
     }
 
     #onNameAliasChange(event: UmbChangeEvent) {
-        const target = event.target as HTMLElement & { value?: string; alias: string };
+        const target = event.target as HTMLElement & {
+            value?: string;
+            alias: string;
+            autoGenerateAlias?: boolean;
+        };
+        const nameChanged = (target.value ?? "") !== this._name;
         this._name = target.value ?? "";
         this._alias = target.alias;
+
+        // The input regenerates the alias from the name on every keystroke, which would replace the
+        // unique alias the workspace assigned and trip the duplicate check when two steps share a
+        // name. Keep auto-generated aliases unique; a hand-typed alias is left as entered.
+        if (nameChanged && target.autoGenerateAlias) {
+            this._alias = this.#makeAliasUnique(this._alias);
+            target.alias = this._alias;
+        }
+    }
+
+    #makeAliasUnique(alias: string): string {
+        if (!alias) return alias;
+
+        const usedAliases = new Set(
+            (this.data?.automationContext?.steps ?? [])
+                .filter((s) => s.id !== this.data?.stepId)
+                .map((s) => s.alias?.toLowerCase())
+                .filter(Boolean),
+        );
+        if (!usedAliases.has(alias.toLowerCase())) return alias;
+
+        let suffix = 2;
+        while (usedAliases.has(`${alias}${suffix}`.toLowerCase())) suffix++;
+        return `${alias}${suffix}`;
     }
 
     #onErrorBehaviorChange(event: UUISelectEvent) {
@@ -239,6 +283,7 @@ export class UaNodeSettingsModalElement extends UmbModalBaseElement<
                         look="primary"
                         color="positive"
                         label=${this.localize.term("uaGeneral_save")}
+                        ?disabled=${!this._bindingSourcesLoaded}
                         @click=${this.#onSubmit}
                     ></uui-button>
                 </div>
@@ -249,6 +294,8 @@ export class UaNodeSettingsModalElement extends UmbModalBaseElement<
     // `noBox` avoids nesting uui-boxes when the settings form is already inside one;
     // ua-settings-form otherwise wraps each group in its own uui-box.
     #renderSettingsForm(noBox: boolean) {
+        if (!this._bindingSourcesLoaded) return html`<uui-loader></uui-loader>`;
+
         return html`
             <ua-settings-form
                 label-on-top
@@ -256,17 +303,31 @@ export class UaNodeSettingsModalElement extends UmbModalBaseElement<
                 .fields=${this.data!.schema.fields}
                 .values=${this._settings}
                 .bindingSources=${this._bindingSources}
+                .workspaceId=${this.data!.workspaceId}
                 @ua:settings-change=${this.#onSettingsChange}
             ></ua-settings-form>
         `;
     }
 
     #renderDetailsBox() {
-        const errorBehaviorOptions = (["Retry", "Suspend", "Terminate", "Compensate"] as const).map((value) => ({
-            name: this.localize.term(`uaAutomation_stepErrorBehavior${value}`),
-            value,
-            selected: value === this._errorBehavior,
-        }));
+        // Compensate is hidden until compensation steps exist. A step that already has it saved
+        // still shows it (as legacy) so the value is displayed truthfully and never silently changed.
+        const errorBehaviorOptions = [
+            ...(["Retry", "Suspend", "Terminate"] as const).map((value) => ({
+                name: this.localize.term(`uaAutomation_stepErrorBehavior${value}`),
+                value,
+                selected: value === this._errorBehavior,
+            })),
+            ...(this._errorBehavior === "Compensate"
+                ? [
+                      {
+                          name: this.localize.term("uaAutomation_stepErrorBehaviorCompensateLegacy"),
+                          value: "Compensate",
+                          selected: true,
+                      },
+                  ]
+                : []),
+        ];
 
         return html`
             <uui-box>
@@ -289,6 +350,7 @@ export class UaNodeSettingsModalElement extends UmbModalBaseElement<
                     orientation="vertical"
                 >
                     <uui-select
+                        label=${this.localize.term("uaLabels_errorBehavior")}
                         slot="editor"
                         .options=${errorBehaviorOptions}
                         @change=${this.#onErrorBehaviorChange}
@@ -307,6 +369,7 @@ export class UaNodeSettingsModalElement extends UmbModalBaseElement<
                 orientation="vertical"
             >
                 <uui-input
+                    label=${this.localize.term("uaLabels_retryInterval")}
                     slot="editor"
                     .value=${this._retryInterval}
                     placeholder="00:00:30"
@@ -319,6 +382,7 @@ export class UaNodeSettingsModalElement extends UmbModalBaseElement<
                 orientation="vertical"
             >
                 <uui-input
+                    label=${this.localize.term("uaLabels_maxRetries")}
                     slot="editor"
                     type="number"
                     min="0"
@@ -350,6 +414,7 @@ export class UaNodeSettingsModalElement extends UmbModalBaseElement<
                     ${this.localize.term("uaAutomation_stepConnectionDescription")}
                 </p>
                 <uui-select
+                    label=${this.localize.term("uaLabels_connection")}
                     .options=${options}
                     @change=${this.#onConnectionChange}
                 ></uui-select>

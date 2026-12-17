@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Umbraco.Automate.Core;
 using Umbraco.Automate.Core.Actions;
 using Umbraco.Automate.Core.Actions.BuiltIn;
 using Umbraco.Automate.Core.Actions.Middleware;
@@ -131,6 +132,7 @@ public class ManualTriggerLogMessageTests : IAsyncLifetime
         services.AddSingleton<IWorkflowCompiler, WorkflowCompiler>();
         services.AddSingleton<ICircuitBreakerService, StubCircuitBreakerService>();
         services.AddSingleton<IEventAggregator>(Mock.Of<IEventAggregator>());
+        services.AddSingleton<AutomateReadinessSignal>();
         services.AddSingleton<IAutomationExecutor, AutomationExecutor>();
 
         _provider = services.BuildServiceProvider();
@@ -204,6 +206,10 @@ public class ManualTriggerLogMessageTests : IAsyncLifetime
         var stepRun = completedRun.StepRuns.First();
         stepRun.ActionAlias.ShouldBe("umbracoAutomate.logMessage");
         stepRun.Status.ShouldBe(StepRunStatus.Completed);
+
+        var logEntry = stepRun.LogEntries.ShouldHaveSingleItem();
+        logEntry.Level.ShouldBe(ActionLogLevel.Info);
+        logEntry.Message.ShouldBe("Hello from smoke test!");
     }
 
     private async Task<(IEnumerable<AutomationRun> Items, int Total)> WaitForRunAsync(

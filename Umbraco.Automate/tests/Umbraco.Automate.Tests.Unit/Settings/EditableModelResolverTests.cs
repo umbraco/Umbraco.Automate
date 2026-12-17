@@ -176,6 +176,57 @@ public class EditableModelResolverTests
         exception.Message.ShouldContain("not found");
     }
 
+    [Fact]
+    public void ResolveModel_WithResolveFailure_ThrowsSettingsResolutionException()
+    {
+        var settings = new FakeSettings { ApiToken = "$Slack:NonExistentKey" };
+        var resolver = CreateResolver();
+
+        var act = () => resolver.ResolveModel<FakeSettings>("test", settings);
+
+        Should.Throw<SettingsResolutionException>(act);
+    }
+
+    [Fact]
+    public void ResolveModel_WithFailedValidationRule_FromJsonElement_ThrowsSettingsResolutionException()
+    {
+        // Saved settings arrive as a JsonElement; a failed rule must surface as a settings problem
+        // so the catalogue endpoints return 400 rather than 500.
+        var settings = JsonSerializer.SerializeToElement(new { apiToken = "token" });
+        var resolver = CreateResolver();
+
+        var act = () => resolver.ResolveModel("test", typeof(FakeSettings), settings, RequiredBaseUrlSchema());
+
+        Should.Throw<SettingsResolutionException>(act).Message.ShouldContain("Validation failed for model 'test'");
+    }
+
+    [Fact]
+    public void ResolveModel_WithFailedValidationRule_FromObject_ThrowsSettingsResolutionException()
+    {
+        var settings = new FakeSettings { ApiToken = "token" };
+        var resolver = CreateResolver();
+
+        var act = () => resolver.ResolveModel<FakeSettings>("test", settings, RequiredBaseUrlSchema());
+
+        Should.Throw<SettingsResolutionException>(act).Message.ShouldContain("Validation failed for model 'test'");
+    }
+
+    private static EditableModelSchema RequiredBaseUrlSchema() => new()
+    {
+        Type = typeof(FakeSettings),
+        Fields =
+        [
+            new EditableModelFieldDescriptor
+            {
+                Key = "baseUrl",
+                Label = "Base URL",
+                PropertyName = nameof(FakeSettings.BaseUrl),
+                PropertyType = typeof(string),
+                ValidationRules = [new System.ComponentModel.DataAnnotations.RequiredAttribute()],
+            },
+        ],
+    };
+
     #endregion
 
     #region ResolveModel<TModel> — Configuration key allow-list
@@ -810,6 +861,91 @@ public class EditableModelResolverTests
 
     #endregion
 
+    #region Configuration references inside list rows
+
+    [Fact]
+    public void ResolveModel_WithConfigReferenceInRowValue_Resolves()
+    {
+        // A field whose editor stores rows keeps its references inside the rows, so the walk
+        // has to go one level in — otherwise a header that resolved fine as a JSON string
+        // would start going out with the literal "$Umbraco:Automate:Secrets:SlackToken".
+        var settings = new FakeRowSettings
+        {
+            Headers = [new FakeRow { Key = "Authorization", Value = "Bearer $Umbraco:Automate:Secrets:SlackToken" }],
+        };
+        var resolver = CreateResolver("Umbraco:Automate:Secrets");
+
+        var result = resolver.ResolveModel<FakeRowSettings>("test", settings);
+
+        result!.Headers.Single().Key.ShouldBe("Authorization");
+        result.Headers.Single().Value.ShouldBe("Bearer xoxb-secret-token");
+    }
+
+    [Fact]
+    public void ResolveModel_WithSecretReferenceInNonSensitiveRowList_Throws()
+    {
+        // The secret-into-sensitive-only restriction has to survive the extra level too.
+        var settings = new FakeRowSettings
+        {
+            FormFields = [new FakeRow { Key = "token", Value = "$Umbraco:Automate:Secrets:SlackToken" }],
+        };
+        var resolver = CreateResolver("Umbraco:Automate:Secrets");
+
+        var act = () => resolver.ResolveModel<FakeRowSettings>("test", settings);
+
+        Should.Throw<InvalidOperationException>(act).Message.ShouldContain("sensitive field");
+    }
+
+    #endregion
+
+    #region Conditional visibility
+
+    [Fact]
+    public void ResolveModel_HiddenRequiredField_IsNotValidated()
+    {
+        // Content Type only applies to a raw body, so a form body must not fail on it.
+        var settings = new HttpRequestSettings
+        {
+            Url = "https://example.com",
+            BodyMode = HttpRequestBodyMode.Form,
+            ContentType = string.Empty,
+        };
+        var resolver = CreateResolver();
+
+        var result = resolver.ResolveModel<HttpRequestSettings>("test", settings, EditableModelSchemaBuilder.Build(typeof(HttpRequestSettings)));
+
+        result.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void ResolveModel_VisibleRequiredField_IsStillValidated()
+    {
+        var settings = new HttpRequestSettings
+        {
+            Url = "https://example.com",
+            BodyMode = HttpRequestBodyMode.Raw,
+            ContentType = string.Empty,
+        };
+        var resolver = CreateResolver();
+
+        var act = () => resolver.ResolveModel<HttpRequestSettings>("test", settings, EditableModelSchemaBuilder.Build(typeof(HttpRequestSettings)));
+
+        Should.Throw<InvalidOperationException>(act).Message.ShouldContain("Content Type");
+    }
+
+    [Fact]
+    public void ResolveModel_EmptyHeaders_IsValid()
+    {
+        var settings = new HttpRequestSettings { Url = "https://example.com", Headers = [] };
+        var resolver = CreateResolver();
+
+        var result = resolver.ResolveModel<HttpRequestSettings>("test", settings, EditableModelSchemaBuilder.Build(typeof(HttpRequestSettings)));
+
+        result!.Headers.ShouldBeEmpty();
+    }
+
+    #endregion
+
     #region Test models
 
     public class FakeSettings
@@ -821,6 +957,22 @@ public class EditableModelResolverTests
 
         [Field(IsSensitive = true)]
         public string? SecretField { get; set; }
+    }
+
+    public class FakeRowSettings
+    {
+        [Field(IsSensitive = true)]
+        public List<FakeRow> Headers { get; set; } = [];
+
+        [Field]
+        public List<FakeRow> FormFields { get; set; } = [];
+    }
+
+    public class FakeRow
+    {
+        public string Key { get; set; } = string.Empty;
+
+        public string? Value { get; set; }
     }
 
     #endregion

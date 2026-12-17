@@ -1,8 +1,10 @@
+using System.Reflection;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Umbraco.Automate.Core;
 using Umbraco.Automate.Core.Actions;
 using Umbraco.Automate.Core.Actions.BuiltIn;
 using Umbraco.Automate.Core.Actions.Middleware;
@@ -56,6 +58,7 @@ public class ApprovalOutcomeTests : IAsyncLifetime
     private EfCoreTestFixture _fixture = null!;
     private TriggerEventHandler _handler = null!;
     private IAutomationRunRepository _runRepository = null!;
+    private WaitingForInputHookProxy _runRepositoryHook = null!;
     private IPersistenceProvider _persistence = null!;
     private Mock<IAutomationService> _automationServiceMock = null!;
 
@@ -88,10 +91,14 @@ public class ApprovalOutcomeTests : IAsyncLifetime
 
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddDebug());
-        services.AddWorkflow();
+        services.AddWorkflow(o => o.UsePollInterval(TestTimeouts.EventPollInterval));
+        services.AddSingleton<IGreyList, NoGreyList>();
 
         _runRepository = new EFCoreAutomationRunRepository(dbContextFactory);
-        services.AddSingleton(_runRepository);
+        var hookedRepository = DispatchProxy.Create<IAutomationRunRepository, WaitingForInputHookProxy>();
+        _runRepositoryHook = (WaitingForInputHookProxy)(object)hookedRepository;
+        _runRepositoryHook.Inner = _runRepository;
+        services.AddSingleton(hookedRepository);
 
         services.AddSingleton(actions);
         services.AddSingleton(triggers);
@@ -128,6 +135,7 @@ public class ApprovalOutcomeTests : IAsyncLifetime
         services.AddSingleton<IWorkflowCompiler, WorkflowCompiler>();
         services.AddSingleton<ICircuitBreakerService, StubCircuitBreakerService>();
         services.AddSingleton<IEventAggregator>(Mock.Of<IEventAggregator>());
+        services.AddSingleton<AutomateReadinessSignal>();
         services.AddSingleton<IAutomationExecutor, AutomationExecutor>();
 
         _provider = services.BuildServiceProvider();
@@ -193,6 +201,34 @@ public class ApprovalOutcomeTests : IAsyncLifetime
         messages.ShouldBe([expectedMessage]);
     }
 
+    [Theory]
+    [InlineData(ApprovalOutcome.Approved, "approved")]
+    [InlineData(ApprovalOutcome.Rejected, "rejected")]
+    public async Task Decision_IsRecordedAsTheApprovalStepRunsBranchOutcome(
+        ApprovalOutcome outcome, string expectedBranchOutcome)
+    {
+        var approvalStep = ApprovalStep();
+        var nextStep = LogStep("afterApproval", "continued");
+
+        var automation = new AutomationBuilder()
+            .WithAlias($"test-approval-branch-outcome-{outcome}")
+            .WithName($"test-approval-branch-outcome-{outcome}")
+            .WithManualTrigger()
+            .AddStep(approvalStep)
+            .AddStep(nextStep)
+            .WithTriggerConnection(approvalStep.Id)
+            .WithConnection(approvalStep.Id, nextStep.Id)
+            .Build();
+
+        var run = await RunToApprovalAsync(automation, approvalStep);
+        await SubmitDecisionAsync(run.Id, approvalStep.Id, outcome);
+        await WaitForWorkflowStatusAsync(run, WorkflowStatus.Complete, TestTimeouts.WorkflowWait);
+
+        var completed = await _runRepository.GetAsync(run.Id);
+
+        completed!.StepRuns.Single(s => s.StepId == approvalStep.Id).BranchOutcome.ShouldBe(expectedBranchOutcome);
+    }
+
     /// <summary>
     /// The compatibility guard. An automation built before the handles existed has one unlabelled
     /// edge out of its approval step; a named outcome must still traverse it, for both decisions.
@@ -253,6 +289,185 @@ public class ApprovalOutcomeTests : IAsyncLifetime
         doc.RootElement.GetProperty("comment").GetString().ShouldBe("not this time");
     }
 
+    [Fact]
+    public async Task Decision_PublishedTheMomentTheStepShowsWaiting_IsNotLost()
+    {
+        // The fastest possible approver: publish the decision from inside the save that marks the
+        // step WaitingForInput, then hold the step body so any timestamp it takes afterwards is
+        // later than the event. WorkflowCore drops an event that is older than its subscription's
+        // start time, so the step must take that time before it shows as waiting.
+        var approvalStep = ApprovalStep();
+        var nextStep = LogStep("afterApproval", "continued");
+
+        var automation = new AutomationBuilder()
+            .WithAlias("test-approval-immediate-decision")
+            .WithName("test-approval-immediate-decision")
+            .WithManualTrigger()
+            .AddStep(approvalStep)
+            .AddStep(nextStep)
+            .WithTriggerConnection(approvalStep.Id)
+            .WithConnection(approvalStep.Id, nextStep.Id)
+            .Build();
+
+        _runRepositoryHook.OnWaitingForInput = async stepRun =>
+        {
+            _runRepositoryHook.OnWaitingForInput = null;
+            await SubmitDecisionAsync(stepRun.RunId, stepRun.StepId, ApprovalOutcome.Approved);
+            await Task.Delay(TimeSpan.FromMilliseconds(20));
+        };
+
+        var run = await StartRunAsync(automation);
+
+        await WaitForStepRunStatusAsync(run, approvalStep.Id, StepRunStatus.Completed, TestTimeouts.WorkflowWait);
+        await WaitForStepRunStatusAsync(run, nextStep.Id, StepRunStatus.Completed, TestTimeouts.WorkflowWait);
+    }
+
+    [Fact]
+    public async Task Run_IsSuspendedWhileWaiting_AndRunningAgainAfterTheDecision()
+    {
+        // WorkflowCore's WaitForEvent leaves the workflow Runnable, so nothing in the engine reports
+        // this pause: the step body has to mark the run Suspended itself, or the Runs dashboard shows
+        // an approval-blocked run as Running.
+        var approvalStep = ApprovalStep();
+        var nextStep = LogStep("afterApproval", "continued");
+
+        var automation = new AutomationBuilder()
+            .WithAlias("test-approval-run-status")
+            .WithName("test-approval-run-status")
+            .WithManualTrigger()
+            .AddStep(approvalStep)
+            .AddStep(nextStep)
+            .WithTriggerConnection(approvalStep.Id)
+            .WithConnection(approvalStep.Id, nextStep.Id)
+            .Build();
+
+        var run = await RunToApprovalAsync(automation, approvalStep);
+        await WaitForRunStatusAsync(run, AutomationRunStatus.Suspended, TestTimeouts.WorkflowWait);
+
+        await SubmitDecisionAsync(run.Id, approvalStep.Id, ApprovalOutcome.Approved);
+        await WaitForWorkflowStatusAsync(run, WorkflowStatus.Complete, TestTimeouts.WorkflowWait);
+
+        // This fixture runs on WorkflowCore's in-memory persistence, so RunFinalizer never marks the
+        // run Completed; what matters here is that the decision took it back out of Suspended.
+        var resumed = await _runRepository.GetAsync(run.Id);
+        resumed!.Status.ShouldBe(AutomationRunStatus.Running);
+    }
+
+    // --- Re-run: the decision was saved on the step run, the workflow was not ---
+    // (For the same window across a restart, see TerminalStepFailureTests and StuckRunRecoveryTests, #467.)
+
+    [Fact]
+    public async Task RecordedApproval_OnReRun_RunsTheApprovedLine()
+    {
+        var (run, steps) = await ResumeAfterRecordedDecisionAsync(ApprovalOutcome.Approved);
+
+        await WaitForStepRunStatusAsync(run, steps.Approved.Id, StepRunStatus.Completed, TestTimeouts.WorkflowWait);
+    }
+
+    [Fact]
+    public async Task RecordedApproval_OnReRun_DoesNotRunTheRejectedLine()
+    {
+        var (run, steps) = await ResumeAfterRecordedDecisionAsync(ApprovalOutcome.Approved);
+        await WaitForWorkflowStatusAsync(run, WorkflowStatus.Complete, TestTimeouts.WorkflowWait);
+
+        var completed = await _runRepository.GetAsync(run.Id);
+        completed!.StepRuns.ShouldNotContain(s => s.StepId == steps.Rejected.Id);
+    }
+
+    [Fact]
+    public async Task RecordedRejection_OnReRun_RunsTheRejectedLine()
+    {
+        var (run, steps) = await ResumeAfterRecordedDecisionAsync(ApprovalOutcome.Rejected);
+
+        await WaitForStepRunStatusAsync(run, steps.Rejected.Id, StepRunStatus.Completed, TestTimeouts.WorkflowWait);
+    }
+
+    [Fact]
+    public async Task RecordedRejection_OnReRun_DoesNotRunTheApprovedLine()
+    {
+        var (run, steps) = await ResumeAfterRecordedDecisionAsync(ApprovalOutcome.Rejected);
+        await WaitForWorkflowStatusAsync(run, WorkflowStatus.Complete, TestTimeouts.WorkflowWait);
+
+        var completed = await _runRepository.GetAsync(run.Id);
+        completed!.StepRuns.ShouldNotContain(s => s.StepId == steps.Approved.Id);
+    }
+
+    [Fact]
+    public async Task RecordedDecision_OnReRun_DoesNotAddASecondStepRun()
+    {
+        var (run, steps) = await ResumeAfterRecordedDecisionAsync(ApprovalOutcome.Approved);
+        await WaitForWorkflowStatusAsync(run, WorkflowStatus.Complete, TestTimeouts.WorkflowWait);
+
+        var completed = await _runRepository.GetAsync(run.Id);
+        completed!.StepRuns.Count(s => s.StepId == steps.Approval.Id).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task RecordedDecision_OnReRun_IsStillReadableByLaterSteps()
+    {
+        // The workflow data that carried the approval's output was never persisted; the step
+        // puts the recorded output back so a binding to it still resolves.
+        var (run, steps) = await ResumeAfterRecordedDecisionAsync(ApprovalOutcome.Approved);
+
+        var reader = await WaitForStepRunStatusAsync(run, steps.Reader.Id, StepRunStatus.Completed, TestTimeouts.WorkflowWait);
+        ReadMessage(reader.OutputData!).ShouldBe("saw:Approved");
+    }
+
+    /// <summary>
+    /// ManualTrigger → approval, with an approved line, a rejected line, and an unnamed line to a
+    /// step that reads the decision. Waits for the approval, then reproduces the re-run: the
+    /// decision is saved on the step run exactly as the resume path saves it, but the workflow never
+    /// learnt of it, so WorkflowCore re-runs the step with the published decision.
+    /// </summary>
+    private async Task<(AutomationRun Run, RecoverySteps Steps)> ResumeAfterRecordedDecisionAsync(ApprovalOutcome outcome)
+    {
+        var approvalStep = ApprovalStep();
+        var steps = new RecoverySteps(
+            approvalStep,
+            LogStep("approvedLog", "took-approved-path"),
+            LogStep("rejectedLog", "took-rejected-path"),
+            LogStep("readerLog", "saw:${ steps.approval.outcome }"));
+
+        var automation = new AutomationBuilder()
+            .WithAlias($"test-approval-recovery-{Guid.NewGuid():N}")
+            .WithName("test-approval-recovery")
+            .WithManualTrigger()
+            .AddStep(approvalStep)
+            .AddStep(steps.Approved)
+            .AddStep(steps.Rejected)
+            .AddStep(steps.Reader)
+            .WithTriggerConnection(approvalStep.Id)
+            .WithConnection(approvalStep.Id, steps.Approved.Id, RequestApprovalAction.ApprovedOutcome)
+            .WithConnection(approvalStep.Id, steps.Rejected.Id, RequestApprovalAction.RejectedOutcome)
+            .WithConnection(approvalStep.Id, steps.Reader.Id)
+            .Build();
+
+        var run = await RunToApprovalAsync(automation, approvalStep);
+
+        var waiting = (await _runRepository.GetAsync(run.Id))!.StepRuns
+            .Single(s => s.StepId == approvalStep.Id && s.Status == StepRunStatus.WaitingForInput);
+        waiting.Status = outcome == ApprovalOutcome.Approved ? StepRunStatus.Completed : StepRunStatus.Rejected;
+        waiting.CompletedUtc = DateTime.UtcNow;
+        waiting.OutputData = JsonSerializer.Serialize(
+            new ApprovalDecisionOutput
+            {
+                Approved = outcome == ApprovalOutcome.Approved,
+                Outcome = outcome.ToString(),
+                DecisionUtc = DateTime.UtcNow,
+            },
+            JsonOptions.Default);
+        await _runRepository.UpdateStepRunAsync(waiting);
+
+        await SubmitDecisionAsync(run.Id, approvalStep.Id, outcome);
+        return (run, steps);
+    }
+
+    private sealed record RecoverySteps(
+        StepConfiguration Approval,
+        StepConfiguration Approved,
+        StepConfiguration Rejected,
+        StepConfiguration Reader);
+
     private static StepConfiguration ApprovalStep() => new()
     {
         Id = Guid.NewGuid(),
@@ -277,6 +492,13 @@ public class ApprovalOutcomeTests : IAsyncLifetime
 
     private async Task<AutomationRun> RunToApprovalAsync(Automation automation, StepConfiguration approvalStep)
     {
+        var run = await StartRunAsync(automation);
+        await WaitForStepRunStatusAsync(run, approvalStep.Id, StepRunStatus.WaitingForInput, TestTimeouts.WorkflowWait);
+        return run;
+    }
+
+    private async Task<AutomationRun> StartRunAsync(Automation automation)
+    {
         _automationServiceMock
             .Setup(s => s.GetAllAutomationsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { automation });
@@ -288,9 +510,7 @@ public class ApprovalOutcomeTests : IAsyncLifetime
         };
         await _handler.HandleAsync(JsonSerializer.Serialize(triggerMessage, JsonOptions.Default), CancellationToken.None);
 
-        var run = await WaitForRunAsync(automation.Id, TestTimeouts.WorkflowWait);
-        await WaitForStepRunStatusAsync(run, approvalStep.Id, StepRunStatus.WaitingForInput, TestTimeouts.WorkflowWait);
-        return run;
+        return await WaitForRunAsync(automation.Id, TestTimeouts.WorkflowWait);
     }
 
     /// <summary>Publishes the approval event exactly as <c>SubmitApprovalController</c> does.</summary>
@@ -347,6 +567,24 @@ public class ApprovalOutcomeTests : IAsyncLifetime
         throw new TimeoutException($"Step {stepId} in run {run.Id} did not reach {status} within {timeout}.");
     }
 
+    private async Task WaitForRunStatusAsync(AutomationRun run, AutomationRunStatus status, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        AutomationRunStatus? last = null;
+        while (DateTime.UtcNow < deadline)
+        {
+            last = (await _runRepository.GetAsync(run.Id))?.Status;
+            if (last == status)
+            {
+                return;
+            }
+
+            await Task.Delay(100);
+        }
+
+        throw new TimeoutException($"Run {run.Id} did not reach {status} within {timeout} (last seen: {last}).");
+    }
+
     private async Task<WorkflowInstance> WaitForWorkflowStatusAsync(AutomationRun run, WorkflowStatus status, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
@@ -374,5 +612,37 @@ public class ApprovalOutcomeTests : IAsyncLifetime
         await _workflowHost.StopAsync(CancellationToken.None);
         await _provider.DisposeAsync();
         _fixture.Dispose();
+    }
+    /// <summary>
+    /// Passes every call through to the real repository, and runs <see cref="OnWaitingForInput"/>
+    /// once a step run has been saved as <see cref="StepRunStatus.WaitingForInput"/>, before the
+    /// step body carries on.
+    /// </summary>
+    internal class WaitingForInputHookProxy : DispatchProxy
+    {
+        public IAutomationRunRepository Inner { get; set; } = null!;
+
+        public Func<StepRun, Task>? OnWaitingForInput { get; set; }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            var result = targetMethod!.Invoke(Inner, args);
+
+            if (targetMethod.Name != nameof(IAutomationRunRepository.UpdateStepRunAsync)
+                || args?[0] is not StepRun { Status: StepRunStatus.WaitingForInput } stepRun
+                || OnWaitingForInput is not { } hook)
+            {
+                return result;
+            }
+
+            return AfterSaveAsync((Task<StepRun>)result!, stepRun, hook);
+        }
+
+        private static async Task<StepRun> AfterSaveAsync(Task<StepRun> save, StepRun stepRun, Func<StepRun, Task> hook)
+        {
+            var saved = await save;
+            await hook(stepRun);
+            return saved;
+        }
     }
 }
