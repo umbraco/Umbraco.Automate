@@ -468,8 +468,14 @@ export class UaNodeSettingsModalElement extends UmbModalBaseElement<
                     label=${this.localize.term("uaAutomation_stepConnectionBindingLabel")}
                     description=${escapeUfmExpressions(this.localize.term("uaAutomation_stepConnectionBindingDescription"))}
                     alias=${CONNECTION_BINDING_ALIAS}
+                    data-path=${`$.${CONNECTION_BINDING_ALIAS}`}
                     property-editor-ui-alias=${BINDING_TEXT_BOX_UI_ALIAS}
                     .appearance=${{ labelOnTop: true }}
+                    .validation=${{
+                        // Binding mode with an empty box would save as auto-resolve without saying so.
+                        mandatory: true,
+                        mandatoryMessage: this.localize.string("This field is required"),
+                    }}
                     .config=${[
                         { alias: "bindingSources", value: this._bindingSources },
                         { alias: "placeholder", value: "${ loop.item.id }" },
