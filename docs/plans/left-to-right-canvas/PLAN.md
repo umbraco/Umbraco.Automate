@@ -39,7 +39,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
   Acceptance: the frontend builds; with `dir="rtl"` set on the element and the canvas re-attached, React DevTools shows the context as `rtl`.
   depends-on: none. parallel-group: A
 
-- [ ] **T4** - story: LTR-2 (AC1, AC3, AC4), LTR-7 (AC1, AC3, AC4, AC7). Convert at the one seam:
+- [x] **T4** - story: LTR-2 (AC1, AC3, AC4), LTR-7 (AC1, AC3, AC4, AC7). Convert at the one seam:
   - `canvas/utils/model-to-flow.ts`: positions through `toFlowPosition`; add `isOldLayout(canvasState)`, true when `layout` isn't `"horizontal"` or the state is empty.
   - `canvas/utils/flow-to-model.ts`: positions through `toLogicalPosition`; always write `"layout": "horizontal"` and `viewport.direction`.
   - `canvas/AutomationCanvas.tsx`: `nodeOrigin={[1, 0]}` in RTL; restore the saved viewport only when its direction matches, otherwise fit the view (R13). Opening still emits no change (#482).
