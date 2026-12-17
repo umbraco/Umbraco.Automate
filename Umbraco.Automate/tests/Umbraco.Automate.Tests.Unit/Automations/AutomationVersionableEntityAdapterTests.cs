@@ -109,4 +109,19 @@ public class AutomationVersionableEntityAdapterTests
         change.OldValue.ShouldBe("https://example.com");
         change.NewValue.ShouldBe("https://changed.example.com");
     }
+
+    [Fact]
+    public void CompareVersions_WhenConnectionBindingChanges_ReportsIt()
+    {
+        var stepId = Guid.NewGuid();
+        var from = BuildAutomation("same", "same", "same", stepId);
+        var to = BuildAutomation("same", "same", "same", stepId);
+        to.Steps[0].ConnectionBinding = "${ loop.item.id }";
+
+        var change = _adapter.CompareVersions(from, to).ShouldHaveSingleItem();
+
+        change.Path.ShouldBe($"Steps[{stepId}].ConnectionBinding");
+        change.OldValue.ShouldBeNull();
+        change.NewValue.ShouldBe("${ loop.item.id }");
+    }
 }
