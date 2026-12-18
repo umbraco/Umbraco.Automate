@@ -57,8 +57,8 @@ Write-Host "Target Umbraco.Cms template version: $TemplateVersion (v$VersionMajo
 Write-Host ""
 
 # Versioned demo directory: demos/vN/
-$DemoDir = "demos\v$VersionMajor"
-$DemoSiteDir = "$DemoDir\Umbraco.Automate.DemoSite"
+$DemoDir = "demos/v$VersionMajor"
+$DemoSiteDir = "$DemoDir/Umbraco.Automate.DemoSite"
 
 # Check if demo already exists
 if ((Test-Path $DemoDir) -and -not $Force) {
@@ -105,12 +105,12 @@ Write-Host "Creating demo folder '$DemoDir'..." -ForegroundColor Green
 New-Item -ItemType Directory -Path $DemoDir -Force | Out-Null
 
 # Disable package validation for demo folder
-$directoryBuildPropsSource = Join-Path $ScriptDir "templates\Directory.Build.props"
-Copy-Item -Path $directoryBuildPropsSource -Destination "$DemoDir\Directory.Build.props" -Force
+$directoryBuildPropsSource = Join-Path $ScriptDir "templates/Directory.Build.props"
+Copy-Item -Path $directoryBuildPropsSource -Destination "$DemoDir/Directory.Build.props" -Force
 
 # Disable central package management for demo folder
-$directoryPackagesPropsSource = Join-Path $ScriptDir "templates\Directory.Packages.props"
-Copy-Item -Path $directoryPackagesPropsSource -Destination "$DemoDir\Directory.Packages.props" -Force
+$directoryPackagesPropsSource = Join-Path $ScriptDir "templates/Directory.Packages.props"
+Copy-Item -Path $directoryPackagesPropsSource -Destination "$DemoDir/Directory.Packages.props" -Force
 
 # Step 3: Create the Umbraco demo site
 Write-Host "Creating Umbraco demo site..." -ForegroundColor Green
@@ -152,8 +152,8 @@ Pop-Location
 
 # Step 3.2: Install the launch profile (the dev port itself is assigned in step 3.3)
 Write-Host "Installing launch profile..." -ForegroundColor Green
-$launchSettingsSource = Join-Path $ScriptDir "templates\launchSettings.json"
-$launchSettingsPath = "$DemoSiteDir\Properties\launchSettings.json"
+$launchSettingsSource = Join-Path $ScriptDir "templates/launchSettings.json"
+$launchSettingsPath = "$DemoSiteDir/Properties/launchSettings.json"
 New-Item -ItemType Directory -Path (Split-Path $launchSettingsPath) -Force | Out-Null
 Copy-Item -Path $launchSettingsSource -Destination $launchSettingsPath -Force
 
@@ -175,7 +175,7 @@ if (-not $SkipDevPort) {
 # WorktreeDevPort:MainWorktreePort keeps the familiar 44380 for the main checkout; linked
 # worktrees get their own port from the 44300+ pool and never take 44380.
 Write-Host "Configuring Umbraco.Automate to share the CMS database..." -ForegroundColor Green
-$devSettingsPath = "$DemoSiteDir\appsettings.Development.json"
+$devSettingsPath = "$DemoSiteDir/appsettings.Development.json"
 $devSettings = Get-Content $devSettingsPath -Raw | ConvertFrom-Json
 if (-not $devSettings.Umbraco) {
     $devSettings | Add-Member -NotePropertyName "Umbraco" -NotePropertyValue ([PSCustomObject]@{})
