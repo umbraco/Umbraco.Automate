@@ -11,10 +11,6 @@ import { test, ConstantHelper, automationConnection, automationStep, manualTrigg
 const { actions } = ConstantHelper;
 
 test.describe('Settings form', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   test('shows binding syntax in a field description as written', async ({
     automateServiceAccountWorkspace,
     umbracoAutomateUi,

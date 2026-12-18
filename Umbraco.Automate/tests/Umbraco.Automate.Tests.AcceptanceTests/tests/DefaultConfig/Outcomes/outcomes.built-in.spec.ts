@@ -62,10 +62,6 @@ async function runToCompletion(umbracoAutomateApi: any, automationId: string) {
 }
 
 test.describe('Built-in content and media outcomes', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   test.describe('Get Media', () => {
     test('takes the notFound path for a media key that does not exist', async ({
       automateServiceAccountWorkspace,

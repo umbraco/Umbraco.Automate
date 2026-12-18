@@ -17,7 +17,6 @@ test.describe('Workspace fixtures', () => {
 
   test('@smoke surfaces the Automate sidebar once a workspace exists', async ({
     automateWorkspace,
-    umbracoUi,
     umbracoAutomateUi
   }) => {
     // The sidebar menu is gated behind the workspaces-exist condition, so this proves the
@@ -25,7 +24,6 @@ test.describe('Workspace fixtures', () => {
     expect(automateWorkspace.id).toBeTruthy();
 
     // Act
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToAutomateSection();
     await umbracoAutomateUi.automate.waitForDashboard();
 
