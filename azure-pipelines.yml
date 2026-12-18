@@ -145,9 +145,9 @@ extends:
         release_environment: Umbraco Automate Release
         release_variable_group: umbraco-automate-release
 
-        # Playwright end-to-end tests against the demo site, on Windows + SQL Server LocalDB.
+        # Playwright end-to-end tests against the demo site, on Linux + SQL Server (a Docker container).
         # Automate shares the CMS connection string (Umbraco:Automate:UseNamedConnectionString =
-        # umbracoDbDSN), so the stage's LocalDB connection string moves Automate onto it too.
+        # umbracoDbDSN), so the stage's SQL Server connection string moves Automate onto it too.
         # The stage is Automate's own (devops/ci/acceptance-tests.yml), built from Umbraco.Build's
         # step templates, and inserted through additional_tests, as Umbraco Forms does.
         additional_tests:
@@ -156,12 +156,8 @@ extends:
                   node_version: 24.x
                   tests_dir: Umbraco.Automate/tests/Umbraco.Automate.Tests.AcceptanceTests
                   demo_project_file: Umbraco.Automate.DemoSite.csproj
-                  # windows-2025, not windows-latest: on the windows-2025-vs2026 image that windows-latest
-                  # started serving on 17-11-2026, LocalDB refuses the AttachDbFilename .mdf (SqlException
-                  # 15350) and the demo site never boots. Move back once that attach works there.
-                  vm_image: windows-2025
-                  # The template's use_dxp_agent_pool doesn't reach stages inserted here. The pool
-                  # serves windows-2025 as its own alias (plain Windows Server 2025, as hosted).
+                  # The template's use_dxp_agent_pool doesn't reach stages inserted here. The stage
+                  # runs on ubuntu-latest (its vm_image default).
                   agent_pool: ${{ iif(parameters.useDxpAgentPool, 'mdop-live-dxp', '') }}
                   # A PR that only touches these never runs the suite: docs, repo tooling, the dotnet new
                   # templates (not scripts/templates/), changelog and release tooling, marketplace JSON.

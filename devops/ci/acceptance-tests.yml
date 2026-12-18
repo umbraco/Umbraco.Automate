@@ -9,7 +9,7 @@
 #     duration with the acceptance folder's shard-test-list.js, not Playwright's --shard; a pull
 #     request into a vN/dev branch runs the smoke tests unless it asks for more (see the step),
 #     and one into anything else always runs the whole suite
-#   - the demo site starts as soon as it is built and LocalDB is up, and boots while the test
+#   - the demo site starts as soon as it is built, and boots while the test
 #     tooling installs (Start demo site, then Wait for demo site, which waits until the login
 #     screen's Management API calls answer, not just until /umbraco does)
 #   - the results upload skips the results folder when a leg has none
@@ -20,16 +20,20 @@
 # Jobs:
 #   Changes         - whether a pull request needs the suite, and whether only its changed specs or
 #                     its smoke tests (detect-acceptance-changes.yml@build), and the matrix
-#   AcceptanceTests - one Windows job per leg (shards of the whole suite, or a changed-specs and/or
-#                     smoke leg), each with its own demo site and LocalDB, as the specs share site
-#                     data
+#   AcceptanceTests - one Linux job per leg (shards of the whole suite, or a changed-specs and/or
+#                     smoke leg), each with its own demo site and SQL Server container, as the specs
+#                     share site data
 #
 # It depends on nothing, so it runs alongside Build and gates pull requests too: it builds the site
 # itself and needs nothing Build produces.
 #
-# SQL Server LocalDB, not the scaffold's SQLite: under the CMS SQLite connection string's shared
-# cache, the CMS cache-instruction sync job and an end-of-request insert can deadlock, stalling the
-# site for minutes and failing every spec in that window. See the acceptance tests' CLAUDE.md.
+# SQL Server, not the scaffold's SQLite: under the CMS SQLite connection string's shared cache, the
+# CMS cache-instruction sync job and an end-of-request insert can deadlock, stalling the site for
+# minutes and failing every spec in that window. See the acceptance tests' CLAUDE.md. SQL Server runs
+# in a Docker container on Linux (Umbraco.Build's start-sql-server.yml), as the Umbraco CMS pipeline
+# runs its pull request E2E legs, not LocalDB on Windows: released CMS versions don't detect SQL
+# Server 2025 LocalDB (windows-latest), so they never create the site's database file
+# (SqlException 15350). On full SQL Server the CMS creates the database itself.
 
 parameters:
   # The acceptance test project's folder, relative to the repo root.
@@ -64,8 +68,8 @@ parameters:
     default: 24.x
   - name: vm_image
     type: string
-    default: windows-latest
-  # Windows agents build slowly, and a first boot against a new database runs the full install.
+    default: ubuntu-latest
+  # A first boot against a new database runs the full install.
   - name: timeout_minutes
     type: number
     default: 60
@@ -257,8 +261,8 @@ stages:
           # MSBuild reads environment variables as properties, so this stops nbgv's MSBuild targets
           # replacing the run's build number with a product version when the demo site is built
           DisableCloudBuildNumber: "true"
-          # InstallMissingDatabase lets the unattended install create the database file
-          CONNECTIONSTRINGS__UMBRACODBDSN: Data Source=(localdb)\MSSQLLocalDB;AttachDbFilename=|DataDirectory|\Umbraco.mdf;Integrated Security=True
+          # CONNECTIONSTRINGS__UMBRACODBDSN itself is set by "Start SQL Server (Docker)": its sa
+          # password is random for each job.
           CONNECTIONSTRINGS__UMBRACODBDSN_PROVIDERNAME: Microsoft.Data.SqlClient
           UMBRACO__CMS__GLOBAL__INSTALLMISSINGDATABASE: true
         steps:
@@ -266,9 +270,12 @@ stages:
           - checkout: self
             fetchDepth: 0
 
-          - template: /devops/monorepo/steps/localdb.yml@build
+          # About 25 s: pulling the image, then SQL Server recovering its system databases
+          - template: /devops/steps/start-sql-server.yml@build
             parameters:
-              action: start
+              database: UmbracoAutomate
+              connection_string_variables:
+                - CONNECTIONSTRINGS__UMBRACODBDSN
 
           # The image's own SDK when one satisfies global.json, so most legs skip the SDK cache and
           # install; the cache only serves a leg that has to install one
@@ -301,11 +308,7 @@ stages:
               install_arguments: -SkipSolution -NoRestore -SkipDevPort
               project_file: ${{ parameters.demo_project_file }}
 
-          - template: /devops/monorepo/steps/localdb.yml@build
-            parameters:
-              action: wait
-
-          # Start the site as soon as it is built and its database is up, and install the test
+          # Start the site as soon as it is built, and install the test
           # tooling while it boots (a first boot creates the database and runs the unattended
           # install and the migrations). Umbraco.Build's demo-site.yml starts and waits in one go,
           # so the start and the wait are Automate's own; its stop is used below. The output goes
@@ -377,14 +380,12 @@ stages:
               tests_dir: ${{ parameters.tests_dir }}
 
           # Always runs, and kills the whole process tree (the site is a child of `dotnet run` and
-          # holds the log open)
-          - template: /devops/monorepo/steps/demo-site.yml@build
-            parameters:
-              action: stop
-
-          - template: /devops/monorepo/steps/localdb.yml@build
-            parameters:
-              action: stop
+          # holds the log open). Not Umbraco.Build's demo-site.yml stop, which uses taskkill (Windows).
+          - pwsh: |
+              $process = Get-Process -Id $(demoSitePid) -ErrorAction SilentlyContinue
+              if ($process) { $process.Kill($true) }
+            displayName: Stop demo site
+            condition: and(always(), ne(variables.demoSitePid, ''))
 
           # The leg's JUnit results, plus, as artifacts, the results folder (traces, screenshots and
           # video for failed tests) and the demo site logs. Umbraco.Build's
