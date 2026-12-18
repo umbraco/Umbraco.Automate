@@ -60,7 +60,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
   Acceptance: LTR-1 AC3–AC8 go green, and LTR-9 AC1 for Body and Done.
   depends-on: T1, T3, T6. parallel-group: C
 
-- [ ] **T8** - story: LTR-1 (AC1, AC2, AC9), LTR-7 (AC2). `ActionNode` and `TriggerNode` take their handles from `startSide()`/`endSide()`. `ActionNode` keeps rendering `ActionOutcomeExits` unchanged.
+- [x] **T8** - story: LTR-1 (AC1, AC2, AC9), LTR-7 (AC2). `ActionNode` and `TriggerNode` take their handles from `startSide()`/`endSide()`. `ActionNode` keeps rendering `ActionOutcomeExits` unchanged.
   Acceptance: LTR-1 AC1 and AC2 and LTR-7 AC2 go green, and LTR-1 AC9 once T7 is in too.
   depends-on: T3, T4, T6. parallel-group: C
 
