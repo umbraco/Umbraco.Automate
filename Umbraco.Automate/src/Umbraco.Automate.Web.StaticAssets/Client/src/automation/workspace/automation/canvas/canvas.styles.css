@@ -229,17 +229,6 @@
     z-index: 5;
 }
 
-/* Legacy placement for nodes that still have a bottom source handle (If, Approval, Container,
- * Action, Trigger): below the node, centred or at the inline style's `left`. Remove when no node
- * renders a bottom source handle. */
-.ua-node:has(> .react-flow__handle-bottom) > .ua-node__add-action {
-    top: auto;
-    bottom: -28px;
-    inset-inline-end: auto;
-    left: 50%;
-    transform: translateX(-50%);
-}
-
 .ua-node:hover .ua-node__add-action,
 .ua-node__add-action:focus-visible {
     opacity: 1;

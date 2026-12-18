@@ -146,11 +146,11 @@ test.describe('Feature: the canvas mirrors for right-to-left languages', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('the canvas controls sit in the bottom-right corner', async ({ umbracoAutomateUi }) => {
+    test('the canvas controls sit in the bottom-right corner', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.canvasControlsCorner()).toBe('bottom-right');
     });
 
-    test.fixme('the MiniMap sits in the bottom-left corner', async ({ umbracoAutomateUi }) => {
+    test('the MiniMap sits in the bottom-left corner', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.miniMapCorner()).toBe('bottom-left');
     });
   });
@@ -170,11 +170,11 @@ test.describe('Feature: the canvas mirrors for right-to-left languages', () => {
       rows = new Set(boxes.map((b: any) => Math.round(b.y + b.height / 2))).size;
     });
 
-    test.fixme('the 4 nodes sit in one row', async () => {
+    test('the 4 nodes sit in one row', async () => {
       expect(rows).toBe(1);
     });
 
-    test.fixme('the nodes run from right to left in chain order', async () => {
+    test('the nodes run from right to left in chain order', async () => {
       expect(order).toEqual(['trigger', 's1', 's2', 's3']);
     });
   });

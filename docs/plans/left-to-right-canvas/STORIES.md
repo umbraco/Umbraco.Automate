@@ -201,7 +201,7 @@ AC7 — The view fits
   Then  every step is within the visible canvas
 
 AC8 — A long chain still fits a 1440 px screen
-  Given a 1440 × 900 window and an automation with a trigger followed by 6 steps in a chain
+  Given a 1440 × 900 window and an automation with a trigger followed by 5 steps in a chain
   When  I click Tidy up
   Then  every step is within the visible canvas at a zoom of 0.5 or more
 

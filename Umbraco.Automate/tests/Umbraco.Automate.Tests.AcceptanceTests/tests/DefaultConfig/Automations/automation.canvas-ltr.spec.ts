@@ -256,11 +256,11 @@ test.describe('Feature: opening an automation changes nothing', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('the canvas controls sit in the bottom-left corner', async ({ umbracoAutomateUi }) => {
+    test('the canvas controls sit in the bottom-left corner', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.canvasControlsCorner()).toBe('bottom-left');
     });
 
-    test.fixme('the MiniMap sits in the bottom-right corner', async ({ umbracoAutomateUi }) => {
+    test('the MiniMap sits in the bottom-right corner', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.miniMapCorner()).toBe('bottom-right');
     });
   });

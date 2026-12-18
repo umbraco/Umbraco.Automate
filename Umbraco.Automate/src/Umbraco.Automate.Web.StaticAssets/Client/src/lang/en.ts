@@ -165,6 +165,7 @@ export default {
     uaCanvas: {
         exitBody: "Body",
         exitDone: "Done",
+        tidyUp: "Tidy up",
         nodeDeleteConfirm: (label: string) =>
             `Are you sure you want to delete "${label}"?`,
     },

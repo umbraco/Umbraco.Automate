@@ -46,7 +46,7 @@ test.describe('Feature: new labels are localized', () => {
       await expect(umbracoAutomateUi.automate.oldLayoutNotice()).toContainText(canvasLabels.oldLayoutNotice);
     });
 
-    test.fixme("the Tidy up control's label is its English text", async ({ umbracoAutomateUi }) => {
+    test("the Tidy up control's label is its English text", async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.tidyUpControl()).toHaveAttribute('title', canvasLabels.tidyUp);
     });
   });
@@ -61,11 +61,11 @@ test.describe('Feature: new labels are localized', () => {
       await umbracoAutomateUi.automate.waitForCanvas();
     });
 
-    test.fixme('its title is "Tidy up"', async ({ umbracoAutomateUi }) => {
+    test('its title is "Tidy up"', async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.tidyUpControl()).toHaveAttribute('title', canvasLabels.tidyUp);
     });
 
-    test.fixme('its aria-label is "Tidy up"', async ({ umbracoAutomateUi }) => {
+    test('its aria-label is "Tidy up"', async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.tidyUpControl()).toHaveAttribute('aria-label', canvasLabels.tidyUp);
     });
   });

@@ -1,9 +1,9 @@
 import { css, html, customElement, property, state } from "@umbraco-cms/backoffice/external/lit";
 import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import { createRoot, type Root } from "react-dom/client";
-import { createElement } from "react";
+import { createElement, createRef } from "react";
 import type { Node, Edge, Viewport, ColorMode } from "@xyflow/react";
-import AutomationCanvas from "./AutomationCanvas.js";
+import AutomationCanvas, { type AutomationCanvasHandle } from "./AutomationCanvas.js";
 import type { CanvasDirection, CanvasChangeDetail, AddNodeRequestDetail, NodeDeleteRequestDetail } from "./types.js";
 import { UMB_THEME_CONTEXT } from "@umbraco-cms/backoffice/themes";
 import { UMB_MODAL_MANAGER_CONTEXT } from "@umbraco-cms/backoffice/modal";
@@ -39,6 +39,13 @@ export class UaAutomationCanvasElement extends UmbLitElement {
 
     #createLocalizeString() {
         return (value: string) => this.localize.string(value);
+    }
+
+    #canvasHandle = createRef<AutomationCanvasHandle>();
+
+    /** Arranges the automation left to right, as the Tidy up control does. A no-op when read-only. */
+    tidyUp() {
+        this.#canvasHandle.current?.tidyUp();
     }
 
     #root: Root | null = null;
@@ -139,6 +146,7 @@ export class UaAutomationCanvasElement extends UmbLitElement {
 
         this.#root.render(
             createElement(AutomationCanvas, {
+                ref: this.#canvasHandle,
                 nodes: this.nodes,
                 edges: this.edges,
                 viewport: this.viewport,

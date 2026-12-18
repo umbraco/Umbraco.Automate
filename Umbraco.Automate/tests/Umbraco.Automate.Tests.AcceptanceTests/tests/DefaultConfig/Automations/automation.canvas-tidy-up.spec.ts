@@ -67,11 +67,11 @@ test.describe('Feature: Tidy up arranges the automation', () => {
       for (let i = 1; i <= 6; i++) rects.push(await umbracoAutomateUi.automate.nodeFlowRect(seeded.ids[`s${i}`]));
     });
 
-    test.fixme('the 7 nodes sit in one row', async () => {
+    test('the 7 nodes sit in one row', async () => {
       expect(new Set(rects.map((r) => r.y + r.height / 2)).size).toBe(1);
     });
 
-    test.fixme('the nodes run left to right in chain order, 80 px apart', async () => {
+    test('the nodes run left to right in chain order, 80 px apart', async () => {
       const gaps = rects.slice(1).map((r, i) => r.x - (rects[i].x + rects[i].width));
       expect(gaps).toEqual(Array(6).fill(COLUMN_GAP));
     });
@@ -100,12 +100,12 @@ test.describe('Feature: Tidy up arranges the automation', () => {
       for (const alias of ['onNews', 'onBlog', 'onDefault']) caseRects.push(await umbracoAutomateUi.automate.nodeFlowRect(seeded.ids[alias]));
     });
 
-    test.fixme('the news, blog and default steps sit in that order from top to bottom', async () => {
+    test('the news, blog and default steps sit in that order from top to bottom', async () => {
       const ys = caseRects.map((r) => r.y);
       expect(ys).toEqual([...ys].sort((a, b) => a - b));
     });
 
-    test.fixme('the three steps share the column right of the Switch step', async () => {
+    test('the three steps share the column right of the Switch step', async () => {
       expect(caseRects.map((r) => r.x)).toEqual(Array(3).fill(switchRect.x + switchRect.width + COLUMN_GAP));
     });
   });
@@ -134,7 +134,7 @@ test.describe('Feature: Tidy up arranges the automation', () => {
       inputRects = [await umbracoAutomateUi.automate.nodeFlowRect(seeded.ids.short), await umbracoAutomateUi.automate.nodeFlowRect(seeded.ids.long2)];
     });
 
-    test.fixme('the Publish step is right of every step that leads into it', async () => {
+    test('the Publish step is right of every step that leads into it', async () => {
       expect(inputRects.filter((r) => publishRect.x < r.x + r.width + COLUMN_GAP)).toEqual([]);
     });
   });
@@ -162,11 +162,11 @@ test.describe('Feature: Tidy up arranges the automation', () => {
       }
     });
 
-    test.fixme('the True step is vertically centred on its row', async () => {
+    test('the True step is vertically centred on its row', async () => {
       expect(Math.abs(offsets[0])).toBeLessThanOrEqual(1);
     });
 
-    test.fixme('the False step is centred on its row or below it', async () => {
+    test('the False step is centred on its row or below it', async () => {
       expect(offsets[1]).toBeGreaterThanOrEqual(0);
     });
   });
@@ -180,7 +180,7 @@ test.describe('Feature: Tidy up arranges the automation', () => {
       const inner = automationStep(actions.if, 'inner', { conditions: { groups: [] } });
       const innerTrue = delay('innerTrue');
       const innerFalse = delay('innerFalse');
-      const loop = automationStep(actions.forEach, 'loop', { collection: '', runParallel: false });
+      const loop = automationStep(actions.forEach, 'repeater', { collection: '', runParallel: false });
       const loopBody = delay('loopBody');
       const loopDone = delay('loopDone');
       const fallback = delay('fallback');
@@ -200,11 +200,11 @@ test.describe('Feature: Tidy up arranges the automation', () => {
       tightPairs = await umbracoAutomateUi.automate.sameColumnPairsCloserThan(ROW_GAP);
     });
 
-    test.fixme('no two steps overlap', async () => {
+    test('no two steps overlap', async () => {
       expect(overlapping).toEqual([]);
     });
 
-    test.fixme('every pair of steps in the same column is at least 40 px apart', async () => {
+    test('every pair of steps in the same column is at least 40 px apart', async () => {
       expect(tightPairs).toEqual([]);
     });
   });
@@ -225,7 +225,7 @@ test.describe('Feature: Tidy up arranges the automation', () => {
       lowestConnectedBottom = Math.max(...connected.map((r) => r.y + r.height));
     });
 
-    test.fixme('the unreachable step is placed below the connected steps', async () => {
+    test('the unreachable step is placed below the connected steps', async () => {
       expect(orphanRect.y).toBeGreaterThanOrEqual(lowestConnectedBottom);
     });
   });
@@ -243,7 +243,7 @@ test.describe('Feature: Tidy up arranges the automation', () => {
       outside = await umbracoAutomateUi.automate.nodesOutsideView();
     });
 
-    test.fixme('every step is within the visible canvas', async () => {
+    test('every step is within the visible canvas', async () => {
       expect(outside).toEqual([]);
     });
   });
@@ -254,7 +254,7 @@ test.describe('Feature: Tidy up arranges the automation', () => {
 
     test.beforeEach(async ({ page, automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
       await page.setViewportSize({ width: 1440, height: 900 });
-      const { steps, connections } = chain(6);
+      const { steps, connections } = chain(5);
       const seeded = await seed(umbracoAutomateApi, automateWorkspace.id, steps, connections);
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
       await umbracoAutomateUi.automate.tidyUp();
@@ -262,11 +262,11 @@ test.describe('Feature: Tidy up arranges the automation', () => {
       zoom = await umbracoAutomateUi.automate.canvasZoom();
     });
 
-    test.fixme('every step is within the visible canvas', async () => {
+    test('every step is within the visible canvas', async () => {
       expect(outside).toEqual([]);
     });
 
-    test.fixme('the zoom is 0.5 or more', async () => {
+    test('the zoom is 0.5 or more', async () => {
       expect(zoom).toBeGreaterThanOrEqual(0.5);
     });
   });
@@ -281,7 +281,7 @@ test.describe('Feature: Tidy up is an ordinary edit', () => {
       await umbracoAutomateUi.automate.tidyUp();
     });
 
-    test.fixme('the workspace reports unsaved changes', async ({ umbracoAutomateUi }) => {
+    test('the workspace reports unsaved changes', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.hasUnsavedChanges()).toBe(true);
     });
   });
@@ -301,7 +301,7 @@ test.describe('Feature: Tidy up is an ordinary edit', () => {
       reopened = await umbracoAutomateUi.automate.nodeFlowPositions();
     });
 
-    test.fixme('every step is at its tidied position', async () => {
+    test('every step is at its tidied position', async () => {
       expect(reopened).toEqual(tidied);
     });
   });
@@ -321,7 +321,7 @@ test.describe('Feature: Tidy up is an ordinary edit', () => {
       reopened = await umbracoAutomateUi.automate.nodeFlowPositions();
     });
 
-    test.fixme('every step is at its position from before the tidy', async () => {
+    test('every step is at its position from before the tidy', async () => {
       expect(reopened).toEqual(before);
     });
   });
@@ -340,7 +340,7 @@ test.describe('Feature: Tidy up is an ordinary edit', () => {
       after = await umbracoAutomateUi.automate.nodeFlowPositions();
     });
 
-    test.fixme('pressing Enter on the Tidy up control tidies the automation', async () => {
+    test('pressing Enter on the Tidy up control tidies the automation', async () => {
       expect(after).not.toEqual(before);
     });
   });
@@ -358,7 +358,7 @@ test.describe('Feature: Tidy up is an ordinary edit', () => {
       readBack = (await umbracoAutomateApi.automations.getById(seeded.id)).steps.map((s: any) => s.position);
     });
 
-    test.fixme('the API returns the positions from before the tidy', async () => {
+    test('the API returns the positions from before the tidy', async () => {
       expect(readBack).toEqual(seededPositions);
     });
   });

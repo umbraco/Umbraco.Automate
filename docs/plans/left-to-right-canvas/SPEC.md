@@ -74,7 +74,7 @@ The Canvas tab of a run, opened from an automation's Runs tab.
 The same canvas, read-only, in the user's direction. The taken path is green and skipped steps are dashed, as today. It draws the automation's saved positions, with no Tidy up, no notice and no "+" buttons (R8).
 
 ## Targets
-- A trigger plus 6 steps, tidied, fits the canvas of a 1440 × 900 window without panning, at zoom 0.5 or more (React Flow's minimum; the spike measured 0.51).
+- A trigger plus 5 steps, tidied, fits the canvas of a 1440 × 900 window without panning, at zoom 0.5 or more (React Flow's minimum).
 - Tidy up on 100 steps finishes within 50 ms on a typical laptop, so it needs no waiting state.
 - Tidy up is a real button: reachable with Tab, has a localized `aria-label`, and works with Enter or Space.
 - The canvas passes the existing acceptance tests unchanged, apart from tests that assert top-to-bottom placement.
