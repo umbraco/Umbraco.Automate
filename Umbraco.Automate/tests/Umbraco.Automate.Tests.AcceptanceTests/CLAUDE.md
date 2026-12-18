@@ -346,7 +346,10 @@ upload are Automate's own steps.
   scaffold and first boot), so extra shards only help while the tests themselves dominate.
   Results and artifacts are named per leg.
 - **Scaffolds the site with `scripts/install-demo-site.ps1`**, the same script developers run, so
-  the CI leg and the local workflow cannot drift apart. No test site is committed.
+  the CI leg and the local workflow cannot drift apart. No test site is committed. CI passes three
+  switches developers don't use: `-SkipSolution` (no local `.slnx`), `-NoRestore` (no restore
+  while scaffolding, since "Build demo site" restores once against the final package list) and
+  `-SkipDevPort` (no `Umbraco.Community.WorktreeDevPort`, as `ASPNETCORE_URLS` fixes the port).
 - **Builds the frontend first, or restores it from a cache.** Without `wwwroot` the Automate
   section silently fails to register and every UI spec fails with element-not-found. Every leg
   rebuilt the same bundles (median 52 s on the DXP pool, 78 s Microsoft-hosted) though most PRs
