@@ -80,7 +80,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
   Acceptance: LTR-3 AC1, AC2, AC3 and AC5 go green.
   depends-on: T4, T7. parallel-group: D
 
-- [ ] **T11** - story: LTR-3 (AC4). In `views/automation-workflow-workspace-view.element.ts`, `#shiftDownstreamSteps` moves downstream steps along x instead of y, and `#moveClearOfOtherSteps` clears along y.
+- [x] **T11** - story: LTR-3 (AC4). In `views/automation-workflow-workspace-view.element.ts`, `#shiftDownstreamSteps` moves downstream steps along x instead of y, and `#moveClearOfOtherSteps` clears along y.
   Acceptance: LTR-3 AC4 goes green.
   depends-on: T4. parallel-group: D
 
