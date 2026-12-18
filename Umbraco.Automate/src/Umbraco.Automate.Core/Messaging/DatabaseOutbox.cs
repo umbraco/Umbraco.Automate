@@ -27,7 +27,32 @@ internal sealed class DatabaseOutbox : IOutbox
         _logger = logger;
     }
 
+    /// <inheritdoc />
     public async Task PublishAsync(string topic, object message, CancellationToken cancellationToken, string? idempotencyKey = null)
+    {
+        var outboxMessage = await PrepareAsync(topic, message, idempotencyKey, cancellationToken);
+        if (outboxMessage is not null)
+        {
+            await _store.InsertAsync(outboxMessage, cancellationToken);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task PublishUnlessPendingAsync(string topic, object message, string key, CancellationToken cancellationToken)
+    {
+        var outboxMessage = await PrepareAsync(topic, message, key, cancellationToken);
+        if (outboxMessage is not null)
+        {
+            await _store.InsertUnlessPendingAsync(outboxMessage, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Builds the message, or returns <c>null</c> when it must be dropped because the database isn't
+    /// ready. Throws <see cref="OutboxBackpressureException"/> at <see cref="OutboxOptions.MaxPendingMessages"/>.
+    /// </summary>
+    private async Task<OutboxMessage?> PrepareAsync(
+        string topic, object message, string? key, CancellationToken cancellationToken)
     {
         // Silently drop messages published before the database is ready (e.g. content
         // published during Umbraco's own migration seeding, before Automate tables exist).
@@ -35,8 +60,8 @@ internal sealed class DatabaseOutbox : IOutbox
         {
             _logger.LogWarning(
                 "Dropping outbox message for topic {Topic} (key {IdempotencyKey}) — readiness signal not set",
-                topic, idempotencyKey ?? "<none>");
-            return;
+                topic, key ?? "<none>");
+            return null;
         }
 
         var maxPending = _options.Value.MaxPendingMessages;
@@ -51,15 +76,13 @@ internal sealed class DatabaseOutbox : IOutbox
             }
         }
 
-        var outboxMessage = new OutboxMessage
+        return new OutboxMessage
         {
             Topic = topic,
             Body = JsonSerializer.Serialize(message, JsonOptions.Default),
             CreatedUtc = DateTime.UtcNow,
             Status = MessageStatus.Pending,
-            IdempotencyKey = idempotencyKey,
+            IdempotencyKey = key,
         };
-
-        await _store.InsertAsync(outboxMessage, cancellationToken);
     }
 }

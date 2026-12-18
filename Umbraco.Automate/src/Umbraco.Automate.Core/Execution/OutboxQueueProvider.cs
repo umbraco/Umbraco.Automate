@@ -47,8 +47,13 @@ internal sealed class OutboxQueueProvider : IQueueProvider
 
         var topic = queue == QueueType.Workflow ? WorkflowQueueTopic : EventQueueTopic;
 
+        // WorkflowCore's pollers queue every runnable workflow and unprocessed event on each poll, and
+        // skip one only while it is in their in-process greylist (5 minutes, cleared every 30). Once the
+        // outbox is more than that behind, every poll would add another copy. A message still waiting
+        // to be claimed already covers the request, so publish only when there is none.
         _logger.LogTrace("Queuing work {Id} to {Queue}", id, queue);
-        await _outbox.PublishAsync(topic, new QueueMessage { Id = id, Queue = (int)queue }, CancellationToken.None);
+        await _outbox.PublishUnlessPendingAsync(
+            topic, new QueueMessage { Id = id, Queue = (int)queue }, id, CancellationToken.None);
     }
 
     /// <inheritdoc />
