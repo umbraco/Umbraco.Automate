@@ -310,6 +310,13 @@ internal sealed class TriggerEventHandler : IMessageHandler
                     cancellationToken,
                     originChain: message.OriginAutomationChain);
 
+                // The executor returns no run ID when it skips the run (an open circuit
+                // breaker), and logs why itself, so there is no run to report here.
+                if (runId == Guid.Empty)
+                {
+                    continue;
+                }
+
                 _logger.LogInformation(
                     "Dispatched trigger {TriggerAlias} to automation {AutomationAlias} ({AutomationId}) version {Version} as run {RunId}",
                     message.TriggerAlias, executionAutomation.Alias, executionAutomation.Id, executionAutomation.Version, runId);
