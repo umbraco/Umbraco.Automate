@@ -76,7 +76,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
 
 ## Placement
 
-- [ ] **T10** - story: LTR-3 (AC1, AC2, AC3, AC5). In `canvas/nodes/AddActionButton.tsx`, `computeNewNodePosition` places in logical space: right of the source and level with its exit row, below an existing branch via `findFreePosition` when the row already has a step, and a drop on empty canvas puts the step's inline-start top corner at the pointer. Remove the bottom-handle branch. `placement.ts` stays as it is, fed logical rects.
+- [x] **T10** - story: LTR-3 (AC1, AC2, AC3, AC5). In `canvas/nodes/AddActionButton.tsx`, `computeNewNodePosition` places in logical space: right of the source and level with its exit row, below an existing branch via `findFreePosition` when the row already has a step, and a drop on empty canvas puts the step's inline-start top corner at the pointer. Remove the bottom-handle branch. `placement.ts` stays as it is, fed logical rects.
   Acceptance: LTR-3 AC1, AC2, AC3 and AC5 go green.
   depends-on: T4, T7. parallel-group: D
 
