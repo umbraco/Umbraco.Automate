@@ -6,7 +6,15 @@ param(
     [switch]$Force,
     # Skip creating Umbraco.Automate.local.slnx. CI builds the demo project directly and never
     # opens the solution, and the ~15 `dotnet sln add` calls cost about 15s per acceptance shard.
-    [switch]$SkipSolution
+    [switch]$SkipSolution,
+    # CI only: scaffold without restoring. `dotnet new` and each `dotnet add package` otherwise
+    # restore the whole site (about 30s of a CI leg on a cold NuGet cache), and the caller builds
+    # the site straight afterwards, which restores it once against the final package list. Also
+    # skips the template update check. A plain `dotnet build` or `dotnet run` restores as usual.
+    [switch]$NoRestore,
+    # CI only: leave out Umbraco.Community.WorktreeDevPort and its port setting. It only picks a
+    # port when ASPNETCORE_URLS is unset, and CI sets the URL and runs with --no-launch-profile.
+    [switch]$SkipDevPort
 )
 
 $ErrorActionPreference = "Stop"
@@ -107,8 +115,18 @@ Copy-Item -Path $directoryPackagesPropsSource -Destination "$DemoDir\Directory.P
 # Step 3: Create the Umbraco demo site
 Write-Host "Creating Umbraco demo site..." -ForegroundColor Green
 Push-Location $DemoDir
-dotnet new umbraco --force -n "Umbraco.Automate.DemoSite" --friendly-name "Administrator" --email "admin@example.com" --password "password1234" --development-database-type SQLite
+$newArgs = @("umbraco", "--force", "-n", "Umbraco.Automate.DemoSite", "--friendly-name", "Administrator", "--email", "admin@example.com", "--password", "password1234", "--development-database-type", "SQLite")
+if ($NoRestore) {
+    $newArgs += @("--no-restore", "--no-update-check")
+}
+dotnet new @newArgs
 Pop-Location
+
+# -NoRestore: add package references without restoring (the caller's build restores)
+$addPackageArgs = @()
+if ($NoRestore) {
+    $addPackageArgs = @("--no-restore")
+}
 
 # Step 3.1: Install Clean starter kit
 # Clean's major version matched the CMS major only from v19 — map explicitly and add
@@ -125,10 +143,10 @@ $cleanVersion = $cleanVersionMap["$VersionMajor"]
 Push-Location $DemoSiteDir
 if ($cleanVersion) {
     Write-Host "Installing Clean starter kit..." -ForegroundColor Green
-    dotnet add package Clean --version $cleanVersion
+    dotnet add package Clean --version $cleanVersion @addPackageArgs
 } else {
     Write-Host "Warning: No Clean version mapping for v$VersionMajor, using latest stable." -ForegroundColor Yellow
-    dotnet add package Clean
+    dotnet add package Clean @addPackageArgs
 }
 Pop-Location
 
@@ -140,10 +158,14 @@ New-Item -ItemType Directory -Path (Split-Path $launchSettingsPath) -Force | Out
 Copy-Item -Path $launchSettingsSource -Destination $launchSettingsPath -Force
 
 # Step 3.3: Add Umbraco.Community.WorktreeDevPort for a stable per-worktree dev port
-Write-Host "Adding Umbraco.Community.WorktreeDevPort for a stable per-worktree dev port..." -ForegroundColor Green
-Push-Location $DemoSiteDir
-dotnet add package Umbraco.Community.WorktreeDevPort
-Pop-Location
+if (-not $SkipDevPort) {
+    Write-Host "Adding Umbraco.Community.WorktreeDevPort for a stable per-worktree dev port..." -ForegroundColor Green
+    Push-Location $DemoSiteDir
+    dotnet add package Umbraco.Community.WorktreeDevPort @addPackageArgs
+    Pop-Location
+} else {
+    Write-Host "Skipping Umbraco.Community.WorktreeDevPort (-SkipDevPort)" -ForegroundColor Gray
+}
 
 # Step 3.4: Point Umbraco.Automate at the CMS database, and keep 44380 for the main checkout
 # Automate needs its own connection string (defaults to umbracoAutomateDbDSN) or it throws
@@ -162,10 +184,12 @@ if (-not $devSettings.Umbraco.Automate) {
     $devSettings.Umbraco | Add-Member -NotePropertyName "Automate" -NotePropertyValue ([PSCustomObject]@{})
 }
 $devSettings.Umbraco.Automate | Add-Member -NotePropertyName "UseNamedConnectionString" -NotePropertyValue "umbracoDbDSN" -Force
-if (-not $devSettings.WorktreeDevPort) {
-    $devSettings | Add-Member -NotePropertyName "WorktreeDevPort" -NotePropertyValue ([PSCustomObject]@{})
+if (-not $SkipDevPort) {
+    if (-not $devSettings.WorktreeDevPort) {
+        $devSettings | Add-Member -NotePropertyName "WorktreeDevPort" -NotePropertyValue ([PSCustomObject]@{})
+    }
+    $devSettings.WorktreeDevPort | Add-Member -NotePropertyName "MainWorktreePort" -NotePropertyValue 44380 -Force
 }
-$devSettings.WorktreeDevPort | Add-Member -NotePropertyName "MainWorktreePort" -NotePropertyValue 44380 -Force
 $devSettings | ConvertTo-Json -Depth 10 | Out-File -FilePath $devSettingsPath -Encoding utf8 -Force
 
 # Helper function to add all projects from a product's src and tests folders
@@ -219,18 +243,23 @@ Write-Host "Adding project references to demo site..." -ForegroundColor Green
 $demoProject = "$DemoSiteDir/Umbraco.Automate.DemoSite.csproj"
 
 # Core references (Startup + Web.StaticAssets)
-dotnet add $demoProject reference "Umbraco.Automate/src/Umbraco.Automate.Startup/Umbraco.Automate.Startup.csproj"
-dotnet add $demoProject reference "Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Umbraco.Automate.Web.StaticAssets.csproj"
+$references = @(
+    "Umbraco.Automate/src/Umbraco.Automate.Startup/Umbraco.Automate.Startup.csproj",
+    "Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Umbraco.Automate.Web.StaticAssets.csproj"
+)
 
 # OpenIddict add-on
 if (Test-Path "Umbraco.Automate.OpenIddict/src/Umbraco.Automate.OpenIddict/Umbraco.Automate.OpenIddict.csproj") {
-    dotnet add $demoProject reference "Umbraco.Automate.OpenIddict/src/Umbraco.Automate.OpenIddict/Umbraco.Automate.OpenIddict.csproj"
+    $references += "Umbraco.Automate.OpenIddict/src/Umbraco.Automate.OpenIddict/Umbraco.Automate.OpenIddict.csproj"
 }
 
 # Slack add-on
 if (Test-Path "Umbraco.Automate.Slack/src/Umbraco.Automate.Slack/Umbraco.Automate.Slack.csproj") {
-    dotnet add $demoProject reference "Umbraco.Automate.Slack/src/Umbraco.Automate.Slack/Umbraco.Automate.Slack.csproj"
+    $references += "Umbraco.Automate.Slack/src/Umbraco.Automate.Slack/Umbraco.Automate.Slack.csproj"
 }
+
+# One call for all of them: each `dotnet add reference` costs about a second
+dotnet add $demoProject reference @references
 
 Write-Host ""
 Write-Host "=== Setup Complete! ===" -ForegroundColor Green

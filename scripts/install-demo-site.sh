@@ -15,6 +15,8 @@ cd "$REPO_ROOT" || exit 1
 SKIP_TEMPLATE_INSTALL=false
 FORCE=false
 SKIP_SOLUTION=false
+NO_RESTORE=false
+SKIP_DEV_PORT=false
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -24,6 +26,14 @@ while [[ $# -gt 0 ]]; do
             ;;
         --skip-solution)
             SKIP_SOLUTION=true
+            shift
+            ;;
+        --no-restore)
+            NO_RESTORE=true
+            shift
+            ;;
+        --skip-dev-port)
+            SKIP_DEV_PORT=true
             shift
             ;;
         --force|-f)
@@ -37,6 +47,8 @@ while [[ $# -gt 0 ]]; do
             echo "  -s, --skip-template-install  Skip reinstalling Umbraco.Templates"
             echo "  -f, --force                  Recreate demo if it already exists"
             echo "      --skip-solution          Don't create Umbraco.Automate.local.slnx (CI builds the demo project directly)"
+            echo "      --no-restore             Don't restore while scaffolding (CI builds the site next, which restores)"
+            echo "      --skip-dev-port          Leave out Umbraco.Community.WorktreeDevPort (CI sets ASPNETCORE_URLS itself)"
             echo "  -h, --help                   Show this help message"
             exit 0
             ;;
@@ -134,7 +146,16 @@ cp "$SCRIPT_DIR/templates/Directory.Packages.props" "$DEMO_DIR/Directory.Package
 # Step 3: Create the Umbraco demo site
 echo "Creating Umbraco demo site..."
 pushd "$DEMO_DIR" > /dev/null
-dotnet new umbraco --force -n "Umbraco.Automate.DemoSite" --friendly-name "Administrator" --email "admin@example.com" --password "password1234" --development-database-type SQLite
+# --no-restore (CI only): `dotnet new` and each `dotnet add package` otherwise restore the whole
+# site, and the caller builds the site straight afterwards, which restores it once against the
+# final package list. It also skips the template update check.
+NEW_ARGS=()
+ADD_PACKAGE_ARGS=()
+if [ "$NO_RESTORE" = true ]; then
+    NEW_ARGS=(--no-restore --no-update-check)
+    ADD_PACKAGE_ARGS=(--no-restore)
+fi
+dotnet new umbraco --force -n "Umbraco.Automate.DemoSite" --friendly-name "Administrator" --email "admin@example.com" --password "password1234" --development-database-type SQLite "${NEW_ARGS[@]}"
 popd > /dev/null
 
 # Step 3.1: Install Clean starter kit
@@ -152,10 +173,10 @@ esac
 pushd "$DEMO_SITE_DIR" > /dev/null
 if [ -n "$CLEAN_VERSION" ]; then
     echo "Installing Clean starter kit..."
-    dotnet add package Clean --version "$CLEAN_VERSION"
+    dotnet add package Clean --version "$CLEAN_VERSION" "${ADD_PACKAGE_ARGS[@]}"
 else
     echo "Warning: No Clean version mapping for v$VERSION_MAJOR, using latest stable."
-    dotnet add package Clean
+    dotnet add package Clean "${ADD_PACKAGE_ARGS[@]}"
 fi
 popd > /dev/null
 
@@ -165,10 +186,16 @@ mkdir -p "$DEMO_SITE_DIR/Properties"
 cp "$SCRIPT_DIR/templates/launchSettings.json" "$DEMO_SITE_DIR/Properties/launchSettings.json"
 
 # Step 3.3: Add Umbraco.Community.WorktreeDevPort for a stable per-worktree dev port
-echo "Adding Umbraco.Community.WorktreeDevPort for a stable per-worktree dev port..."
-pushd "$DEMO_SITE_DIR" > /dev/null
-dotnet add package Umbraco.Community.WorktreeDevPort
-popd > /dev/null
+# --skip-dev-port (CI only): it only picks a port when ASPNETCORE_URLS is unset, and CI sets the
+# URL and runs with --no-launch-profile.
+if [ "$SKIP_DEV_PORT" = false ]; then
+    echo "Adding Umbraco.Community.WorktreeDevPort for a stable per-worktree dev port..."
+    pushd "$DEMO_SITE_DIR" > /dev/null
+    dotnet add package Umbraco.Community.WorktreeDevPort "${ADD_PACKAGE_ARGS[@]}"
+    popd > /dev/null
+else
+    echo "Skipping Umbraco.Community.WorktreeDevPort (--skip-dev-port)"
+fi
 
 # Step 3.4: Point Umbraco.Automate at the CMS database, and keep 44380 for the main checkout
 # Automate needs its own connection string (defaults to umbracoAutomateDbDSN) or it throws
@@ -187,10 +214,12 @@ const s = JSON.parse(fs.readFileSync(p, "utf8"));
 s.Umbraco = s.Umbraco || {};
 s.Umbraco.Automate = s.Umbraco.Automate || {};
 s.Umbraco.Automate.UseNamedConnectionString = "umbracoDbDSN";
-s.WorktreeDevPort = s.WorktreeDevPort || {};
-s.WorktreeDevPort.MainWorktreePort = 44380;
+if (process.argv[2] !== "true") {
+  s.WorktreeDevPort = s.WorktreeDevPort || {};
+  s.WorktreeDevPort.MainWorktreePort = 44380;
+}
 fs.writeFileSync(p, JSON.stringify(s, null, 2) + "\n");
-' "$DEV_SETTINGS_PATH"
+' "$DEV_SETTINGS_PATH" "$SKIP_DEV_PORT"
 
 # Helper function to add all projects from a product's src and tests folders
 add_product_projects() {
@@ -241,18 +270,23 @@ echo "Adding project references to demo site..."
 DEMO_PROJECT="$DEMO_SITE_DIR/Umbraco.Automate.DemoSite.csproj"
 
 # Core references (Startup + Web.StaticAssets)
-dotnet add "$DEMO_PROJECT" reference "Umbraco.Automate/src/Umbraco.Automate.Startup/Umbraco.Automate.Startup.csproj"
-dotnet add "$DEMO_PROJECT" reference "Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Umbraco.Automate.Web.StaticAssets.csproj"
+REFERENCES=(
+    "Umbraco.Automate/src/Umbraco.Automate.Startup/Umbraco.Automate.Startup.csproj"
+    "Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Umbraco.Automate.Web.StaticAssets.csproj"
+)
 
 # OpenIddict add-on
 if [ -f "Umbraco.Automate.OpenIddict/src/Umbraco.Automate.OpenIddict/Umbraco.Automate.OpenIddict.csproj" ]; then
-    dotnet add "$DEMO_PROJECT" reference "Umbraco.Automate.OpenIddict/src/Umbraco.Automate.OpenIddict/Umbraco.Automate.OpenIddict.csproj"
+    REFERENCES+=("Umbraco.Automate.OpenIddict/src/Umbraco.Automate.OpenIddict/Umbraco.Automate.OpenIddict.csproj")
 fi
 
 # Slack add-on
 if [ -f "Umbraco.Automate.Slack/src/Umbraco.Automate.Slack/Umbraco.Automate.Slack.csproj" ]; then
-    dotnet add "$DEMO_PROJECT" reference "Umbraco.Automate.Slack/src/Umbraco.Automate.Slack/Umbraco.Automate.Slack.csproj"
+    REFERENCES+=("Umbraco.Automate.Slack/src/Umbraco.Automate.Slack/Umbraco.Automate.Slack.csproj")
 fi
+
+# One call for all of them: each `dotnet add reference` costs about a second
+dotnet add "$DEMO_PROJECT" reference "${REFERENCES[@]}"
 
 echo ""
 echo "========================================="
