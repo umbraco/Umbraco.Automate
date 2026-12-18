@@ -337,8 +337,23 @@
 .react-flow__edge:hover .ua-edge__actions,
 .react-flow__edge.selected .ua-edge__actions,
 .ua-edge__actions:hover,
-.ua-edge__actions:focus-within {
+.ua-edge__actions:focus-within,
+.ua-edge__actions--filtered {
     opacity: 1;
+}
+
+/* Filter count next to the filter icon on a filtered connection. The filter button
+ * widens to fit it rather than overlapping the icon. */
+.ua-action-bar__btn:has(.ua-edge__filter-count) {
+    width: auto;
+    padding: 0 8px;
+    gap: 3px;
+}
+
+.ua-edge__filter-count {
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
 }
 
 /* Node type stripe colors */
