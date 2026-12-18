@@ -57,10 +57,6 @@ async function seedFailedRun(umbracoAutomateApi: any, workspaceId: string) {
 }
 
 test.describe('Run view', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   test('opens a run from the runs table with Enter on its focused link', async ({
     automateServiceAccountWorkspace,
     umbracoAutomateUi,

@@ -27,10 +27,6 @@ function condition(leftOperand: string) {
 }
 
 test.describe('Removal confirmations', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   test.describe('condition groups', () => {
     /* Seeds trigger → first → second with `groups` as the filter on first → second, opens the
      * automation and that edge's filter modal, and returns the modal's condition groups. */
