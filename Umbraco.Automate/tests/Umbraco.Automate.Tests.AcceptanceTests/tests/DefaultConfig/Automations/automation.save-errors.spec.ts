@@ -8,10 +8,6 @@ import { test, ConstantHelper, uniqueName } from '../../../lib/index';
  * client otherwise resolves a 4xx, and tryExecute stays silent.
  */
 test.describe('Save errors', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   test('Save and publish without a name marks the name field and sends nothing', async ({
     automateWorkspace,
     umbracoAutomateUi

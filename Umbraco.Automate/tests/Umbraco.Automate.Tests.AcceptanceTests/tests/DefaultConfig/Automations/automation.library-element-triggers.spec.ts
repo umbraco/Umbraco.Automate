@@ -60,10 +60,6 @@ async function publishedTriggered(api: ApiHelpers, workspaceId: string, triggerA
 }
 
 test.describe('Trigger picker', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   // STORY-10 AC1
   test('lists the four element triggers in a Library group', async ({
     automateServiceAccountWorkspace,
@@ -89,10 +85,6 @@ test.describe('Trigger picker', () => {
 });
 
 test.describe('Trigger settings', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   // STORY-10 AC2
   test('lets only element types be picked in Element Types', async ({
     automateServiceAccountWorkspace,

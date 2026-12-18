@@ -11,14 +11,12 @@ import { test, ConstantHelper, uniqueName } from '../../../lib/index';
 test.describe('Automation lifecycle', () => {
   test('@smoke creates an automation from the workspace', async ({
     automateWorkspace,
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
     const name = uniqueName('Acceptance Automation');
 
     // Act
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(
       umbracoAutomateUi.automate.automationCreateUrl(ConstantHelper.entityTypes.workspace, automateWorkspace.id)
     );
@@ -36,7 +34,6 @@ test.describe('Automation lifecycle', () => {
 
   test('renames an automation', async ({
     automateWorkspace,
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -46,7 +43,6 @@ test.describe('Automation lifecycle', () => {
     const newName = uniqueName('Renamed Automation');
 
     // Act
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
     await umbracoAutomateUi.automate.waitForWorkspaceEditor();
     await umbracoAutomateUi.automate.enterName(newName);
@@ -59,7 +55,6 @@ test.describe('Automation lifecycle', () => {
 
   test('deletes an automation', async ({
     automateWorkspace,
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -68,7 +63,6 @@ test.describe('Automation lifecycle', () => {
     const id = await umbracoAutomateApi.automations.create(name, automateWorkspace.id);
 
     // Act
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
     await umbracoAutomateUi.automate.waitForWorkspaceEditor();
     await umbracoAutomateUi.automate.clickAction('Delete');

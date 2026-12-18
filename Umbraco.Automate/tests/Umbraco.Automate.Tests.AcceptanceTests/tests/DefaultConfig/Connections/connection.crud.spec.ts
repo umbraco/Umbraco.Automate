@@ -13,7 +13,6 @@ const CONNECTION_TYPE = 'Slack';
 
 test.describe('Connections', () => {
   test('creates a connection from the type picker', async ({
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -21,7 +20,6 @@ test.describe('Connections', () => {
 
     try {
       // Act
-      await umbracoUi.goToBackOffice();
       await umbracoAutomateUi.goToUrl(
         umbracoAutomateUi.automate.connectionCreateUrl(CONNECTION_TYPE.toLowerCase())
       );
@@ -40,13 +38,12 @@ test.describe('Connections', () => {
     }
   });
 
-  test('renames a connection', async ({ umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
+  test('renames a connection', async ({ umbracoAutomateUi, umbracoAutomateApi }) => {
     const originalName = uniqueName('Acceptance Connection');
     const newName = uniqueName('Renamed Connection');
 
     try {
       // Arrange
-      await umbracoUi.goToBackOffice();
       await umbracoAutomateUi.goToUrl(
         umbracoAutomateUi.automate.connectionCreateUrl(CONNECTION_TYPE.toLowerCase())
       );
@@ -73,7 +70,6 @@ test.describe('Connections', () => {
   });
 
   test('lists a connection in the collection view', async ({
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -81,7 +77,6 @@ test.describe('Connections', () => {
 
     try {
       // Arrange
-      await umbracoUi.goToBackOffice();
       await umbracoAutomateUi.goToUrl(
         umbracoAutomateUi.automate.connectionCreateUrl(CONNECTION_TYPE.toLowerCase())
       );
@@ -101,11 +96,9 @@ test.describe('Connections', () => {
   });
 
   test('opens the create flow from the collection view Create button (#297)', async ({
-    umbracoUi,
     umbracoAutomateUi
   }) => {
     // Act
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.connectionRootUrl());
     await umbracoAutomateUi.automate.collectionCreateButton.click({ force: true });
 

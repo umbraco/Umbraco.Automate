@@ -263,6 +263,12 @@ every test around it passed.
 again. **Route every UI navigation through it** rather than calling `page.goto` or
 `AutomateUiHelper.goToUrl` directly from a spec.
 
+**Start a test with that navigation, not with `umbracoUi.goToBackOffice()`.** The CMS helper's
+`goToBackOffice()` is a plain `page.goto('/umbraco')` that waits for the whole backoffice to boot,
+and the `goToUrl` after it boots it again, so the first load is thrown away (about 5 s a test on
+hosted agents). `goToUrl` already re-logs in when the session has expired. Only `auth.setup.ts`
+needs it, to reach the login form.
+
 Two details that make the detection work, both of which caught me out:
 
 - The backoffice answers with a redirect chain, so the outcome is not decided at
