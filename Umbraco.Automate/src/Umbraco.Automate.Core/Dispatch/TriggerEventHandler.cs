@@ -297,25 +297,41 @@ internal sealed class TriggerEventHandler : IMessageHandler
                 }
             }
 
-            _logger.LogInformation(
-                "Starting run for automation {AutomationAlias} ({AutomationId}) version {Version} from trigger {TriggerAlias}",
-                executionAutomation.Alias, executionAutomation.Id, executionAutomation.Version, message.TriggerAlias);
-
             try
             {
-                await _executor.ExecuteAsync(
+                // Logged once the executor returns, not before: a rate-limited attempt starts
+                // no run, and the outbox may retry it, so logging up front would report a run
+                // start on every attempt.
+                var runId = await _executor.ExecuteAsync(
                     executionAutomation,
                     message.InitiatorType,
                     message.InitiatorId,
                     runOutputData,
                     cancellationToken,
                     originChain: message.OriginAutomationChain);
+
+                // The executor returns no run ID when it skips the run (an open circuit
+                // breaker), and logs why itself, so there is no run to report here.
+                if (runId == Guid.Empty)
+                {
+                    continue;
+                }
+
+                _logger.LogInformation(
+                    "Dispatched trigger {TriggerAlias} to automation {AutomationAlias} ({AutomationId}) version {Version} as run {RunId}",
+                    message.TriggerAlias, executionAutomation.Alias, executionAutomation.Id, executionAutomation.Version, runId);
             }
-            catch (RateLimitExceededException ex)
+            catch (RateLimitExceededException ex) when (matching.Count > 1)
             {
-                // An over-limit automation must not fail the whole message: the outbox would
-                // retry it and start a second run for every automation that already ran on
-                // this attempt, and dead-letter the event for all of them.
+                // An over-limit automation must not fail a message that matched others: the
+                // outbox would retry it and start a second run for every automation that
+                // already ran on this attempt, and dead-letter the event for all of them.
+                // With a single match (always the case for a webhook or a scheduled tick)
+                // nothing else ran, so the exception propagates and the outbox retries the
+                // event with backoff instead of dropping an event the caller was already
+                // told was accepted. Note that `matching` counts automations by trigger alias
+                // before the per-automation filters above: an event that matched two but
+                // would run only one is still skipped here. That errs on the safe side.
                 _logger.LogWarning(
                     "Automation {AutomationAlias} ({AutomationId}) skipped for trigger {TriggerAlias} — rate limit exceeded: {Reason}",
                     executionAutomation.Alias, executionAutomation.Id, message.TriggerAlias, ex.Message);
