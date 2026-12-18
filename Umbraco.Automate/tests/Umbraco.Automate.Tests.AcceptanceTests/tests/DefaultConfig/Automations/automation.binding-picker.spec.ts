@@ -19,10 +19,6 @@ import {
 const { actions } = ConstantHelper;
 
 test.describe('Binding picker', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   async function seedChain(umbracoAutomateApi: any, workspaceId: string) {
     const zeta = automationStep(actions.setVariable, 'zeta', { name: 'z', value: 'first' }, { x: 250, y: 200 });
     const alpha = automationStep(actions.setVariable, 'alpha', { name: 'a', value: 'second' }, { x: 250, y: 380 });

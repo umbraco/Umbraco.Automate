@@ -42,10 +42,6 @@ async function seedScriptAutomation(umbracoAutomateApi: any, workspaceId: string
 }
 
 test.describe('Automation runs', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   // @smoke: the one smoke test that executes an automation (service account, engine, Run Script,
   // run tracking), so PRs that change only server-side code still prove a run completes.
   test('@smoke publishes, runs on demand, and shows a successful run whose script read upstream data (#345)', async ({
