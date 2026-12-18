@@ -62,10 +62,6 @@ async function seedDynamicStep(
 }
 
 test.describe('Dynamic outcomes', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   test.describe('exits on load', () => {
     test('are resolved from the step\'s saved settings (S4 AC4)', async ({
       automateServiceAccountWorkspace,

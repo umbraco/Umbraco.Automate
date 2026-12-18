@@ -46,9 +46,8 @@ async function seedApprovalAutomation(umbracoAutomateApi: any, workspaceId: stri
 }
 
 test.describe('Automation approvals', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
+  test.beforeEach(async () => {
     createdAutomationIds = [];
-    await umbracoUi.goToBackOffice();
   });
 
   // A failed test can leave its run waiting on the approval. End it so it does not linger on the

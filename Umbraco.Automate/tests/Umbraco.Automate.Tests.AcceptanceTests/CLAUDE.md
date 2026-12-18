@@ -263,6 +263,12 @@ every test around it passed.
 again. **Route every UI navigation through it** rather than calling `page.goto` or
 `AutomateUiHelper.goToUrl` directly from a spec.
 
+**Start a test with that navigation, not with `umbracoUi.goToBackOffice()`.** The CMS helper's
+`goToBackOffice()` is a plain `page.goto('/umbraco')` that waits for the whole backoffice to boot,
+and the `goToUrl` after it boots it again, so the first load is thrown away (about 5 s a test on
+hosted agents). `goToUrl` already re-logs in when the session has expired. Only `auth.setup.ts`
+needs it, to reach the login form.
+
 Two details that make the detection work, both of which caught me out:
 
 - The backoffice answers with a redirect chain, so the outcome is not decided at
@@ -340,7 +346,10 @@ upload are Automate's own steps.
   scaffold and first boot), so extra shards only help while the tests themselves dominate.
   Results and artifacts are named per leg.
 - **Scaffolds the site with `scripts/install-demo-site.ps1`**, the same script developers run, so
-  the CI leg and the local workflow cannot drift apart. No test site is committed.
+  the CI leg and the local workflow cannot drift apart. No test site is committed. CI passes three
+  switches developers don't use: `-SkipSolution` (no local `.slnx`), `-NoRestore` (no restore
+  while scaffolding, since "Build demo site" restores once against the final package list) and
+  `-SkipDevPort` (no `Umbraco.Community.WorktreeDevPort`, as `ASPNETCORE_URLS` fixes the port).
 - **Builds the frontend first, or restores it from a cache.** Without `wwwroot` the Automate
   section silently fails to register and every UI spec fails with element-not-found. Every leg
   rebuilt the same bundles (median 52 s on the DXP pool, 78 s Microsoft-hosted) though most PRs
@@ -362,9 +371,25 @@ upload are Automate's own steps.
 - **Starts the demo site early.** "Start demo site" runs as soon as the site is built and LocalDB
   is up, and the test project's `npm ci`, the Playwright install and the `.env` run while it boots
   (a first boot creates the database and runs the unattended install and the migrations). "Wait
-  for demo site" then polls `/umbraco` for up to 15 minutes, fails at once if the site process has
-  exited, and prints the end of the site's logs on a failure. Umbraco.Build's `demo-site.yml`
+  for demo site" then polls `/umbraco/management/api/v1/manifest/manifest/public` until it
+  answers 200, for up to 15 minutes, fails at once if the site process has exited, and prints the
+  last response and the end of the site's logs on a failure. Umbraco.Build's `demo-site.yml`
   starts and waits in one go, which is why these two steps are Automate's own; its `stop` is used.
+- **Waits for the login screen's API, not `/umbraco`.** `/umbraco` answers 200 as soon as the site
+  listens, but a first boot then runs the package migrations in the background (the Clean
+  starter kit's import and publish take 15-20 s). Until they finish, and while the CMS (17.6+)
+  seeds its content caches afterwards, every Management API controller answers 503 except
+  `server/status` and `server/configuration`. The login screen's `manifest/public` and
+  `authorize` calls landed in that window, the browser stayed on the 503 ("starting up" JSON, or
+  "Website is Under Maintenance"), and `auth.setup.ts` timed out waiting for the login form: 9 of
+  about 138 legs on hosted agents (builds 304554 to 311475), each costing 40+ s on retry.
+  `manifest/public` is anonymous and behind the same maintenance filter, so its 200 means the
+  login screen will load. Don't go back to polling `/umbraco`, and don't raise the login timeout
+  instead.
+- **`auth.setup.ts` waits for the login form or the "Sign in with Umbraco" button, whichever
+  shows first** (`locator.or()`), and clicks the button only if it appeared. It used to give the
+  button 10 s of its own first, which every leg spent, as the demo site has no external login
+  provider.
 - **Runs on Windows (`windows-2025`, see `azure-pipelines.yml`) against SQL Server LocalDB, not
   SQLite.** The legs run on the DXP agent pool `mdop-live-dxp` (its `windows-2025` alias is plain
   Windows Server 2025, as on hosted agents), or on Microsoft-hosted agents when a run is queued
