@@ -11,11 +11,9 @@ import { test, uniqueName } from '../../../lib/index';
 test.describe('Workspace management', () => {
   test('@smoke lists workspaces in the collection view', async ({
     automateWorkspace,
-    umbracoUi,
     umbracoAutomateUi
   }) => {
     // Act
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.workspaceRootUrl());
 
     // Assert — the table renders name and alias as separate columns.
@@ -28,14 +26,12 @@ test.describe('Workspace management', () => {
    * tier-1 workspace cannot be saved from the UI at all. */
   test('renames a workspace', async ({
     automateServiceAccountWorkspace,
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
     const newName = uniqueName('Renamed Workspace');
 
     // Act
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(
       umbracoAutomateUi.automate.workspaceEditUrl(automateServiceAccountWorkspace.id)
     );
@@ -52,11 +48,9 @@ test.describe('Workspace management', () => {
 
   test('shows the service account on a workspace that has one', async ({
     automateServiceAccountWorkspace,
-    umbracoUi,
     umbracoAutomateUi
   }) => {
     // Act
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(
       umbracoAutomateUi.automate.workspaceEditUrl(automateServiceAccountWorkspace.id)
     );
@@ -70,11 +64,9 @@ test.describe('Workspace management', () => {
 
   test('returns to the Workspaces list from the editor back arrow', async ({
     automateWorkspace,
-    umbracoUi,
     umbracoAutomateUi
   }) => {
     // Arrange
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.workspaceEditUrl(automateWorkspace.id));
     await umbracoAutomateUi.automate.waitForWorkspaceEditor();
 
@@ -86,13 +78,12 @@ test.describe('Workspace management', () => {
     await expect(umbracoAutomateUi.page.getByRole('row', { name: new RegExp(automateWorkspace.name) })).toBeVisible();
   });
 
-  test('deletes a workspace', async ({ umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
+  test('deletes a workspace', async ({ umbracoAutomateUi, umbracoAutomateApi }) => {
     // Arrange — created directly, not via the fixture, because the test removes it itself.
     const workspace = await umbracoAutomateApi.workspaces.createForTest('Deletable Workspace');
 
     try {
       // Act
-      await umbracoUi.goToBackOffice();
       await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.workspaceEditUrl(workspace.id));
       await umbracoAutomateUi.automate.waitForWorkspaceEditor();
       await umbracoAutomateUi.automate.clickAction('Delete');
@@ -109,14 +100,12 @@ test.describe('Workspace management', () => {
 
   test('opens the create flow from the collection view Create button (#297)', async ({
     automateWorkspace,
-    umbracoUi,
     umbracoAutomateUi
   }) => {
     // Arrange — a workspace must exist for the Automate sidebar, and so the collection, to load.
     expect(automateWorkspace.id).toBeTruthy();
 
     // Act
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.workspaceRootUrl());
     await umbracoAutomateUi.automate.collectionCreateButton.click({ force: true });
 

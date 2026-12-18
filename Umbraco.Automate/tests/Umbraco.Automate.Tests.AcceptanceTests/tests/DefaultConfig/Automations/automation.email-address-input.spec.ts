@@ -9,10 +9,6 @@ import type { AutomationApiHelper } from '../../../lib/helpers/AutomationApiHelp
 const { actions } = ConstantHelper;
 
 test.describe('Email address input', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   test('turns typed addresses into tags and saves them comma-separated', async ({
     automateServiceAccountWorkspace,
     umbracoAutomateUi,

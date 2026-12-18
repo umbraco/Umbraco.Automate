@@ -23,10 +23,6 @@ import {
 const { actions } = ConstantHelper;
 
 test.describe('Picker search focus', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   test('focuses the node picker search box on open', async ({
     automateServiceAccountWorkspace,
     umbracoAutomateUi,
