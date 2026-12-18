@@ -14,15 +14,16 @@ setup('authenticate', async ({ page }) => {
   await umbracoUi.goToBackOffice();
 
   // If an external auth provider is configured, the username/password form is behind a button.
+  // Wait for whichever appears first, rather than giving the button a timeout of its own: the demo
+  // site has no external provider, so that timeout would be spent on every run.
   const authProviderButton = page.getByRole('button', { name: 'Sign in with Umbraco', exact: true });
-  try {
-    await authProviderButton.waitFor({ state: 'visible', timeout: 10000 });
+  const usernameField = page.locator('[name="username"]');
+  await authProviderButton.or(usernameField).first().waitFor({ state: 'visible', timeout: 30000 });
+  if (await authProviderButton.isVisible()) {
     await authProviderButton.click();
-  } catch {
-    // No external provider screen — the login form is shown directly.
   }
 
-  await page.locator('[name="username"]').waitFor({ state: 'visible', timeout: 30000 });
+  await usernameField.waitFor({ state: 'visible', timeout: 30000 });
   await umbracoUi.login.enterEmail(login);
   await umbracoUi.login.enterPassword(password);
   await umbracoUi.login.clickLoginButton();
