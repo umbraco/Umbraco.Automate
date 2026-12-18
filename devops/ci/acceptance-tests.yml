@@ -355,10 +355,13 @@ stages:
             condition: and(succeeded(), ne(variables['frontendRestored'], 'true'))
             workingDirectory: $(Build.SourcesDirectory)
 
+          # The script's CI switches: -SkipSolution (no local .slnx), -NoRestore (no restore while
+          # scaffolding: "Build demo site" restores once, against the final package list) and
+          # -SkipDevPort (no WorktreeDevPort: ASPNETCORE_URLS fixes the port here)
           - template: /devops/monorepo/steps/scaffold-demo-site.yml@build
             parameters:
               install_script: scripts/install-demo-site.ps1
-              install_arguments: -SkipSolution
+              install_arguments: -SkipSolution -NoRestore -SkipDevPort
               project_file: ${{ parameters.demo_project_file }}
 
           - template: /devops/monorepo/steps/localdb.yml@build
