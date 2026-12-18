@@ -96,10 +96,6 @@ function ranAliases(run: any, automation: any): string[] {
 }
 
 test.describe('Get Content outcomes', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   test.describe('exits on the canvas', () => {
     test('shows a Found (default) and a Not found exit, in that order', async ({
       automateServiceAccountWorkspace,
