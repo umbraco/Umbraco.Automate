@@ -25,6 +25,7 @@ import { ANY_RESULT_HANDLE, BODY_HANDLE, PARALLEL_ALIAS, toFlowNodes } from "./u
 import { toLogicalNodes } from "./utils/flow-to-model.js";
 import { toFlowPosition, toLogicalPosition } from "./utils/logical-space.js";
 import { layoutAutomation, type LayoutNodeSize } from "./utils/layout.js";
+import { exitRowCentreY } from "./utils/placement.js";
 
 // In right to left a node's position is its right (inline-start) edge, as it is its left edge in
 // left to right, so a node keeps the same logical position in both.
@@ -337,7 +338,7 @@ const AutomationCanvas = forwardRef<AutomationCanvasHandle, AutomationCanvasProp
             // row's handle is the centre of its row.
             const exitY: Record<string, number> = {};
             for (const handle of internal.internals.handleBounds?.source ?? []) {
-                if (handle.id) exitY[handle.id] = handle.y + handle.height / 2;
+                if (handle.id) exitY[handle.id] = exitRowCentreY(handle);
             }
             sizes.set(node.id, { width, height, exitY });
         }

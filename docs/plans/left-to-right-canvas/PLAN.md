@@ -100,6 +100,6 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
   Acceptance: every step above behaves as the specs say on the running demo site, with no console errors; the timing is recorded in `BUILD-LOG.md`.
   depends-on: T10, T12, T13
 
-- [ ] **T15** - story: LTR-3 (AC2). Update existing specs that assume top to bottom. `automation.canvas.spec.ts` ("false handle sits right of centre") now expects the new step level with the False row, right of the If step. Check `outcomes.get-content.spec.ts`'s overlap test still holds.
+- [ ] **T15** - story: LTR-3 (AC2). Update existing specs that assume top to bottom. `automation.canvas.spec.ts` ("false handle sits right of centre") now expects the new step level with the False row, right of the If step. Check `outcomes.get-content.spec.ts`'s overlap test still holds, and fix its top-to-bottom assumptions, red since T8: `:220` expects a bottom handle on a plain action (now the inline-end side), and `:438`, `:508`, `:529` can't select the line because `seedGetContent` puts the markers under Get Content (seed them right of it, x about 650).
   Acceptance: the whole acceptance suite passes, including all five new spec files with no `test.fixme` left.
   depends-on: T14

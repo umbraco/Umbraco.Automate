@@ -1,9 +1,13 @@
 import { useCallback } from "react";
-import { Position, useReactFlow, type Node, type XYPosition } from "@xyflow/react";
+import { useReactFlow, type Node, type XYPosition } from "@xyflow/react";
+import { useCanvasDirection } from "../direction-context.js";
+import { toLogicalRect } from "../utils/logical-space.js";
 import {
     DEFAULT_NODE_HEIGHT,
     DEFAULT_NODE_WIDTH,
     NEW_NODE_GAP,
+    NEW_NODE_HEIGHT,
+    exitRowCentreY,
     findFreePosition,
     type Rect,
 } from "../utils/placement.js";
@@ -12,70 +16,54 @@ interface AddActionButtonProps {
     nodeId: string;
     /** Identifier of the source handle this button is attached to (e.g. "true", "false", a switch case name). Null for nodes with a single output. */
     sourceHandle?: string | null;
-    /** Absolute positioning override applied to the wrapper. */
-    style?: React.CSSProperties;
-    /** Extra class names appended to the button (e.g. a positioning modifier). */
-    className?: string;
 }
 
-const NEW_NODE_OFFSET_Y = 180;
-
-function nodeRect(node: Node): Rect {
-    return {
-        x: node.position.x,
-        y: node.position.y,
-        width: node.measured?.width ?? node.width ?? DEFAULT_NODE_WIDTH,
-        height: node.measured?.height ?? node.height ?? DEFAULT_NODE_HEIGHT,
-    };
-}
-
-export default function AddActionButton({ nodeId, sourceHandle, style, className }: AddActionButtonProps) {
+export default function AddActionButton({ nodeId, sourceHandle }: AddActionButtonProps) {
     const { getNode, getNodes, getInternalNode } = useReactFlow();
+    const direction = useCanvasDirection();
+
+    /** A node's rect in logical space: built from its position and measured size, never from absolute internals. */
+    const logicalRect = useCallback(
+        (node: Node): Rect =>
+            toLogicalRect(
+                {
+                    x: node.position.x,
+                    y: node.position.y,
+                    width: node.measured?.width ?? node.width ?? DEFAULT_NODE_WIDTH,
+                    height: node.measured?.height ?? node.height ?? DEFAULT_NODE_HEIGHT,
+                },
+                direction,
+            ),
+        [direction],
+    );
 
     /**
-     * Places the new node next to the handle that was clicked, so each output of a multi-output
-     * node (Approval, If, container body/done, Switch cases) gets its own spot, then nudges it
-     * away from the handle until it no longer overlaps an existing node. Without this, a second
-     * outcome or a repeated Parallel branch lands exactly on top of the previous step.
+     * Places the new node (in logical space, where x grows along the flow) to the end side of the
+     * source, level with the exit row that was clicked, so each output of a multi-output node gets
+     * its own spot. When that spot is taken it moves downward until the node no longer overlaps an
+     * existing one.
      */
     const computeNewNodePosition = useCallback(
         (node: Node): XYPosition => {
-            const source = nodeRect(node);
+            const source = logicalRect(node);
             const handle = getInternalNode(nodeId)?.internals.handleBounds?.source?.find(
-                (h) => (h.id ?? null) === (sourceHandle ?? null),
+                (h) => h.id != null && h.id === sourceHandle,
             );
 
-            const size = { width: source.width, height: DEFAULT_NODE_HEIGHT };
-            let candidate: XYPosition;
-            let step: XYPosition;
-
-            if (handle?.position === Position.Right) {
-                // Side handles (Switch cases): place to the right, level with the handle; fan downward.
-                const handleCenterY = handle.y + handle.height / 2;
-                candidate = {
-                    x: source.x + source.width + NEW_NODE_GAP * 2,
-                    y: source.y + handleCenterY - size.height / 2,
-                };
-                step = { x: 0, y: size.height + NEW_NODE_GAP };
-            } else {
-                // Bottom handles: an off-centre handle (e.g. left 30% / right 70%) pushes the node
-                // half a node-width to that side, and further repeats fan out in the same direction.
-                const handleFraction = handle ? (handle.x + handle.width / 2) / source.width : 0.5;
-                const direction = handleFraction < 0.45 ? -1 : handleFraction > 0.55 ? 1 : 0;
-                candidate = {
-                    x: source.x + (direction * (source.width + NEW_NODE_GAP)) / 2,
-                    y: source.y + NEW_NODE_OFFSET_Y,
-                };
-                step = { x: (direction || 1) * (size.width + NEW_NODE_GAP), y: 0 };
-            }
+            const size = { width: source.width, height: NEW_NODE_HEIGHT };
+            const candidate: XYPosition = {
+                x: source.x + source.width + NEW_NODE_GAP * 2,
+                // A named exit row centres the new node on the row; a single output stays level with the source.
+                y: handle ? source.y + exitRowCentreY(handle) - size.height / 2 : source.y,
+            };
 
             const obstacles = getNodes()
                 .filter((n) => n.id !== nodeId)
-                .map(nodeRect);
+                .map(logicalRect);
 
-            return findFreePosition(candidate, size, step, obstacles);
+            return findFreePosition(candidate, size, { x: 0, y: size.height + NEW_NODE_GAP }, obstacles);
         },
-        [nodeId, sourceHandle, getNodes, getInternalNode],
+        [nodeId, sourceHandle, getNodes, getInternalNode, logicalRect],
     );
 
     const onClick = useCallback(
@@ -100,8 +88,7 @@ export default function AddActionButton({ nodeId, sourceHandle, style, className
     return (
         <button
             type="button"
-            className={className ? `ua-node__add-action ${className}` : "ua-node__add-action"}
-            style={style}
+            className="ua-node__add-action"
             onClick={onClick}
             title={sourceHandle ? `Add action — ${sourceHandle}` : "Add action"}
         >

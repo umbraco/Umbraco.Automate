@@ -314,11 +314,11 @@ test.describe('Feature: new steps land along the flow', () => {
       addedRect = await umbracoAutomateUi.automate.nodeFlowRect(added.id);
     });
 
-    test.fixme('the new step sits to the right of the source step', async () => {
+    test('the new step sits to the right of the source step', async () => {
       expect(addedRect.x).toBeGreaterThanOrEqual(sourceRect.x + sourceRect.width);
     });
 
-    test.fixme('the new step is level with the source step', async () => {
+    test('the new step is level with the source step', async () => {
       expect(addedRect.y).toBe(sourceRect.y);
     });
   });
@@ -330,7 +330,7 @@ test.describe('Feature: new steps land along the flow', () => {
 
     test.beforeEach(async ({ automateServiceAccountWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
       const step = automationStep(actions.if, 'branch', { conditions: { groups: [] } }, { x: 300, y: 100 });
-      const seeded = await seedOneStep(umbracoAutomateApi, automateServiceAccountWorkspace.id, step, [{ handle: handles.ifTrue, alias: 'onTrue' }]);
+      const seeded = await seedOneStep(umbracoAutomateApi, automateServiceAccountWorkspace.id, step);
       const ifId = seeded.ids.branch;
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
       await umbracoAutomateUi.automate.addActionFromNode(ifId, await umbracoAutomateApi.catalogue.getStepTypeName(actions.delay), handles.ifFalse);
@@ -340,12 +340,47 @@ test.describe('Feature: new steps land along the flow', () => {
       addedRect = await umbracoAutomateUi.automate.nodeFlowRect(added.id);
     });
 
-    test.fixme('the new step sits to the right of the If step', async () => {
+    test('the new step sits to the right of the If step', async () => {
       expect(addedRect.x).toBeGreaterThanOrEqual(ifRect.x + ifRect.width);
     });
 
-    test.fixme('the new step is level with the False row', async () => {
+    test('the new step is level with the False row', async () => {
       expect(Math.abs(addedRect.y + addedRect.height / 2 - falseRowY)).toBeLessThanOrEqual(1);
+    });
+  });
+
+  test.describe('Scenario: "+" on an exit row where being level would overlap another step', () => {
+    let ifRect: any;
+    let falseRowY: number;
+    let addedRect: any;
+    let overlapping: string[];
+
+    test.beforeEach(async ({ automateServiceAccountWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
+      // The True step sits level with the If step, as Tidy up leaves it, so the spot level with the
+      // False row (a short way below the True row) is taken.
+      const step = automationStep(actions.if, 'branch', { conditions: { groups: [] } }, { x: 300, y: 100 });
+      const seeded = await seedOneStep(umbracoAutomateApi, automateServiceAccountWorkspace.id, step, [{ handle: handles.ifTrue, alias: 'onTrue' }]);
+      const ifId = seeded.ids.branch;
+      await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
+      await umbracoAutomateUi.automate.addActionFromNode(ifId, await umbracoAutomateApi.catalogue.getStepTypeName(actions.delay), handles.ifFalse);
+      const { added } = await addDelayAndSave(umbracoAutomateUi, umbracoAutomateApi, seeded.id, seeded.saved);
+      ifRect = await umbracoAutomateUi.automate.nodeFlowRect(ifId);
+      falseRowY = await umbracoAutomateUi.automate.exitRowFlowY(ifId, handles.ifFalse);
+      addedRect = await umbracoAutomateUi.automate.nodeFlowRect(added.id);
+      // The seeded If step sits near the trigger, so only pairs of steps count.
+      overlapping = (await umbracoAutomateUi.automate.overlappingNodes()).filter((pair) => !pair.includes('__trigger__'));
+    });
+
+    test('the new step sits to the right of the If step', async () => {
+      expect(addedRect.x).toBeGreaterThanOrEqual(ifRect.x + ifRect.width);
+    });
+
+    test('the new step sits below the False row', async () => {
+      expect(addedRect.y + addedRect.height / 2).toBeGreaterThan(falseRowY + 1);
+    });
+
+    test('the new step overlaps no other step', async () => {
+      expect(overlapping).toEqual([]);
     });
   });
 
@@ -355,7 +390,7 @@ test.describe('Feature: new steps land along the flow', () => {
     let overlapping: string[];
 
     test.beforeEach(async ({ automateServiceAccountWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
-      const step = automationStep(actions.parallel, 'fanOut', {}, { x: 300, y: 100 });
+      const step = automationStep(actions.parallel, 'fanOut', {}, { x: 300, y: 200 });
       const seeded = await seedOneStep(umbracoAutomateApi, automateServiceAccountWorkspace.id, step, [{ handle: handles.body, alias: 'firstBranch' }]);
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
       await umbracoAutomateUi.automate.addActionFromNode(seeded.ids.fanOut, await umbracoAutomateApi.catalogue.getStepTypeName(actions.delay), handles.body);
@@ -365,11 +400,11 @@ test.describe('Feature: new steps land along the flow', () => {
       overlapping = await umbracoAutomateUi.automate.overlappingNodes();
     });
 
-    test.fixme("the new step sits below the first branch's step", async () => {
+    test("the new step sits below the first branch's step", async () => {
       expect(addedRect.y).toBeGreaterThanOrEqual(firstRect.y + firstRect.height);
     });
 
-    test.fixme('the new step overlaps no other step', async () => {
+    test('the new step overlaps no other step', async () => {
       expect(overlapping).toEqual([]);
     });
   });
@@ -418,13 +453,13 @@ test.describe('Feature: new steps land along the flow', () => {
     test.beforeEach(async ({ automateServiceAccountWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
       const seeded = await seedOneStep(umbracoAutomateApi, automateServiceAccountWorkspace.id, delay('plain', { x: 300, y: 100 }));
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
-      drop = await umbracoAutomateUi.automate.dropNewStepOnPane(seeded.ids.plain, undefined, { x: 900, y: 420 });
+      drop = await umbracoAutomateUi.automate.dropNewStepOnPane(seeded.ids.plain, undefined, { x: 700, y: 440 });
       await umbracoAutomateUi.automate.chooseActionInPicker(await umbracoAutomateApi.catalogue.getStepTypeName(actions.delay));
       const { added } = await addDelayAndSave(umbracoAutomateUi, umbracoAutomateApi, seeded.id, seeded.saved);
       addedRect = await umbracoAutomateUi.automate.nodeFlowRect(added.id);
     });
 
-    test.fixme("the step's top-left corner is at the drop point", async () => {
+    test("the step's top-left corner is at the drop point", async () => {
       expect(Math.hypot(addedRect.x - drop.x, addedRect.y - drop.y)).toBeLessThanOrEqual(2);
     });
   });

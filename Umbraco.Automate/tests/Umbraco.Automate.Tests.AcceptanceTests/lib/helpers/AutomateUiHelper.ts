@@ -1553,7 +1553,16 @@ export class AutomateUiHelper {
     if (!handle || !pane) throw new Error(`Could not locate the exit of ${stepId} to drag from.`);
 
     const target = { x: pane.x + point.x, y: pane.y + point.y };
-    const onPane = await this.page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.react-flow__pane'), target);
+    const onPane = await this.page.evaluate(({ x, y }) => {
+      // document.elementFromPoint stops at the first shadow host, so walk into each shadow root.
+      let el: Element | null = document.elementFromPoint(x, y);
+      while (el?.shadowRoot) {
+        const inner: Element | null = el.shadowRoot.elementFromPoint(x, y);
+        if (!inner || inner === el) break;
+        el = inner;
+      }
+      return !!el?.closest('.react-flow__pane');
+    }, target);
     if (!onPane) throw new Error(`The drop point (${point.x}, ${point.y}) is not on empty canvas: it is over a node, the MiniMap or the Controls.`);
     await this.page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
     await this.page.mouse.down();

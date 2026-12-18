@@ -140,7 +140,7 @@ AC1 — "+" on a plain step
 AC2 — "+" on an exit row
   Given an automation with an If step whose False exit has nothing after it
   When  I click the "+" on the False row and choose an action
-  Then  the new step sits to the right of the If step, level with the False row
+  Then  the new step sits to the right of the If step, level with the False row, or below it if being level would overlap another step
 
 AC3 — A second branch from Parallel's Body
   Given an automation with a Parallel step that already has one step on its Body exit
