@@ -158,7 +158,9 @@ internal sealed class EFCoreOutboxStore : IOutboxStore
             entity.Status = (int)MessageStatus.DeadLettered;
             entity.Error = error;
             entity.ClaimedByInstance = null;
-            entity.ClaimedUtc = null;
+            // ClaimedUtc is kept: it's when the last delivery attempt started, and
+            // CleanupDeadLetteredAsync ages the message from it rather than from CreatedUtc,
+            // so a message that waited a long time before failing isn't removed straight away.
             await db.SaveChangesAsync(cancellationToken);
         }
     }
@@ -170,6 +172,17 @@ internal sealed class EFCoreOutboxStore : IOutboxStore
 
         await db.OutboxMessages
             .Where(m => m.Status == (int)MessageStatus.Completed && m.CreatedUtc < threshold)
+            .ExecuteDeleteAsync(cancellationToken);
+    }
+
+    public async Task CleanupDeadLetteredAsync(TimeSpan olderThan, CancellationToken cancellationToken)
+    {
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var threshold = DateTime.UtcNow - olderThan;
+
+        // Rows dead-lettered before ClaimedUtc was kept have no claim time; fall back to CreatedUtc.
+        await db.OutboxMessages
+            .Where(m => m.Status == (int)MessageStatus.DeadLettered && (m.ClaimedUtc ?? m.CreatedUtc) < threshold)
             .ExecuteDeleteAsync(cancellationToken);
     }
 
