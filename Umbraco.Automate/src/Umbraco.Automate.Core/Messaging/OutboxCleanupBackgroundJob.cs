@@ -11,7 +11,8 @@ namespace Umbraco.Automate.Core.Messaging;
 
 /// <summary>
 /// Background service that periodically removes completed outbox messages older than
-/// <see cref="OutboxOptions.CompletedRetention"/>.
+/// <see cref="OutboxOptions.CompletedRetention"/>, and dead-lettered ones older than
+/// <see cref="OutboxOptions.DeadLetteredRetention"/>.
 /// </summary>
 internal sealed class OutboxCleanupBackgroundJob : RecurringHostedServiceBase
 {
@@ -45,11 +46,13 @@ internal sealed class OutboxCleanupBackgroundJob : RecurringHostedServiceBase
 
     public override async Task PerformExecuteAsync(CancellationToken cancellationToken)
     {
-        var retention = _options.CurrentValue.CompletedRetention;
+        var options = _options.CurrentValue;
+        var completedRetention = options.CompletedRetention;
+        var deadLetteredRetention = options.DeadLetteredRetention;
 
-        if (retention <= TimeSpan.Zero)
+        if (completedRetention <= TimeSpan.Zero && deadLetteredRetention <= TimeSpan.Zero)
         {
-            _logger.LogDebug("Outbox cleanup is disabled (CompletedRetention <= 0), skipping");
+            _logger.LogDebug("Outbox cleanup is disabled (CompletedRetention and DeadLetteredRetention <= 0), skipping");
             return;
         }
 
@@ -81,19 +84,40 @@ internal sealed class OutboxCleanupBackgroundJob : RecurringHostedServiceBase
         using var scope = _serviceProvider.CreateScope();
         var store = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
 
-        try
+        // Each cleanup runs on its own, so one failing doesn't skip the other. A failure is
+        // logged and retried on the next run; shutdown still ends the run straight away.
+        if (completedRetention > TimeSpan.Zero)
         {
-            await store.CleanupCompletedAsync(retention, cancellationToken);
-            _logger.LogDebug("Outbox cleanup completed (retention: {Retention})", retention);
+            try
+            {
+                await store.CleanupCompletedAsync(completedRetention, cancellationToken);
+                _logger.LogDebug("Outbox cleanup of completed messages finished (retention: {Retention})", completedRetention);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to cleanup completed outbox messages");
+            }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+        if (deadLetteredRetention > TimeSpan.Zero)
         {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to cleanup completed outbox messages");
-            throw;
+            try
+            {
+                await store.CleanupDeadLetteredAsync(deadLetteredRetention, cancellationToken);
+                _logger.LogDebug("Outbox cleanup of dead-lettered messages finished (retention: {Retention})", deadLetteredRetention);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to cleanup dead-lettered outbox messages");
+            }
         }
     }
 }
