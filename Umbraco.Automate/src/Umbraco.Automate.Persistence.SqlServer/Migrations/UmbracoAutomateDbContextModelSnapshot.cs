@@ -342,6 +342,8 @@ namespace Umbraco.Automate.Persistence.SqlServer.Migrations
 
                     b.HasIndex("RunId", "StepId");
 
+                    b.HasIndex("Status", "RunId");
+
                     b.ToTable("umbracoAutomateStepRun", (string)null);
                 });
 

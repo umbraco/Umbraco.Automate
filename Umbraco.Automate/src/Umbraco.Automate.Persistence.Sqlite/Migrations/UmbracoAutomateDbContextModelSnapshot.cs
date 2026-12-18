@@ -335,6 +335,8 @@ namespace Umbraco.Automate.Persistence.Sqlite.Migrations
 
                     b.HasIndex("RunId", "StepId");
 
+                    b.HasIndex("Status", "RunId");
+
                     b.ToTable("umbracoAutomateStepRun", (string)null);
                 });
 
