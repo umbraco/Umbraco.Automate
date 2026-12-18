@@ -101,10 +101,6 @@ async function elementActionNames(api: ApiHelpers): Promise<string[]> {
 }
 
 test.describe('Step picker', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   // STORY-8 AC1
   test('lists the six element actions in a Library group between Content and Media', async ({
     automateServiceAccountWorkspace,
@@ -189,10 +185,6 @@ test.describe('Section access', () => {
 });
 
 test.describe('Element picker', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   // STORY-8 AC3
   test('stores a picked element as one GUID string', async ({
     automateServiceAccountWorkspace,
@@ -311,10 +303,6 @@ test.describe('Element picker', () => {
 });
 
 test.describe('Create Element settings', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   // STORY-8 AC6
   test('lists Library folders and no elements in the Folder picker', async ({
     automateServiceAccountWorkspace,
