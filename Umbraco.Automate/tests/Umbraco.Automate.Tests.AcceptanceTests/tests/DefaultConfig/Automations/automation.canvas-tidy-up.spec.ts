@@ -270,6 +270,43 @@ test.describe('Feature: Tidy up arranges the automation', () => {
       expect(zoom).toBeGreaterThanOrEqual(0.5);
     });
   });
+
+  for (const direction of ['ltr', 'rtl'] as const) {
+    test.describe(`Scenario: the fit leaves room for the MiniMap (${direction})`, () => {
+      let underMiniMap: string[];
+
+      test.beforeEach(async ({ page, automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        // A branching automation, so the tidied layout is tall as well as wide.
+        const router = switchStep('router', ['news', 'blog']);
+        const inner = automationStep(actions.if, 'inner', { conditions: { groups: [] } });
+        const innerTrue = delay('innerTrue');
+        const innerFalse = delay('innerFalse');
+        const loop = automationStep(actions.forEach, 'repeater', { collection: '', runParallel: false });
+        const loopBody = delay('loopBody');
+        const loopDone = delay('loopDone');
+        const fallback = delay('fallback');
+        const seeded = await seed(umbracoAutomateApi, automateWorkspace.id, [router, inner, innerTrue, innerFalse, loop, loopBody, loopDone, fallback], [
+          automationConnection('trigger', router),
+          automationConnection(router, inner, 'news'),
+          automationConnection(inner, innerTrue, handles.ifTrue),
+          automationConnection(inner, innerFalse, handles.ifFalse),
+          automationConnection(router, loop, 'blog'),
+          automationConnection(loop, loopBody, handles.body),
+          automationConnection(loop, loopDone, handles.done),
+          automationConnection(router, fallback, 'default')
+        ]);
+        await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
+        if (direction === 'rtl') await umbracoAutomateUi.automate.setCanvasDirection('rtl');
+        await umbracoAutomateUi.automate.tidyUp();
+        underMiniMap = await umbracoAutomateUi.automate.nodesUnderMiniMap();
+      });
+
+      test('no step is under the MiniMap', async () => {
+        expect(underMiniMap).toEqual([]);
+      });
+    });
+  }
 });
 
 test.describe('Feature: Tidy up is an ordinary edit', () => {

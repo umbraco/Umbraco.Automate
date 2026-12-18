@@ -1377,6 +1377,21 @@ export class AutomateUiHelper {
     return pairs;
   }
 
+  /* The ids of the nodes whose box intersects the MiniMap's box; empty when none do. */
+  async nodesUnderMiniMap(): Promise<string[]> {
+    await this.readNodesOfSteps();
+    return await this.automationCanvas.locator('.react-flow').evaluate((flow) => {
+      const map = flow.querySelector('.react-flow__minimap')?.getBoundingClientRect();
+      if (!map) throw new Error('Could not locate the MiniMap on the canvas.');
+      return Array.from(flow.querySelectorAll<HTMLElement>('.react-flow__node'))
+        .filter((node) => {
+          const box = node.getBoundingClientRect();
+          return box.left < map.right && box.right > map.left && box.top < map.bottom && box.bottom > map.top;
+        })
+        .map((node) => node.dataset.id ?? '');
+    });
+  }
+
   /* The ids of the nodes not fully inside the visible canvas (the `.react-flow` pane), to 1 px. */
   async nodesOutsideView(): Promise<string[]> {
     await this.readNodesOfSteps();

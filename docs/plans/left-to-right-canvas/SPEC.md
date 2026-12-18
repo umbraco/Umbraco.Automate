@@ -75,6 +75,6 @@ The same canvas, read-only, in the user's direction. The taken path is green and
 
 ## Targets
 - A trigger plus 5 steps, tidied, fits the canvas of a 1440 × 900 window without panning, at zoom 0.5 or more (React Flow's minimum).
-- Tidy up on 100 steps finishes within 50 ms on a typical laptop, so it needs no waiting state.
+- Tidy up's layout of 100 steps finishes within 50 ms on a typical laptop, so it needs no waiting state. Click to settled, including React Flow's render and the fit to view, stays under about 100 ms, which still reads as instant.
 - Tidy up is a real button: reachable with Tab, has a localized `aria-label`, and works with Enter or Space.
 - The canvas passes the existing acceptance tests unchanged, apart from tests that assert top-to-bottom placement.

@@ -15,6 +15,7 @@ import {
     type ReactFlowInstance,
     type ColorMode,
     type Connection,
+    type FitViewOptions,
 } from "@xyflow/react";
 import { LocalizeContext, type LocalizeString } from "./localize-context.js";
 import { CanvasReadOnlyContext } from "./read-only-context.js";
@@ -44,7 +45,9 @@ const defaultEdgeOptions = {
     animated: true,
 };
 
-const FIT_VIEW_OPTIONS = { padding: 0.3, maxZoom: 0.85 };
+// The bottom padding keeps the MiniMap (150 px tall plus its 15 px margin) clear of the fitted nodes,
+// in both directions: it sits in a bottom corner either way.
+const FIT_VIEW_OPTIONS: FitViewOptions = { padding: { x: "15%", top: "15%", bottom: "180px" }, maxZoom: 0.85 };
 
 /** What the host element can ask of a mounted canvas. */
 export interface AutomationCanvasHandle {
