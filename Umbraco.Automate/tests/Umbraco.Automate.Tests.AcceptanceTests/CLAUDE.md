@@ -281,8 +281,8 @@ The `AcceptanceTests` stage is Automate's own `devops/ci/acceptance-tests.yml`, 
 `additional_tests` in `azure-pipelines.yml`, as Umbraco Forms does with its `devops/ci/` stages.
 `azure-pipelines.yml` passes it the path patterns, the image and the Node version. The stage is
 built from Umbraco.Build's step templates (`devops/monorepo/steps/*.yml@build`, unchanged). The
-matrix, the npm cache, the demo site's start and wait, and the results upload are Automate's own
-steps.
+matrix, the npm cache, the frontend build cache, the demo site's start and wait, and the results
+upload are Automate's own steps.
 
 - **Depends on nothing (`dependsOn: []`), so it runs alongside `Build`.** It uses nothing
   `Build` produces, so waiting for it only cost ~3.5 min of wall-clock; the price is a wasted
@@ -341,8 +341,21 @@ steps.
   Results and artifacts are named per leg.
 - **Scaffolds the site with `scripts/install-demo-site.ps1`**, the same script developers run, so
   the CI leg and the local workflow cannot drift apart. No test site is committed.
-- **Builds the frontend first.** Without `wwwroot` the Automate section silently fails to
-  register and every UI spec fails with element-not-found.
+- **Builds the frontend first, or restores it from a cache.** Without `wwwroot` the Automate
+  section silently fails to register and every UI spec fails with element-not-found. Every leg
+  rebuilt the same bundles (median 52 s on the DXP pool, 78 s Microsoft-hosted) though most PRs
+  change no frontend source, so each workspace's `wwwroot` (vite's `outDir`) has a `Cache@2`, and
+  `npm ci` and `npm run build` run only when one misses. The key hashes everything the build
+  reads: the root `package.json` and `package-lock.json`, every `*/src/*/Client/`
+  folder (sources, the generated API client, `public/`, vite and tsconfig) and the stage file,
+  which holds the build command. There are no `restoreKeys`: a near match would serve stale
+  bundles, and CI would test old UI. A PR run reads what its target branch's runs saved and what
+  its own earlier runs saved, and saves only for itself, so a PR that leaves the frontend alone
+  hits from its first run, and one that changes it misses once. A leg saves only when it passes.
+  **Adding a frontend workspace:** give its `wwwroot` its own `Cache@2` next to the others, and
+  keep its Client folder under `*/src/*/`; until then "Check frontend cache" warns and every leg
+  rebuilds. Nothing later in the leg needs the root `node_modules` that a hit skips: the
+  acceptance project installs its own packages, and the scaffold and demo build need only `node`.
 - **Caches npm packages, not NuGet packages.** Restoring the NuGet cache took a median 29 s (p90
   51 s) per leg, and Umbraco Forms found its acceptance NuGet cache cost more than it saved, so
   "Build demo site" restores from nuget.org. The npm and Playwright browser caches stay.
