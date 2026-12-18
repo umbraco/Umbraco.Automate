@@ -95,11 +95,11 @@ test.describe('Feature: every step reads left to right', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('shows the rows True and False, top to bottom', async ({ umbracoAutomateUi }) => {
+    test('shows the rows True and False, top to bottom', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.exitRowLabels(stepId)).toEqual([canvasLabels.ifTrue, canvasLabels.ifFalse]);
     });
 
-    test.fixme('puts each row handle on the right edge', async ({ umbracoAutomateUi }) => {
+    test('puts each row handle on the right edge', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.handleSides(stepId, 'source')).toEqual(['right', 'right']);
     });
   });
@@ -114,11 +114,11 @@ test.describe('Feature: every step reads left to right', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('shows the rows Approved and Rejected, top to bottom', async ({ umbracoAutomateUi }) => {
+    test('shows the rows Approved and Rejected, top to bottom', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.exitRowLabels(stepId)).toEqual([canvasLabels.approved, canvasLabels.rejected]);
     });
 
-    test.fixme('puts each row handle on the right edge', async ({ umbracoAutomateUi }) => {
+    test('puts each row handle on the right edge', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.handleSides(stepId, 'source')).toEqual(['right', 'right']);
     });
   });
@@ -127,17 +127,17 @@ test.describe('Feature: every step reads left to right', () => {
     let stepId: string;
 
     test.beforeEach(async ({ automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
-      const step = automationStep(actions.forEach, 'loop', { collection: '', runParallel: false }, { x: 300, y: 100 });
+      const step = automationStep(actions.forEach, 'repeater', { collection: '', runParallel: false }, { x: 300, y: 100 });
       const seeded = await seedOneStep(umbracoAutomateApi, automateWorkspace.id, step);
-      stepId = seeded.ids.loop;
+      stepId = seeded.ids.repeater;
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('shows the rows Body and Done, top to bottom', async ({ umbracoAutomateUi }) => {
+    test('shows the rows Body and Done, top to bottom', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.exitRowLabels(stepId)).toEqual([canvasLabels.body, canvasLabels.done]);
     });
 
-    test.fixme('puts each row handle on the right edge', async ({ umbracoAutomateUi }) => {
+    test('puts each row handle on the right edge', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.handleSides(stepId, 'source')).toEqual(['right', 'right']);
     });
   });
@@ -152,11 +152,11 @@ test.describe('Feature: every step reads left to right', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('shows the rows news, blog and default, top to bottom', async ({ umbracoAutomateUi }) => {
+    test('shows the rows news, blog and default, top to bottom', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.exitRowLabels(stepId)).toEqual(['news', 'blog', 'default']);
     });
 
-    test.fixme('puts each row handle on the right edge', async ({ umbracoAutomateUi }) => {
+    test('puts each row handle on the right edge', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.handleSides(stepId, 'source')).toEqual(['right', 'right', 'right']);
     });
   });
@@ -174,7 +174,7 @@ test.describe('Feature: every step reads left to right', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('shows one row per outcome, each with its handle on the right edge', async ({ umbracoAutomateUi }) => {
+    test('shows one row per outcome, each with its handle on the right edge', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.handleSides(stepId, 'source')).toEqual(['right', 'right']);
     });
   });
@@ -192,7 +192,7 @@ test.describe('Feature: every step reads left to right', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('the line leaves from the True row', async ({ umbracoAutomateUi }) => {
+    test('the line leaves from the True row', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.edgeSourceRowLabel(ifId, targetId)).toBe(canvasLabels.ifTrue);
     });
   });
@@ -203,7 +203,7 @@ test.describe('Feature: every step reads left to right', () => {
         delay('plain', { x: 300, y: 100 }),
         automationStep(actions.if, 'branch', { conditions: { groups: [] } }, { x: 300, y: 300 }),
         automationStep(actions.requestApproval, 'approval', {}, { x: 300, y: 500 }),
-        automationStep(actions.forEach, 'loop', { collection: '', runParallel: false }, { x: 300, y: 700 }),
+        automationStep(actions.forEach, 'repeater', { collection: '', runParallel: false }, { x: 300, y: 700 }),
         switchStep('router', ['news'], { x: 300, y: 900 }),
         automationStep(actions.getContent, 'lookup', {}, { x: 300, y: 1100 })
       ];

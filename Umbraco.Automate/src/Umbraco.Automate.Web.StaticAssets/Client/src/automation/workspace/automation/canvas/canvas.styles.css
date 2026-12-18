@@ -289,23 +289,6 @@
     font-size: var(--uui-size-4, 12px);
 }
 
-/* Handle labels under the bottom handle pair (If, Approval, Container). Remove these
- * rules once no node renders a bottom source handle (the labels move onto exit rows). */
-.ua-node__handle-labels {
-    display: flex;
-    justify-content: space-around;
-    padding: var(--uui-size-space-1, 3px) var(--uui-size-space-3, 9px) var(--uui-size-space-2, 6px);
-    font-size: 10px;
-    color: var(--uui-color-text-alt, #6b7280);
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-}
-
-.ua-node__handle-label {
-    text-align: center;
-    flex: 1;
-}
-
 /* Exit rows — one per exit of a multi-exit node (Switch cases, outcomes, If, Approval, loops).
  * Cases stack as rows so the node grows downward, not sideways. Each row carries its source
  * handle on the node's inline-end edge and its "+" just past it. The row class is still named
@@ -334,15 +317,6 @@
     text-overflow: ellipsis;
     font-size: var(--uui-size-4, 12px);
     color: var(--uui-color-text-alt, #6b7280);
-}
-
-/* Variant class on a row's "+". The default placement is now identical, so this is redundant;
- * the class stays on the markup until the last legacy node is converted. */
-.ua-node__add-action--right {
-    top: 50%;
-    bottom: auto;
-    inset-inline-end: -28px;
-    transform: translateY(-50%);
 }
 
 /* Edge label */

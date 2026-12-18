@@ -26,19 +26,19 @@ test.describe('Feature: new labels are localized', () => {
 
     test.beforeEach(async ({ automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
       // No canvas state, so the old-layout notice shows too.
-      const loop = automationStep(actions.forEach, 'loop', { collection: '', runParallel: false }, { x: 250, y: 200 });
+      const loop = automationStep(actions.forEach, 'repeater', { collection: '', runParallel: false }, { x: 250, y: 200 });
       const id = await umbracoAutomateApi.automations.create(uniqueName('Canvas localization'), automateWorkspace.id, {
         trigger: manualTrigger(),
         steps: [loop],
         connections: [automationConnection('trigger', loop)]
       });
-      loopId = umbracoAutomateApi.automations.stepByAlias(await umbracoAutomateApi.automations.getById(id), 'loop').id;
+      loopId = umbracoAutomateApi.automations.stepByAlias(await umbracoAutomateApi.automations.getById(id), 'repeater').id;
       await umbracoUi.goToBackOffice();
       await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
       await umbracoAutomateUi.automate.waitForCanvas();
     });
 
-    test.fixme('the Body and Done rows show their English text', async ({ umbracoAutomateUi }) => {
+    test('the Body and Done rows show their English text', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.exitRowLabels(loopId)).toEqual([canvasLabels.body, canvasLabels.done]);
     });
 

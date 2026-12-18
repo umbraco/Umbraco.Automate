@@ -163,6 +163,8 @@ export default {
         urlLoadFailed: "Could not load the webhook URL.",
     },
     uaCanvas: {
+        exitBody: "Body",
+        exitDone: "Done",
         nodeDeleteConfirm: (label: string) =>
             `Are you sure you want to delete "${label}"?`,
     },
