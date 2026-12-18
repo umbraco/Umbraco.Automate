@@ -90,7 +90,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
   Acceptance: LTR-6 AC1–AC7 and LTR-9 AC1 go green.
   depends-on: T9, T11. parallel-group: E
 
-- [ ] **T13** - story: LTR-8 (AC1–AC4). `run/workspace/run/views/run-canvas-view.element.ts` passes the direction through and stays read-only: no Tidy up, no notice, no "+". Saved positions only, never tidied. Matches `mockups/run-view-ltr.png`.
+- [x] **T13** - story: LTR-8 (AC1–AC4). `run/workspace/run/views/run-canvas-view.element.ts` passes the direction through and stays read-only: no Tidy up, no notice, no "+". Saved positions only, never tidied. Matches `mockups/run-view-ltr.png`.
   Acceptance: LTR-8 AC1–AC4 go green.
   depends-on: T9. parallel-group: E
 
