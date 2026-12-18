@@ -118,10 +118,10 @@ Trigger event dispatch and WorkflowCore's internal work queue are powered by a *
 |-----------|-------------|
 | Outbox persistence | Single `umbracoAutomateOutbox` table via EF Core |
 | Retry with backoff | Exponential backoff (`BaseRetryDelay * 2^retryCount`), configurable max retries |
-| Dead-lettering | Messages exceeding max retries are marked `DeadLettered` for inspection |
+| Dead-lettering | Messages exceeding max retries are marked `DeadLettered` for inspection, then removed after `DeadLetteredRetention` |
 | Multi-instance safety | Optimistic concurrency via `ClaimedByInstance` column + stale claim recovery |
 | Stale claim recovery | Claims older than `StaleClaimThreshold` are released for reprocessing |
-| Cleanup | Completed messages purged after configurable retention period |
+| Cleanup | Completed and dead-lettered messages purged after their own configurable retention periods (`CompletedRetention`, `DeadLetteredRetention`) |
 
 **The outbox is used for two purposes:**
 1. **Trigger dispatch** — `ITriggerDispatcher` publishes trigger events, `TriggerEventHandler` does the fan-out
@@ -138,6 +138,7 @@ The outbox is an internal implementation detail — not exposed in any public AP
 | `BaseRetryDelay` | 5s | Base delay for exponential backoff |
 | `StaleClaimThreshold` | 5min | How long before a claimed message is considered stale |
 | `CompletedRetention` | 1 day | How long completed messages are kept |
+| `DeadLetteredRetention` | 7 days | How long dead-lettered messages are kept, from their last delivery attempt (0 keeps them) |
 
 ---
 
