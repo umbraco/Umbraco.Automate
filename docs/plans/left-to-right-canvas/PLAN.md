@@ -56,7 +56,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
   Acceptance: the frontend builds; Switch and outcome rows look as they do today in LTR on the demo site.
   depends-on: none. parallel-group: A
 
-- [ ] **T7** - story: LTR-1 (AC3–AC8), LTR-9 (AC1, Body and Done). Add `canvas/nodes/NodeExitRows.tsx` (label, end-side handle, "+" per row) and move `IfNode`, `ApprovalNode`, `ContainerNode`, `SwitchNode` and `ActionOutcomeExits` onto it. Their target handles move to the start side. Handle ids don't change. Add the Body and Done keys to `lang/en.ts`; True, False, Approved and Rejected reuse `exitTrue`/`exitFalse`/`exitApproved`/`exitRejected`. Rows keep the `.ua-node__switch-case` / `.ua-node__switch-case-label` classes. In `canvas/canvas.styles.css`, delete `.ua-node__handle-labels*` and drop the `ua-node__add-action--right` class and its rule.
+- [x] **T7** - story: LTR-1 (AC3–AC8), LTR-9 (AC1, Body and Done). Add `canvas/nodes/NodeExitRows.tsx` (label, end-side handle, "+" per row) and move `IfNode`, `ApprovalNode`, `ContainerNode`, `SwitchNode` and `ActionOutcomeExits` onto it. Their target handles move to the start side. Handle ids don't change. Add the Body and Done keys to `lang/en.ts`; True, False, Approved and Rejected reuse `exitTrue`/`exitFalse`/`exitApproved`/`exitRejected`. Rows keep the `.ua-node__switch-case` / `.ua-node__switch-case-label` classes. In `canvas/canvas.styles.css`, delete `.ua-node__handle-labels*` and drop the `ua-node__add-action--right` class and its rule.
   Acceptance: LTR-1 AC3–AC8 go green, and LTR-9 AC1 for Body and Done.
   depends-on: T1, T3, T6. parallel-group: C
 
