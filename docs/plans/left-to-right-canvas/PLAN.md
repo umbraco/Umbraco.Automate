@@ -96,7 +96,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
 
 ## Wire and finish
 
-- [ ] **T14** - **wire: left-to-right canvas into the automation workspace and run view.** story: LTR-2 (AC3, AC4), LTR-4 (AC8), LTR-7 (AC1–AC6). Build the frontend and start the demo site (`/demo-site-management`). By hand, in LTR and with `dir="rtl"`: open an old automation and a new one (nothing marked changed), tidy, save, reopen, discard, insert on a line, and open a run. Time Tidy up on a 100-step automation in DevTools: it must take under 50 ms. Compare each screen with its mockup in `mockups/`.
+- [x] **T14** - **wire: left-to-right canvas into the automation workspace and run view.** story: LTR-2 (AC3, AC4), LTR-4 (AC8), LTR-7 (AC1–AC6). Build the frontend and start the demo site (`/demo-site-management`). By hand, in LTR and with `dir="rtl"`: open an old automation and a new one (nothing marked changed), tidy, save, reopen, discard, insert on a line, and open a run. Time Tidy up on a 100-step automation in DevTools: it must take under 50 ms. Compare each screen with its mockup in `mockups/`.
   Acceptance: every step above behaves as the specs say on the running demo site, with no console errors; the timing is recorded in `BUILD-LOG.md`.
   depends-on: T10, T12, T13
 
