@@ -569,6 +569,95 @@ public class TriggerEventHandlerTests
             It.IsAny<IReadOnlyList<Guid>>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_NoSavedTriggerSettings_AutomationInChain_SkipsAsCycleByDefault(bool nullSettings)
+    {
+        // An automation created through the Management API can carry `settings: {}` (or
+        // none at all). Loop protection must still apply the settings type's default
+        // (SkipOnCycle) instead of letting the automation re-trigger itself.
+        var automationId = Guid.NewGuid();
+        var automation = new AutomationBuilder()
+            .WithId(automationId)
+            .WithTrigger("umbracoAutomate.contentSaved")
+            .Build();
+        automation.Trigger!.Settings = nullSettings ? null! : [];
+
+        _automationService.Setup(s => s.GetAllAutomationsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { automation });
+
+        var body = SerializeMessage(new TriggerEventMessage
+        {
+            TriggerAlias = "umbracoAutomate.contentSaved",
+            InitiatorType = "system",
+            OutputData = JsonSerializer.Serialize(BuildContentSavedOutput(), JsonOptions.Default),
+            OriginRunId = Guid.NewGuid(),
+            OriginAutomationChain = [automationId],
+        });
+
+        await _handler.HandleAsync(body, CancellationToken.None);
+
+        VerifyNoRunStarted();
+    }
+
+    [Fact]
+    public async Task HandleAsync_SkipOnCycle_OutputNotDeserializable_StillSkipsAsCycle()
+    {
+        // The settings filter can't run on output that doesn't match the trigger's output
+        // type, but loop protection only needs the saved settings, so it must still apply.
+        var automationId = Guid.NewGuid();
+        var automation = BuildContentSavedAutomation(automationId, AutomationOriginatedEventBehavior.SkipOnCycle);
+
+        _automationService.Setup(s => s.GetAllAutomationsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { automation });
+
+        var body = SerializeMessage(new TriggerEventMessage
+        {
+            TriggerAlias = "umbracoAutomate.contentSaved",
+            InitiatorType = "system",
+            OutputData = """{"contentKey":"not-a-guid"}""",
+            OriginRunId = Guid.NewGuid(),
+            OriginAutomationChain = [automationId],
+        });
+
+        await _handler.HandleAsync(body, CancellationToken.None);
+
+        VerifyNoRunStarted();
+    }
+
+    [Fact]
+    public async Task HandleAsync_NoSavedTriggerSettings_AutomationNotInChain_Runs()
+    {
+        // The default only blocks a cycle: an event caused by another automation still
+        // starts a run, and empty settings still match every item.
+        var automation = new AutomationBuilder()
+            .WithTrigger("umbracoAutomate.contentSaved")
+            .Build();
+
+        _automationService.Setup(s => s.GetAllAutomationsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { automation });
+
+        var body = SerializeMessage(new TriggerEventMessage
+        {
+            TriggerAlias = "umbracoAutomate.contentSaved",
+            InitiatorType = "system",
+            OutputData = JsonSerializer.Serialize(BuildContentSavedOutput(), JsonOptions.Default),
+            OriginRunId = Guid.NewGuid(),
+            OriginAutomationChain = [Guid.NewGuid()],
+        });
+
+        await _handler.HandleAsync(body, CancellationToken.None);
+
+        _executor.Verify(e => e.ExecuteAsync(
+            It.IsAny<Automation>(),
+            It.IsAny<string>(),
+            It.IsAny<string?>(),
+            It.IsAny<Dictionary<string, object?>?>(),
+            It.IsAny<CancellationToken>(),
+            It.IsAny<IReadOnlyList<Guid>>()), Times.Once);
+    }
+
     [Fact]
     public async Task HandleAsync_SkipOnCycle_PingPongAtoBtoA_SkipsA()
     {
