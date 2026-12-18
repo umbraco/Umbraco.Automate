@@ -1,4 +1,4 @@
-import { css, html, customElement, state } from "@umbraco-cms/backoffice/external/lit";
+import { css, html, nothing, customElement, state } from "@umbraco-cms/backoffice/external/lit";
 import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import { UmbTextStyles } from "@umbraco-cms/backoffice/style";
 import { UMB_MODAL_MANAGER_CONTEXT, UMB_CONFIRM_MODAL } from "@umbraco-cms/backoffice/modal";
@@ -10,6 +10,7 @@ import {
     modelToNodes,
     modelToEdges,
     getContinuationSourceHandle,
+    isOldLayout,
     getOutcomeDeclaringNodeIds,
     isActionNodeType,
     ANY_RESULT_HANDLE,
@@ -82,6 +83,13 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
     @state()
     private _canvasReady = false;
 
+    /** Whether the canvas state as last loaded or saved (not the working copy) is an old layout. */
+    @state()
+    private _persistedOldLayout = false;
+
+    @state()
+    private _isNew = false;
+
     #boundEdgeFilterOpen = this.#onEdgeFilterOpen.bind(this);
 
     constructor() {
@@ -95,6 +103,16 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         this.consumeContext(UA_AUTOMATION_WORKSPACE_CONTEXT, (context) => {
             if (!context) return;
             this.#workspaceContext = context;
+            // Keyed off the persisted data so the notice outlives Tidy up and goes only on save.
+            this.observe(context.persistedData, (persisted) => {
+                // The server stores no canvas state for an automation with nothing on it, so an empty
+                // one (a new automation, reopened) has nothing to tidy and is not an old layout.
+                const hasContent = !!persisted && (!!persisted.trigger || persisted.steps.length > 0);
+                this._persistedOldLayout = hasContent && isOldLayout(this.#parseCanvasState(persisted.canvasState));
+            });
+            this.observe(context.isNew, (isNew) => {
+                this._isNew = !!isNew;
+            });
             this.observe(context.data, (model) => {
                 if (!model) return;
                 this._model = model;
@@ -817,9 +835,30 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         }
     }
 
+    #onOldLayoutTidyUp() {
+        this.shadowRoot?.querySelector("ua-automation-canvas")?.tidyUp();
+    }
+
+    #renderOldLayoutNotice() {
+        if (!this._canvasReady || this._isNew || !this._persistedOldLayout) return nothing;
+        return html`
+            <div class="old-layout-notice" data-notice="old-layout">
+                <uui-icon name="icon-info"></uui-icon>
+                <span>${this.localize.term("uaCanvas_oldLayoutNotice")}</span>
+                <uui-button
+                    look="secondary"
+                    compact
+                    data-action="tidy-up"
+                    .label=${this.localize.term("uaCanvas_tidyUp")}
+                    @click=${this.#onOldLayoutTidyUp}></uui-button>
+            </div>
+        `;
+    }
+
     override render() {
         return html`
             <div id="canvas">
+                ${this.#renderOldLayoutNotice()}
                 ${this._canvasReady
                     ? html`<ua-automation-canvas
                           .nodes=${this._nodes}
@@ -848,6 +887,30 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
             #canvas {
                 flex: 1;
                 min-height: 0;
+                position: relative;
+            }
+
+            .old-layout-notice {
+                position: absolute;
+                top: var(--uui-size-space-4);
+                left: 50%;
+                transform: translateX(-50%);
+                z-index: 5;
+                display: flex;
+                align-items: center;
+                gap: var(--uui-size-space-3);
+                padding-block: var(--uui-size-space-2);
+                padding-inline-start: var(--uui-size-space-4);
+                padding-inline-end: var(--uui-size-space-2);
+                background: var(--uui-color-surface);
+                border: 1px solid var(--uui-color-divider-standalone);
+                border-radius: var(--uui-border-radius);
+                box-shadow: var(--uui-shadow-depth-1);
+                white-space: nowrap;
+            }
+
+            .old-layout-notice > uui-icon {
+                color: var(--uui-color-text-alt);
             }
         `,
     ];

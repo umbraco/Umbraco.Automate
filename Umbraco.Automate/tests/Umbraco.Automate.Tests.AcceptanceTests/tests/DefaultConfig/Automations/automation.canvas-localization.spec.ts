@@ -42,7 +42,7 @@ test.describe('Feature: new labels are localized', () => {
       expect(await umbracoAutomateUi.automate.exitRowLabels(loopId)).toEqual([canvasLabels.body, canvasLabels.done]);
     });
 
-    test.fixme('the notice shows its English text', async ({ umbracoAutomateUi }) => {
+    test('the notice shows its English text', async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.oldLayoutNotice()).toContainText(canvasLabels.oldLayoutNotice);
     });
 

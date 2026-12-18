@@ -375,11 +375,11 @@ test.describe('Feature: old layouts offer Tidy up', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('the canvas shows the old-layout notice', async ({ umbracoAutomateUi }) => {
+    test('the canvas shows the old-layout notice', async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.oldLayoutNotice()).toContainText(canvasLabels.oldLayoutNotice);
     });
 
-    test.fixme('the notice has a Tidy up button', async ({ umbracoAutomateUi }) => {
+    test('the notice has a Tidy up button', async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.oldLayoutTidyUpButton()).toBeVisible();
     });
   });
@@ -400,7 +400,7 @@ test.describe('Feature: old layouts offer Tidy up', () => {
       fromControl = await umbracoAutomateUi.automate.nodeFlowPositions();
     });
 
-    test.fixme('the automation is tidied as with the Tidy up control', async () => {
+    test('the automation is tidied as with the Tidy up control', async () => {
       expect(fromNotice).toEqual(fromControl);
     });
   });
@@ -413,7 +413,7 @@ test.describe('Feature: old layouts offer Tidy up', () => {
       await umbracoAutomateUi.automate.clickOldLayoutTidyUp();
     });
 
-    test.fixme('the notice is still shown after Tidy up', async ({ umbracoAutomateUi }) => {
+    test('the notice is still shown after Tidy up', async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.oldLayoutNotice()).toBeVisible();
     });
   });
@@ -429,7 +429,7 @@ test.describe('Feature: old layouts offer Tidy up', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('no notice is shown after a save without tidying', async ({ umbracoAutomateUi }) => {
+    test('no notice is shown after a save without tidying', async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.oldLayoutNotice()).toHaveCount(0);
     });
   });
@@ -441,7 +441,7 @@ test.describe('Feature: old layouts offer Tidy up', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('the old-layout notice is shown for an empty canvas state', async ({ umbracoAutomateUi }) => {
+    test('the old-layout notice is shown for an empty canvas state', async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.oldLayoutNotice()).toBeVisible();
     });
   });
@@ -458,7 +458,29 @@ test.describe('Feature: old layouts offer Tidy up', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, created.id);
     });
 
-    test.fixme('no notice is shown after reopening', async ({ umbracoAutomateUi }) => {
+    test('no notice is shown after reopening', async ({ umbracoAutomateUi }) => {
+      await expect(umbracoAutomateUi.automate.oldLayoutNotice()).toHaveCount(0);
+    });
+  });
+
+  test.describe('Scenario: a canvas save writes the layout marker', () => {
+    let id: string;
+
+    test.beforeEach(async ({ automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
+      // The server keeps no canvas state for an automation with no trigger or steps, so this one has content.
+      const { steps, connections } = chain(2);
+      id = (await seed(umbracoAutomateApi, automateWorkspace.id, steps, connections, '')).id;
+      await openCanvas(umbracoUi, umbracoAutomateUi, id);
+      await umbracoAutomateUi.automate.enterName(uniqueName('Canvas Tidy up saved'));
+      await umbracoAutomateUi.automate.clickSave();
+    });
+
+    test('the saved canvas state carries the horizontal marker', async ({ umbracoAutomateApi }) => {
+      await expect.poll(async () => JSON.parse((await umbracoAutomateApi.automations.getById(id)).canvasState ?? 'null')?.layout).toBe('horizontal');
+    });
+
+    test('no notice is shown after reopening', async ({ umbracoUi, umbracoAutomateUi }) => {
+      await openCanvas(umbracoUi, umbracoAutomateUi, id);
       await expect(umbracoAutomateUi.automate.oldLayoutNotice()).toHaveCount(0);
     });
   });
@@ -470,7 +492,7 @@ test.describe('Feature: old layouts offer Tidy up', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('the notice has no close button', async ({ umbracoAutomateUi }) => {
+    test('the notice has no close button', async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.oldLayoutNotice().getByRole('button')).toHaveCount(1);
     });
   });

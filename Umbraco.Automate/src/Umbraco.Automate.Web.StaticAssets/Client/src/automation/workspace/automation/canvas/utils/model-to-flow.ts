@@ -7,6 +7,7 @@ import type {
 import type { UaStepOutcome } from "../../../../../catalogue/types.js";
 import type { CanvasDirection, CanvasState, CatalogueLookupEntry, TriggerNodeData, ActionNodeData } from "../types.js";
 import { toFlowPosition } from "./logical-space.js";
+import { HORIZONTAL_LAYOUT } from "./layout-marker.js";
 
 const TRIGGER_NODE_ID = "__trigger__";
 const DEFAULT_TRIGGER_POSITION = { x: 250, y: 50 };
@@ -118,7 +119,24 @@ export function getContinuationSourceHandle(
  * `"layout": "horizontal"` marker that every save from the left-to-right canvas writes.
  */
 export function isOldLayout(canvasState: CanvasState | null | undefined): boolean {
-    return canvasState?.layout !== "horizontal";
+    return canvasState?.layout !== HORIZONTAL_LAYOUT;
+}
+
+/**
+ * Returns the saved canvas state JSON carrying the left-to-right layout marker, or null when it
+ * already does. Anything that isn't a JSON object (empty, unparsable, null, an array) is replaced
+ * by an object holding just the marker, as the canvas does when it saves.
+ */
+export function withHorizontalLayout(json: string | null | undefined): string | null {
+    let state: CanvasState | Record<string, never> = {};
+    try {
+        const parsed: unknown = json ? JSON.parse(json) : null;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) state = parsed as CanvasState;
+    } catch {
+        // An unreadable state is replaced.
+    }
+    if (state.layout === HORIZONTAL_LAYOUT) return null;
+    return JSON.stringify({ ...state, layout: HORIZONTAL_LAYOUT });
 }
 
 /**

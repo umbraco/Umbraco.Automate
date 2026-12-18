@@ -6,6 +6,7 @@ import type {
 } from "../../../../../api/types.gen.js";
 import type { CanvasDirection, CanvasState, TriggerNodeData, ActionNodeData } from "../types.js";
 import { toLogicalPosition } from "./logical-space.js";
+import { HORIZONTAL_LAYOUT } from "./layout-marker.js";
 import { ANY_RESULT_HANDLE, TRIGGER_NODE_ID } from "./model-to-flow.js";
 
 /** The inverse of `toFlowNodes`: React Flow positions back to the saved (logical) ones. */
@@ -82,7 +83,7 @@ export function flowToCanvasState(
 ): CanvasState {
     const triggerNode = nodes.find((n) => n.id === TRIGGER_NODE_ID);
     return {
-        layout: "horizontal",
+        layout: HORIZONTAL_LAYOUT,
         viewport,
         triggerPosition: triggerNode
             ? { x: triggerNode.position.x, y: triggerNode.position.y }
