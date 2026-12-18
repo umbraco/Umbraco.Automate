@@ -65,11 +65,11 @@ test.describe('Feature: every step reads left to right', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('the input handle is on the left edge', async ({ umbracoAutomateUi }) => {
+    test('the input handle is on the left edge', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.handleSide(stepId, 'target')).toBe('left');
     });
 
-    test.fixme('the output handle is on the right edge', async ({ umbracoAutomateUi }) => {
+    test('the output handle is on the right edge', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.handleSide(stepId, 'source')).toBe('right');
     });
   });
@@ -80,7 +80,7 @@ test.describe('Feature: every step reads left to right', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
     });
 
-    test.fixme('the trigger output handle is on the right edge', async ({ umbracoAutomateUi }) => {
+    test('the trigger output handle is on the right edge', async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.triggerHandleSide()).toBe('right');
     });
   });
@@ -216,7 +216,7 @@ test.describe('Feature: every step reads left to right', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, id);
     });
 
-    test.fixme('no handle sits on a top or bottom edge', async ({ umbracoAutomateUi }) => {
+    test('no handle sits on a top or bottom edge', async ({ umbracoAutomateUi }) => {
       const sides = await umbracoAutomateUi.automate.allHandleSides();
       expect(sides.filter((side: string) => side === 'top' || side === 'bottom')).toEqual([]);
     });

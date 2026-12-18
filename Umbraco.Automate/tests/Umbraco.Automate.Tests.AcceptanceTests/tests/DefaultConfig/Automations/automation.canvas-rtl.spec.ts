@@ -76,11 +76,11 @@ test.describe('Feature: the canvas mirrors for right-to-left languages', () => {
       await openCanvas(umbracoUi, umbracoAutomateUi, id);
     });
 
-    test.fixme("the If step's input handle is on its right edge", async ({ umbracoAutomateUi }) => {
+    test("the If step's input handle is on its right edge", async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.handleSide(ifId, 'target')).toBe('right');
     });
 
-    test.fixme("the If step's True and False handles are on its left edge", async ({ umbracoAutomateUi }) => {
+    test("the If step's True and False handles are on its left edge", async ({ umbracoAutomateUi }) => {
       expect(await umbracoAutomateUi.automate.handleSides(ifId, 'source')).toEqual(['left', 'left']);
     });
   });
