@@ -225,13 +225,20 @@
     color: var(--uui-color-text-alt, #6b7280);
     cursor: pointer;
     opacity: 0;
-    transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    /* Invisible means unclickable too: it sits in the gap where an edge's toolbar renders. The
+     * delay keeps it clickable for a moment after the pointer leaves the node, so the pointer can
+     * cross the few pixels between the node and the button. */
+    pointer-events: none;
+    transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease, pointer-events 0s linear 0.3s;
+    transition-behavior: allow-discrete;
     z-index: 5;
 }
 
 .ua-node:hover .ua-node__add-action,
 .ua-node__add-action:focus-visible {
     opacity: 1;
+    pointer-events: auto;
+    transition-delay: 0s;
 }
 
 .ua-node__add-action:hover {
@@ -315,16 +322,16 @@
     white-space: nowrap;
 }
 
-/* Edge action-bar — show on edge hover/select */
+/* Edge action-bar — shown from React state (edge hovered/selected, or the bar itself hovered/focused) */
 .ua-edge__actions {
+    /* Above every node: React Flow raises a selected node to z 1000 (plus one per level of nesting),
+       and an equal z-index loses to the later node layer. Hidden bars take no pointer events. */
+    z-index: 2000;
     opacity: 0;
     transition: opacity 120ms ease;
 }
 
-.react-flow__edge:hover .ua-edge__actions,
-.react-flow__edge.selected .ua-edge__actions,
-.ua-edge__actions:hover,
-.ua-edge__actions:focus-within {
+.ua-edge__actions--visible {
     opacity: 1;
 }
 

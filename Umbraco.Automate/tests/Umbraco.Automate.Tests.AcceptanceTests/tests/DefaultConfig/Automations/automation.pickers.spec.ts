@@ -40,7 +40,7 @@ test.describe('Picker search focus', () => {
 
     // Act — open the picker and, once the catalogue has loaded, type without clicking the box.
     // A query entered while it is still loading is overwritten by the loaded list.
-    await umbracoAutomateUi.automate.addActionButton(AutomateUiHelper.triggerNodeId).click({ force: true });
+    await umbracoAutomateUi.automate.clickAddAction(AutomateUiHelper.triggerNodeId);
     await expect(umbracoAutomateUi.automate.pickerItem(delayName)).toBeVisible();
     await page.keyboard.type(logName);
 

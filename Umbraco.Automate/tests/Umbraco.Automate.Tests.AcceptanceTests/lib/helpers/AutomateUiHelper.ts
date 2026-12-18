@@ -1093,13 +1093,19 @@ export class AutomateUiHelper {
     return this.canvasNode(stepId).getByRole('button', { name: label, exact: true });
   }
 
+  /* Presses a node's "+". It ignores the pointer until its node is hovered, as for a person. */
+  async clickAddAction(stepId: string, branch?: string) {
+    await this.canvasNode(stepId).hover();
+    await this.addActionButton(stepId, branch).click();
+  }
+
   /**
    * Adds an action from a node's own "Add action" button and chooses it in the picker. `branch`
    * targets a branching node's outcome, e.g. "approved" or "body", which renders as
    * "Add action — approved". Follow with `submitNodeSettings()`, or the step is rolled back.
    */
   async addActionFromNode(stepId: string, actionName: string, branch?: string) {
-    await this.addActionButton(stepId, branch).click({ force: true });
+    await this.clickAddAction(stepId, branch);
     await this.chooseActionInPicker(actionName);
   }
 
@@ -1210,22 +1216,27 @@ export class AutomateUiHelper {
   /**
    * Presses "Insert action" on one line's toolbar, which opens the action picker to insert a step
    * onto that line. Follow with `chooseActionInPicker()` and the step's settings.
-   *
-   * A line's toolbar renders outside the line, with nothing tying the two together, so the toolbar
-   * is the one centred nearest the line's midpoint.
    */
-  async clickEdgeInsert(sourceStepId: string, targetStepId: string) {
-    const middle = await this.pointOnEdge(sourceStepId, targetStepId, 0.5);
-    const toolbars = this.page.locator('.ua-edge__actions');
-    const centres = await toolbars.evaluateAll((els) =>
-      els.map((el) => {
-        const box = el.getBoundingClientRect();
-        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-      })
-    );
-    const distances = centres.map((c) => Math.hypot(c.x - middle.x, c.y - middle.y));
-    const nearest = distances.indexOf(Math.min(...distances));
-    await toolbars.nth(nearest).getByRole('button', { name: 'Insert action', exact: true }).click({ force: true });
+  async clickEdgeInsert(sourceStepId: string, targetStepId: string, fraction: number = 0.5) {
+    await this.clickEdgeToolbarButton(sourceStepId, targetStepId, 'Insert action', fraction);
+  }
+
+  /**
+   * Presses one button ("Insert action", "Add filter", "Delete connection") on a line's toolbar.
+   *
+   * A line's toolbar renders outside the line, with nothing tying the two together, so hovering the
+   * line (at `fraction` of the way along it, the midpoint by default) shows its toolbar and the
+   * visible one is the one pressed.
+   */
+  async clickEdgeToolbarButton(sourceStepId: string, targetStepId: string, name: string, fraction: number = 0.5) {
+    const point = await this.pointOnEdge(sourceStepId, targetStepId, fraction);
+    // A real pointer click: Playwright fails it if a handle or another element covers the button.
+    await this.page.mouse.move(point.x, point.y);
+    // The toolbar is opacity 0 (and inert) until the line is hovered; Playwright counts opacity 0 as
+    // visible, so wait for the one that is actually shown.
+    const toolbar = this.page.locator('.ua-edge__actions--visible');
+    await expect(toolbar).toHaveCount(1);
+    await toolbar.getByRole('button', { name, exact: true }).click();
   }
 
   /* The source handles of a node: its exits, whichever side they are on. */

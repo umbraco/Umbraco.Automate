@@ -17,6 +17,8 @@ export interface Rect extends Point {
 /** Fallbacks for nodes React Flow has not measured yet (within the node min/max width in canvas.styles.css). */
 export const DEFAULT_NODE_WIDTH = 240;
 export const DEFAULT_NODE_HEIGHT = 100;
+/** Width a freshly added step renders at: the node max-width in canvas.styles.css (a new step has no measured size yet). */
+export const NEW_NODE_WIDTH = 280;
 /** Height of a node about to be added and not yet rendered, measured from a rendered Delay/action node (114 px). */
 export const NEW_NODE_HEIGHT = 114;
 export const NEW_NODE_GAP = 40;

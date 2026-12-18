@@ -22,8 +22,10 @@ import {
     DEFAULT_NODE_HEIGHT,
     DEFAULT_NODE_WIDTH,
     NEW_NODE_GAP,
+    NEW_NODE_WIDTH,
     findFreePosition,
 } from "../canvas/utils/placement.js";
+import { COLUMN_GAP } from "../canvas/utils/layout.js";
 import { flowToSteps, flowToConnections, flowToCanvasState, flowToTrigger } from "../canvas/utils/flow-to-model.js";
 import type { CanvasState, CanvasChangeDetail, CatalogueLookupEntry, AddNodeRequestDetail, NodeSettingsOpenDetail, NodeDeleteRequestDetail, EdgeFilterOpenDetail } from "../canvas/types.js";
 import { UA_NODE_PICKER_MODAL } from "../../../../catalogue/modals/node-picker/node-picker-modal.token.js";
@@ -46,7 +48,6 @@ import "../canvas/ua-automation-canvas.element.js";
  * the tallest freshly-added node (a container or branching step with its bottom handles).
  */
 const INSERTED_NODE_HEIGHT = 140;
-const INSERTED_NODE_GAP = 60;
 
 @customElement("ua-automation-workflow-workspace-view")
 export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
@@ -503,10 +504,14 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
                 connectionBinding: null,
                 settings: {},
                 inputMappings: {},
-                // From the "+" button, a connected-handle insert takes the existing target's slot
-                // (the target and everything below it shift down to make room). A drag dropped on
-                // the pane keeps the position the user chose.
-                position: (event.detail.autoPosition ? connectedInsert?.targetPosition : undefined) ?? event.detail.position,
+                // An insert into an existing connection (a line's Insert button, or "+" on a
+                // connected output) takes the existing target's slot; the target and everything
+                // after it shift along the flow to make room. A drag dropped on the pane keeps the
+                // position the user chose.
+                position:
+                    this.#targetSlot(event.detail.insertBetween)
+                    ?? (event.detail.autoPosition ? connectedInsert?.targetPosition : undefined)
+                    ?? event.detail.position,
                 errorBehavior: "Terminate" as const,
                 retryInterval: null,
                 maxRetries: null,
@@ -594,6 +599,12 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         }
     }
 
+    /** The saved (logical) position of the step an edge insert lands in front of. */
+    #targetSlot(insertBetween: AddNodeRequestDetail["insertBetween"]): { x: number; y: number } | undefined {
+        const target = this._model?.steps.find((s) => s.id === insertBetween?.targetStepId);
+        return target ? { x: target.position.x, y: target.position.y } : undefined;
+    }
+
     /** "Any result" is a display-only handle; the saved unnamed connection has a null handle. */
     #normaliseInsertBetween(
         insertBetween: AddNodeRequestDetail["insertBetween"],
@@ -662,10 +673,11 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
     }
 
     /**
-     * Makes room for a step spliced into an existing connection. The new step is placed at the
-     * connection's midpoint, which is usually closer to the downstream step than a node is tall,
-     * so the downstream step and everything reachable from it move down together until it sits
-     * below the new step. Nodes upstream of the insert point never move.
+     * Makes room for a step spliced into an existing connection. The new step takes the
+     * downstream step's slot, so the downstream step and everything reachable from it move along
+     * the flow together until it sits a column gap after the new step (sized as a rendered node,
+     * so the gap matches Tidy up's). Positions are logical, so x grows along the flow in
+     * both directions. Nodes upstream of the insert point never move.
      */
     #shiftDownstreamSteps(
         steps: StepConfigurationModel[],
@@ -677,8 +689,8 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         const downstreamStep = steps.find((s) => s.id === downstreamStepId);
         if (!downstreamStep) return steps;
 
-        const requiredTop = insertedStep.position.y + INSERTED_NODE_HEIGHT + INSERTED_NODE_GAP;
-        const shift = requiredTop - downstreamStep.position.y;
+        const requiredStart = insertedStep.position.x + NEW_NODE_WIDTH + COLUMN_GAP;
+        const shift = requiredStart - downstreamStep.position.x;
         if (shift <= 0) return steps;
 
         // Walk from the downstream step. The inserted step and the step it was inserted after are
@@ -696,7 +708,7 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         }
 
         return steps.map((s) =>
-            toShift.has(s.id) ? { ...s, position: { ...s.position, y: s.position.y + shift } } : s,
+            toShift.has(s.id) ? { ...s, position: { ...s.position, x: s.position.x + shift } } : s,
         );
     }
 
@@ -733,9 +745,9 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
     }
 
     /**
-     * Nudges a spliced-in step sideways until it clears every other step. An edge insert lands at
+     * Nudges a spliced-in step down until it clears every other step. An edge insert lands at
      * the connection's midpoint, which can sit on a sibling branch, and the downstream shift only
-     * moves steps below it. Saved positions carry no measured size, so default sizes are used.
+     * moves steps after it along the flow. Saved positions carry no measured size, so default sizes are used.
      */
     #moveClearOfOtherSteps(steps: StepConfigurationModel[], stepId: string): StepConfigurationModel[] {
         const step = steps.find((s) => s.id === stepId);
@@ -747,7 +759,7 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         const position = findFreePosition(
             step.position,
             { width: DEFAULT_NODE_WIDTH, height: INSERTED_NODE_HEIGHT },
-            { x: DEFAULT_NODE_WIDTH + NEW_NODE_GAP, y: 0 },
+            { x: 0, y: INSERTED_NODE_HEIGHT + NEW_NODE_GAP },
             obstacles,
         );
         if (position.x === step.position.x && position.y === step.position.y) return steps;

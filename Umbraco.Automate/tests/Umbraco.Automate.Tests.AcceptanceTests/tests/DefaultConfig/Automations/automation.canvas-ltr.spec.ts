@@ -412,11 +412,16 @@ test.describe('Feature: new steps land along the flow', () => {
   test.describe('Scenario: inserting into a line moves later steps right', () => {
     let before: any;
     let after: any;
+    let rectA: any;
+    let rectBBefore: any;
+    let rectNew: any;
+    let rectBAfter: any;
+    let overlapsWithNewStep: string[];
 
     test.beforeEach(async ({ automateServiceAccountWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
       const a = delay('a', { x: 300, y: 100 });
-      const b = delay('b', { x: 620, y: 100 });
-      const c = delay('c', { x: 940, y: 100 });
+      const b = delay('b', { x: 660, y: 100 });
+      const c = delay('c', { x: 1020, y: 100 });
       const id = await umbracoAutomateApi.automations.create(uniqueName('Canvas LTR insert'), automateServiceAccountWorkspace.id, {
         trigger: manualTrigger(),
         steps: [a, b, c],
@@ -426,23 +431,86 @@ test.describe('Feature: new steps land along the flow', () => {
       before = await umbracoAutomateApi.automations.getById(id);
       const ids = Object.fromEntries(before.steps.map((s: any) => [s.alias, s.id]));
       await openCanvas(umbracoUi, umbracoAutomateUi, id);
+      rectA = await umbracoAutomateUi.automate.nodeFlowRect(ids.a);
+      rectBBefore = await umbracoAutomateUi.automate.nodeFlowRect(ids.b);
       await umbracoAutomateUi.automate.clickEdgeInsert(ids.a, ids.b);
       await umbracoAutomateUi.automate.chooseActionInPicker(await umbracoAutomateApi.catalogue.getStepTypeName(actions.delay));
-      ({ after } = await addDelayAndSave(umbracoAutomateUi, umbracoAutomateApi, id, before));
+      let added: any;
+      ({ after, added } = await addDelayAndSave(umbracoAutomateUi, umbracoAutomateApi, id, before));
+      rectNew = await umbracoAutomateUi.automate.nodeFlowRect(added.id);
+      rectBAfter = await umbracoAutomateUi.automate.nodeFlowRect(ids.b);
+      overlapsWithNewStep = (await umbracoAutomateUi.automate.overlappingNodes()).filter((pair) => pair.includes(added.id));
     });
 
     const position = (automation: any, alias: string) => automation.steps.find((s: any) => s.alias === alias).position;
 
-    test.fixme('B moves to the right', async () => {
+    test('B moves to the right', async () => {
       expect(position(after, 'b').x).toBeGreaterThan(position(before, 'b').x);
     });
 
-    test.fixme('C moves to the right', async () => {
+    test('C moves to the right', async () => {
       expect(position(after, 'c').x).toBeGreaterThan(position(before, 'c').x);
     });
 
-    test.fixme('neither B nor C moves down', async () => {
+    test('neither B nor C moves down', async () => {
       expect([position(after, 'b').y, position(after, 'c').y]).toEqual([position(before, 'b').y, position(before, 'c').y]);
+    });
+
+    test('the new step is level with where B was', async () => {
+      expect(rectNew.y).toBeCloseTo(rectBBefore.y, 0);
+    });
+
+    test("the new step sits to the right of A's right edge", async () => {
+      expect(rectNew.x).toBeGreaterThanOrEqual(rectA.x + rectA.width);
+    });
+
+    test("the new step sits to the left of B's new left edge", async () => {
+      expect(rectNew.x + rectNew.width).toBeLessThanOrEqual(rectBAfter.x);
+    });
+
+    test('the new step overlaps no other step', async () => {
+      expect(overlapsWithNewStep).toEqual([]);
+    });
+  });
+
+  test.describe('Scenario: inserting into a line after Tidy up', () => {
+    let rectA: any;
+    let rectNew: any;
+    let rectBAfter: any;
+    let overlapsWithNewStep: string[];
+
+    test.beforeEach(async ({ automateServiceAccountWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
+      const a = delay('a', { x: 300, y: 100 });
+      const b = delay('b', { x: 400, y: 400 });
+      const id = await umbracoAutomateApi.automations.create(uniqueName('Canvas LTR tidy insert'), automateServiceAccountWorkspace.id, {
+        trigger: manualTrigger(),
+        steps: [a, b],
+        connections: [automationConnection('trigger', a), automationConnection(a, b)],
+        canvasState: horizontalCanvasState()
+      });
+      const before = await umbracoAutomateApi.automations.getById(id);
+      const ids = Object.fromEntries(before.steps.map((s: any) => [s.alias, s.id]));
+      await openCanvas(umbracoUi, umbracoAutomateUi, id);
+      await umbracoAutomateUi.automate.tidyUp();
+      rectA = await umbracoAutomateUi.automate.nodeFlowRect(ids.a);
+      await umbracoAutomateUi.automate.clickEdgeInsert(ids.a, ids.b);
+      await umbracoAutomateUi.automate.chooseActionInPicker(await umbracoAutomateApi.catalogue.getStepTypeName(actions.delay));
+      const { added } = await addDelayAndSave(umbracoAutomateUi, umbracoAutomateApi, id, before);
+      rectNew = await umbracoAutomateUi.automate.nodeFlowRect(added.id);
+      rectBAfter = await umbracoAutomateUi.automate.nodeFlowRect(ids.b);
+      overlapsWithNewStep = (await umbracoAutomateUi.automate.overlappingNodes()).filter((pair) => pair.includes(added.id));
+    });
+
+    test('the new step sits to the right of A', async () => {
+      expect(rectNew.x).toBeGreaterThanOrEqual(rectA.x + rectA.width);
+    });
+
+    test('B sits to the right of the new step', async () => {
+      expect(rectBAfter.x).toBeGreaterThanOrEqual(rectNew.x + rectNew.width);
+    });
+
+    test('the new step overlaps no other step', async () => {
+      expect(overlapsWithNewStep).toEqual([]);
     });
   });
 
@@ -461,6 +529,63 @@ test.describe('Feature: new steps land along the flow', () => {
 
     test("the step's top-left corner is at the drop point", async () => {
       expect(Math.hypot(addedRect.x - drop.x, addedRect.y - drop.y)).toBeLessThanOrEqual(2);
+    });
+  });
+  test.describe('Scenario: using the toolbar of a short line next to a selected step', () => {
+    let lineIds: string[];
+
+    test.beforeEach(async ({ automateServiceAccountWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
+      // A gap of about 40px, so the toolbar centred on the line overlaps both steps.
+      const a = delay('a', { x: 300, y: 100 });
+      const b = delay('b', { x: 630, y: 100 });
+      const id = await umbracoAutomateApi.automations.create(uniqueName('Canvas LTR short line'), automateServiceAccountWorkspace.id, {
+        trigger: manualTrigger(),
+        steps: [a, b],
+        connections: [automationConnection('trigger', a), automationConnection(a, b)],
+        canvasState: horizontalCanvasState()
+      });
+      const saved = await umbracoAutomateApi.automations.getById(id);
+      const ids = Object.fromEntries(saved.steps.map((s: any) => [s.alias, s.id]));
+      await openCanvas(umbracoUi, umbracoAutomateUi, id);
+      // A selected step is raised above the others, and must not cover the toolbar's end nearest it.
+      // Hovered near that step, clear of the "+" button on the end of the previous step.
+      await umbracoAutomateUi.automate.selectCanvasNode(ids.b);
+      await umbracoAutomateUi.automate.clickEdgeToolbarButton(ids.a, ids.b, 'Delete connection', 0.8);
+      lineIds = [ids.a, ids.b];
+    });
+
+    test('the line is deleted', async ({ umbracoAutomateUi }) => {
+      await expect(umbracoAutomateUi.automate.canvasEdge(lineIds[0], lineIds[1])).toHaveCount(0);
+    });
+  });
+
+  test.describe('Scenario: dragging a new line from a step whose line is hovered near its start', () => {
+    let before: any;
+    let after: any;
+
+    test.beforeEach(async ({ automateServiceAccountWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
+      const a = delay('a', { x: 300, y: 100 });
+      const b = delay('b', { x: 900, y: 100 });
+      const id = await umbracoAutomateApi.automations.create(uniqueName('Canvas LTR handle clear'), automateServiceAccountWorkspace.id, {
+        trigger: manualTrigger(),
+        steps: [a, b],
+        connections: [automationConnection('trigger', a), automationConnection(a, b)],
+        canvasState: horizontalCanvasState()
+      });
+      before = await umbracoAutomateApi.automations.getById(id);
+      const ids = Object.fromEntries(before.steps.map((s: any) => [s.alias, s.id]));
+      await openCanvas(umbracoUi, umbracoAutomateUi, id);
+      // Meet the line 20px from A's exit: the toolbar opens there and must leave the handle free.
+      const handle = await umbracoAutomateUi.automate.canvasHandle(ids.a, 'source').first().boundingBox();
+      await umbracoAutomateUi.page.mouse.move(handle!.x + handle!.width / 2 + 20, handle!.y + handle!.height / 2);
+      await expect(umbracoAutomateUi.page.locator('.ua-edge__actions--visible')).toHaveCount(1);
+      await umbracoAutomateUi.automate.dropNewStepOnPane(ids.a, undefined, { x: 700, y: 440 });
+      await umbracoAutomateUi.automate.chooseActionInPicker(await umbracoAutomateApi.catalogue.getStepTypeName(actions.delay));
+      ({ after } = await addDelayAndSave(umbracoAutomateUi, umbracoAutomateApi, id, before));
+    });
+
+    test('a step is added', async () => {
+      expect(after.steps.length).toBe(before.steps.length + 1);
     });
   });
 });

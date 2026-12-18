@@ -150,7 +150,7 @@ AC3 — A second branch from Parallel's Body
 AC4 — Inserting into a line moves later steps right
   Given an automation with the steps A, then B, then C in a row
   When  I insert a new step on the line between A and B
-  Then  B and C move to the right to make room, and neither moves down
+  Then  the new step takes the place of B, and B and C move to the right to make room, and neither moves down
 
 AC5 — Dropping a line on empty canvas
   Given an automation with a Log message step

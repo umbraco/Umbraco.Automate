@@ -310,7 +310,7 @@ test.describe('Automation canvas', () => {
     // Act
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
     await umbracoAutomateUi.automate.waitForCanvas();
-    await umbracoAutomateUi.automate.addActionButton(AutomateUiHelper.triggerNodeId).click({ force: true });
+    await umbracoAutomateUi.automate.clickAddAction(AutomateUiHelper.triggerNodeId);
     await umbracoAutomateUi.automate.searchPicker(slackAction.name);
 
     // Assert — still listed, disabled, and the description is replaced by a reason naming the
@@ -355,7 +355,7 @@ test.describe('Automation canvas', () => {
       // Act
       await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
       await umbracoAutomateUi.automate.waitForCanvas();
-      await umbracoAutomateUi.automate.addActionButton(AutomateUiHelper.triggerNodeId).click({ force: true });
+      await umbracoAutomateUi.automate.clickAddAction(AutomateUiHelper.triggerNodeId);
       await umbracoAutomateUi.automate.searchPicker(slackAction.name);
 
       // Assert
