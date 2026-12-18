@@ -164,6 +164,7 @@ internal sealed class TriggerEventHandler : IMessageHandler
             // The resolved settings are kept so the filter can be re-applied if a dispatch
             // authoriser later narrows the output (see below).
             var triggerSettings = executionAutomation.Trigger?.Settings;
+            var hasSavedSettings = triggerSettings is { Count: > 0 };
             var settingsFilterApplied = false;
             object? resolvedSettings = null;
             if (trigger is not null
@@ -176,47 +177,34 @@ internal sealed class TriggerEventHandler : IMessageHandler
                     typedOutputAttempted = true;
                 }
 
-                if (typedOutput is not null)
+                settingsFilterApplied = typedOutput is not null;
+
+                // Resolved even when the output didn't deserialize if the event came from an
+                // automation: the origin check below needs the settings, not the output.
+                if (settingsFilterApplied || message.OriginAutomationChain.Count > 0)
                 {
                     resolvedSettings = trigger.ResolveSettings(triggerSettings);
-
-                    // Origin-aware filtering: only relevant when the event was caused by an
-                    // automation (chain non-empty). Three postures, configured per trigger:
-                    //   - Run        : always fire
-                    //   - SkipOnCycle: skip when this automation is in the chain (direct or
-                    //                  indirect cycle); default for built-in content triggers
-                    //   - SkipAlways : skip whenever any automation caused the event
-                    if (message.OriginAutomationChain.Count > 0
-                        && resolvedSettings is IAutomationOriginatedEventBehavior behaviorConfig)
-                    {
-                        var behavior = behaviorConfig.OnAutomationOriginated;
-                        var shouldSkip = behavior switch
-                        {
-                            AutomationOriginatedEventBehavior.SkipAlways => true,
-                            AutomationOriginatedEventBehavior.SkipOnCycle =>
-                                message.OriginAutomationChain.Contains(executionAutomation.Id),
-                            _ => false,
-                        };
-
-                        if (shouldSkip)
-                        {
-                            _logger.LogDebug(
-                                "Automation {AutomationId} skipped — trigger {TriggerAlias} behavior {Behavior} blocks event from chain {Chain}",
-                                executionAutomation.Id, message.TriggerAlias, behavior,
-                                string.Join(" -> ", message.OriginAutomationChain));
-                            continue;
-                        }
-                    }
-
-                    settingsFilterApplied = true;
-                    if (!trigger.CanHandle(typedOutput, resolvedSettings))
-                    {
-                        _logger.LogDebug(
-                            "Automation {AutomationId} skipped by trigger {TriggerAlias} settings filter",
-                            executionAutomation.Id, message.TriggerAlias);
-                        continue;
-                    }
                 }
+            }
+
+            // Origin-aware filtering runs before the settings filter, whatever the saved
+            // settings hold: an automation with no saved settings (e.g. created through the
+            // Management API with `settings: {}`) still gets its trigger's default behaviour.
+            if (IsBlockedByOriginChain(message.OriginAutomationChain, trigger, hasSavedSettings, resolvedSettings, executionAutomation.Id, out var behavior))
+            {
+                _logger.LogDebug(
+                    "Automation {AutomationId} skipped — trigger {TriggerAlias} behavior {Behavior} blocks event from chain {Chain}",
+                    executionAutomation.Id, message.TriggerAlias, behavior,
+                    string.Join(" -> ", message.OriginAutomationChain));
+                continue;
+            }
+
+            if (settingsFilterApplied && !trigger!.CanHandle(typedOutput!, resolvedSettings))
+            {
+                _logger.LogDebug(
+                    "Automation {AutomationId} skipped by trigger {TriggerAlias} settings filter",
+                    executionAutomation.Id, message.TriggerAlias);
+                continue;
             }
 
             // Runtime section guard: even if the trigger was permitted at publish time,
@@ -427,6 +415,66 @@ internal sealed class TriggerEventHandler : IMessageHandler
         var user = await _serviceAccountResolver.GetServiceAccountAsync(workspaceId, cancellationToken);
         cache[workspaceId] = user;
         return user;
+    }
+
+    /// <summary>
+    /// Decides whether an automation-originated event must not start a run of this automation.
+    /// Three postures, configured per trigger through <see cref="IAutomationOriginatedEventBehavior"/>:
+    /// <list type="bullet">
+    ///   <item><c>Run</c>: always fire.</item>
+    ///   <item><c>SkipOnCycle</c>: skip when this automation is in the chain (a direct or indirect
+    ///   cycle). The default for the built-in triggers.</item>
+    ///   <item><c>SkipAlways</c>: skip whenever any automation caused the event.</item>
+    /// </list>
+    /// With no saved settings, the settings type's defaults apply, so an automation saved
+    /// without settings is still protected from re-triggering itself.
+    /// </summary>
+    private static bool IsBlockedByOriginChain(
+        IReadOnlyList<Guid> originChain,
+        ITrigger? trigger,
+        bool hasSavedSettings,
+        object? resolvedSettings,
+        Guid automationId,
+        out AutomationOriginatedEventBehavior behavior)
+    {
+        behavior = AutomationOriginatedEventBehavior.Run;
+
+        if (originChain.Count == 0)
+        {
+            return false;
+        }
+
+        var behaviorConfig = hasSavedSettings
+            ? resolvedSettings as IAutomationOriginatedEventBehavior
+            : CreateDefaultSettings(trigger?.SettingsType) as IAutomationOriginatedEventBehavior;
+
+        if (behaviorConfig is null)
+        {
+            return false;
+        }
+
+        behavior = behaviorConfig.OnAutomationOriginated;
+        return behavior switch
+        {
+            AutomationOriginatedEventBehavior.SkipAlways => true,
+            AutomationOriginatedEventBehavior.SkipOnCycle => originChain.Contains(automationId),
+            _ => false,
+        };
+    }
+
+    // A fresh instance carries the settings type's declared defaults. TriggerBase-derived
+    // triggers constrain TSettings to new(); a provider implementing ITrigger directly may
+    // not, so a settings type without a parameterless constructor gets no default.
+    private static object? CreateDefaultSettings(Type? settingsType)
+    {
+        if (settingsType is null
+            || !typeof(IAutomationOriginatedEventBehavior).IsAssignableFrom(settingsType)
+            || settingsType.GetConstructor(Type.EmptyTypes) is null)
+        {
+            return null;
+        }
+
+        return Activator.CreateInstance(settingsType);
     }
 
     private object? DeserializeTypedOutput(string? outputData, Type? outputType)
