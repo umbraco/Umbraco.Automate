@@ -86,7 +86,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
 
 ## Old layouts and the run view
 
-- [ ] **T12** - story: LTR-6 (AC1–AC7), LTR-9 (AC1, the notice). In `views/automation-workflow-workspace-view.element.ts`, show the notice ("This automation is laid out top to bottom." from `uaCanvas_oldLayoutNotice`, with a Tidy up button that calls `tidyUp()`) when `isOldLayout()` is true for the **persisted** canvas state, so it stays until a save. No close button. Hidden when read-only. Add `uaCanvas_oldLayoutNotice` to `lang/en.ts`. Matches `mockups/canvas-old-layout.png`.
+- [x] **T12** - story: LTR-6 (AC1–AC7), LTR-9 (AC1, the notice). In `views/automation-workflow-workspace-view.element.ts`, show the notice ("This automation is laid out top to bottom." from `uaCanvas_oldLayoutNotice`, with a Tidy up button that calls `tidyUp()`) when `isOldLayout()` is true for the **persisted** canvas state, so it stays until a save. No close button. Hidden when read-only. Add `uaCanvas_oldLayoutNotice` to `lang/en.ts`. Matches `mockups/canvas-old-layout.png`.
   Acceptance: LTR-6 AC1–AC7 and LTR-9 AC1 go green.
   depends-on: T9, T11. parallel-group: E
 
