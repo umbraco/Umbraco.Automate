@@ -14,6 +14,13 @@
 #   - the results upload skips the results folder when a leg has none
 #   - the package cache is npm only (the main template's cache-restore.yml@build), with no NuGet
 #     cache
+#   - the frontend build (Umbraco.Build's build-frontend.yml) is cached: the built bundles are
+#     restored, keyed on every file the build reads, and `npm ci` and `npm run build` run only on
+#     a miss. Every leg rebuilt the same bundles (median 52 s on the DXP pool, 78 s
+#     Microsoft-hosted) though most PRs change no frontend source. A PR run reads the caches its
+#     target branch's runs saved and its own earlier runs saved, and saves only for itself. So a
+#     PR that leaves the frontend as its target has it hits from the start, and one that changes it
+#     misses on its first run only. A leg saves only when it passes.
 # Every other step is Umbraco.Build's, unchanged.
 #
 # Jobs:
@@ -288,8 +295,64 @@ stages:
               path: $(npm_config_cache)
 
           # The demo site serves the built bundles; without them the products' sections don't
-          # register and every UI spec fails with element-not-found
-          - template: /devops/monorepo/steps/build-frontend.yml@build
+          # register and every UI spec fails with element-not-found. They are cached, as most PRs
+          # change no frontend source and every leg rebuilt the same bundles (median 52 s on the DXP
+          # pool, 78 s Microsoft-hosted). The cache holds the build output, each workspace's wwwroot
+          # (vite's outDir), one Cache@2 per folder, as `path` takes one. The key hashes everything
+          # the build reads: the root package.json and package-lock.json, every workspace's
+          # Client folder (its package.json, src/ with the generated API client, public/, vite and
+          # tsconfig), and this file, which holds the build command. No restoreKeys: a near match
+          # would serve stale bundles, and CI would test old UI. A new workspace needs a Cache@2
+          # here and its Client folder under */src/*/; until it has one, the check below rebuilds
+          # every leg.
+          # Nothing later needs the root node_modules a hit skips: the acceptance project installs
+          # its own packages, and the demo site's scaffold and build need only node itself. A hit
+          # does leave the npm cache above without the root packages when it is saved under a new
+          # key (an acceptance package-lock.json change); a later miss then downloads them.
+          - task: Cache@2
+            displayName: Cache Automate frontend build
+            inputs:
+              key: 'frontend-automate | "$(Agent.OS)" | "${{ parameters.node_version }}" | package.json, package-lock.json, devops/ci/acceptance-tests.yml, */src/*/Client/**, !**/node_modules/**'
+              path: $(Build.SourcesDirectory)/Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/wwwroot
+              cacheHitVar: frontendAutomateCacheHit
+
+          - task: Cache@2
+            displayName: Cache OpenIddict frontend build
+            inputs:
+              key: 'frontend-openiddict | "$(Agent.OS)" | "${{ parameters.node_version }}" | package.json, package-lock.json, devops/ci/acceptance-tests.yml, */src/*/Client/**, !**/node_modules/**'
+              path: $(Build.SourcesDirectory)/Umbraco.Automate.OpenIddict/src/Umbraco.Automate.OpenIddict.Core/wwwroot
+              cacheHitVar: frontendOpenIddictCacheHit
+
+          # Builds unless both caches hit exactly and every workspace in the root package.json has
+          # its output (Client/../wwwroot), so a workspace without a Cache@2 above is still built
+          - bash: |
+              restored=true
+              if [ "$(frontendAutomateCacheHit)" != true ] || [ "$(frontendOpenIddictCacheHit)" != true ]; then
+                echo "Frontend cache miss: building it."
+                restored=false
+              fi
+              for workspace in $(node -p "require('./package.json').workspaces.join(' ')"); do
+                if [ ! -d "$workspace/../wwwroot" ]; then
+                  echo "##vso[task.logissue type=warning]No cached frontend build for $workspace: add a Cache@2 for its wwwroot in devops/ci/acceptance-tests.yml"
+                  restored=false
+                fi
+              done
+              if [ "$restored" = true ]; then
+                echo "Frontend restored from the cache: skipping the build."
+              fi
+              echo "##vso[task.setvariable variable=frontendRestored]$restored"
+            displayName: Check frontend cache
+            workingDirectory: $(Build.SourcesDirectory)
+
+          # Umbraco.Build's build-frontend.yml, on a miss only: bash, as on Windows `script` is
+          # cmd, where the first npm (a .cmd batch file) ends the step before the build runs
+          - bash: |
+              set -e
+              npm ci --include=optional
+              npm run build
+            displayName: Build frontend
+            condition: and(succeeded(), ne(variables['frontendRestored'], 'true'))
+            workingDirectory: $(Build.SourcesDirectory)
 
           - template: /devops/monorepo/steps/scaffold-demo-site.yml@build
             parameters:
