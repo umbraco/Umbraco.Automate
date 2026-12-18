@@ -34,6 +34,13 @@ public sealed class OutboxOptions
     public TimeSpan CompletedRetention { get; set; } = TimeSpan.FromDays(1);
 
     /// <summary>
+    /// How long to keep dead-lettered messages before cleanup removes them, counted from the
+    /// message's last delivery attempt. Longer than <see cref="CompletedRetention"/> by default so
+    /// there's time to look into them. Set to zero to keep them until they're removed by hand.
+    /// </summary>
+    public TimeSpan DeadLetteredRetention { get; set; } = TimeSpan.FromDays(7);
+
+    /// <summary>
     /// Grace period during shutdown: the dispatcher stops claiming new messages
     /// but waits up to this duration for any in-flight message to finish processing.
     /// </summary>
