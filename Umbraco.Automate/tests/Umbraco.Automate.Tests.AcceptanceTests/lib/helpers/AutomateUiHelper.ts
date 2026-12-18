@@ -1239,6 +1239,12 @@ export class AutomateUiHelper {
     await toolbar.getByRole('button', { name, exact: true }).click();
   }
 
+  /* Moves the pointer onto a line, `fraction` of the way along it, as a hover that would show its toolbar. */
+  async hoverEdge(sourceStepId: string, targetStepId: string, fraction: number = 0.5) {
+    const point = await this.pointOnEdge(sourceStepId, targetStepId, fraction);
+    await this.page.mouse.move(point.x, point.y);
+  }
+
   /* The source handles of a node: its exits, whichever side they are on. */
   canvasSourceHandles(stepId: string): Locator {
     return this.canvasNode(stepId).locator('.react-flow__handle.source');

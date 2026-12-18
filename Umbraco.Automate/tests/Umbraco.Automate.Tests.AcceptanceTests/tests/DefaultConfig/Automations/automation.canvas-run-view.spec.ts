@@ -49,7 +49,7 @@ test.describe('Feature: the run view draws the same direction', () => {
       saved = await openCompletedRun(umbracoAutomateApi, umbracoUi, umbracoAutomateUi, automateServiceAccountWorkspace.id, horizontalCanvasState());
     });
 
-    test.fixme('every step is at its saved position', async ({ umbracoAutomateUi }) => {
+    test('every step is at its saved position', async ({ umbracoAutomateUi }) => {
       const rendered: Record<string, { x: number; y: number }> = {};
       for (const step of saved.steps) {
         const rect = await umbracoAutomateUi.automate.nodeFlowRect(step.id);
@@ -58,7 +58,7 @@ test.describe('Feature: the run view draws the same direction', () => {
       expect(rendered).toEqual(Object.fromEntries(saved.steps.map((s: any) => [s.id, s.position])));
     });
 
-    test.fixme('inputs are on the left and exits on the right', async ({ umbracoAutomateUi }) => {
+    test('inputs are on the left and exits on the right', async ({ umbracoAutomateUi }) => {
       const sides: string[] = [];
       for (const step of saved.steps) {
         sides.push(await umbracoAutomateUi.automate.handleSide(step.id, 'target'));
@@ -73,7 +73,7 @@ test.describe('Feature: the run view draws the same direction', () => {
       await openCompletedRun(umbracoAutomateApi, umbracoUi, umbracoAutomateUi, automateServiceAccountWorkspace.id, horizontalCanvasState());
     });
 
-    test.fixme('the canvas controls have no Tidy up button', async ({ umbracoAutomateUi }) => {
+    test('the canvas controls have no Tidy up button', async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.tidyUpControl()).toHaveCount(0);
     });
   });
@@ -83,7 +83,7 @@ test.describe('Feature: the run view draws the same direction', () => {
       await openCompletedRun(umbracoAutomateApi, umbracoUi, umbracoAutomateUi, automateServiceAccountWorkspace.id, undefined);
     });
 
-    test.fixme('no old-layout notice is shown', async ({ umbracoAutomateUi }) => {
+    test('no old-layout notice is shown', async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.oldLayoutNotice()).toHaveCount(0);
     });
   });
@@ -97,8 +97,24 @@ test.describe('Feature: the run view draws the same direction', () => {
       await umbracoAutomateUi.automate.canvasNode(firstId).hover({ force: true });
     });
 
-    test.fixme('hovering a step shows no "+" button', async ({ umbracoAutomateUi }) => {
+    test('hovering a step shows no "+" button', async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.addActionButton(firstId)).toHaveCount(0);
+    });
+  });
+
+  test.describe('Scenario: edge case - no line toolbar', () => {
+    let firstId: string;
+    let secondId: string;
+
+    test.beforeEach(async ({ automateServiceAccountWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
+      const saved = await openCompletedRun(umbracoAutomateApi, umbracoUi, umbracoAutomateUi, automateServiceAccountWorkspace.id, horizontalCanvasState());
+      firstId = umbracoAutomateApi.automations.stepByAlias(saved, 'first').id;
+      secondId = umbracoAutomateApi.automations.stepByAlias(saved, 'second').id;
+      await umbracoAutomateUi.automate.hoverEdge(firstId, secondId);
+    });
+
+    test('hovering a line shows no Insert, Filter or Delete toolbar', async ({ umbracoAutomateUi }) => {
+      await expect(umbracoAutomateUi.automate.page.locator('.ua-edge__actions')).toHaveCount(0);
     });
   });
 });

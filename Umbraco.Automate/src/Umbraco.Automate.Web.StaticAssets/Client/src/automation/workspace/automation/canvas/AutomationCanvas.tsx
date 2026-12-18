@@ -17,6 +17,7 @@ import {
     type Connection,
 } from "@xyflow/react";
 import { LocalizeContext, type LocalizeString } from "./localize-context.js";
+import { CanvasReadOnlyContext } from "./read-only-context.js";
 import { CanvasDirectionContext } from "./direction-context.js";
 import { nodeTypes } from "./nodes/node-types.js";
 import AutomationEdge from "./edges/AutomationEdge.js";
@@ -407,6 +408,7 @@ const AutomationCanvas = forwardRef<AutomationCanvasHandle, AutomationCanvasProp
 
     return (
         <CanvasDirectionContext.Provider value={direction}>
+        <CanvasReadOnlyContext.Provider value={readOnly}>
         <LocalizeContext.Provider value={localize ?? defaultLocalize}>
         <ReactFlow
             className={direction === "rtl" ? "ua-canvas--rtl" : undefined}
@@ -466,6 +468,7 @@ const AutomationCanvas = forwardRef<AutomationCanvasHandle, AutomationCanvasProp
             />
         </ReactFlow>
         </LocalizeContext.Provider>
+        </CanvasReadOnlyContext.Provider>
         </CanvasDirectionContext.Provider>
     );
 });

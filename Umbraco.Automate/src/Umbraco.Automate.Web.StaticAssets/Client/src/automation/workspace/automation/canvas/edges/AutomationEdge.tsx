@@ -8,6 +8,7 @@ import {
 } from "@xyflow/react";
 import type { EdgeFilterData } from "../types.js";
 import { useCanvasDirection } from "../direction-context.js";
+import { useCanvasReadOnly } from "../read-only-context.js";
 import { DEFAULT_NODE_WIDTH } from "../utils/placement.js";
 import { toLogicalPosition } from "../utils/logical-space.js";
 
@@ -90,6 +91,7 @@ function AutomationEdge({
 
     const { deleteElements } = useReactFlow();
     const direction = useCanvasDirection();
+    const readOnly = useCanvasReadOnly();
 
     // The toolbar renders in EdgeLabelRenderer's portal, outside the edge's DOM, so CSS :hover on
     // the edge can't reach it; visibility is driven from state instead.
@@ -195,6 +197,7 @@ function AutomationEdge({
                     </div>
                 </EdgeLabelRenderer>
             )}
+            {!readOnly && (
             <EdgeLabelRenderer>
                 <div
                     className={`ua-edge__actions ua-action-bar${showToolbar ? " ua-edge__actions--visible" : ""}`}
@@ -234,6 +237,7 @@ function AutomationEdge({
                     </button>
                 </div>
             </EdgeLabelRenderer>
+            )}
         </>
     );
 }

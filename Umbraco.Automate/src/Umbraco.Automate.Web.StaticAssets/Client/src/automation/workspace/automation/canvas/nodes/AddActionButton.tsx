@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { useReactFlow, type Node, type XYPosition } from "@xyflow/react";
 import { useCanvasDirection } from "../direction-context.js";
+import { useCanvasReadOnly } from "../read-only-context.js";
 import { toLogicalRect } from "../utils/logical-space.js";
 import {
     DEFAULT_NODE_HEIGHT,
@@ -21,6 +22,7 @@ interface AddActionButtonProps {
 export default function AddActionButton({ nodeId, sourceHandle }: AddActionButtonProps) {
     const { getNode, getNodes, getInternalNode } = useReactFlow();
     const direction = useCanvasDirection();
+    const readOnly = useCanvasReadOnly();
 
     /** A node's rect in logical space: built from its position and measured size, never from absolute internals. */
     const logicalRect = useCallback(
@@ -84,6 +86,8 @@ export default function AddActionButton({ nodeId, sourceHandle }: AddActionButto
         },
         [nodeId, sourceHandle, getNode, computeNewNodePosition],
     );
+
+    if (readOnly) return null;
 
     return (
         <button
