@@ -339,7 +339,7 @@ upload are Automate's own steps.
   leg missed, consider tagging the test that caught it. The automation list in a workspace and the
   version history have no tests yet, so smoke cannot cover them.
 - **Is sharded across three parallel agents** (`shards` in the stage; a matrix from the `Changes`
-  job, each leg with its own `testCommand`), each against its **own** demo site and LocalDB. Specs
+  job, each leg with its own `testCommand`), each against its **own** demo site and SQL Server container. Specs
   share site data and the suite runs a single worker, so shards must not share a site. The shards
   are split by recorded test duration, not `--shard`: see "CI shards are split by duration" below.
   Every shard runs `auth.setup.ts` itself. Each shard pays the full setup (about 6 min of build,
@@ -368,8 +368,7 @@ upload are Automate's own steps.
 - **Caches npm packages, not NuGet packages.** Restoring the NuGet cache took a median 29 s (p90
   51 s) per leg, and Umbraco Forms found its acceptance NuGet cache cost more than it saved, so
   "Build demo site" restores from nuget.org. The npm and Playwright browser caches stay.
-- **Starts the demo site early.** "Start demo site" runs as soon as the site is built and LocalDB
-  is up, and the test project's `npm ci`, the Playwright install and the `.env` run while it boots
+- **Starts the demo site early.** "Start demo site" runs as soon as the site is built, and the test project's `npm ci`, the Playwright install and the `.env` run while it boots
   (a first boot creates the database and runs the unattended install and the migrations). "Wait
   for demo site" then polls `/umbraco/management/api/v1/manifest/manifest/public` until it
   answers 200, for up to 15 minutes, fails at once if the site process has exited, and prints the
@@ -390,25 +389,27 @@ upload are Automate's own steps.
   shows first** (`locator.or()`), and clicks the button only if it appeared. It used to give the
   button 10 s of its own first, which every leg spent, as the demo site has no external login
   provider.
-- **Runs on Windows (`windows-2025`, see `azure-pipelines.yml`) against SQL Server LocalDB, not
-  SQLite.** The legs run on the DXP agent pool `mdop-live-dxp` (its `windows-2025` alias is plain
-  Windows Server 2025, as on hosted agents), or on Microsoft-hosted agents when a run is queued
-  with `useDxpAgentPool` off. It overrides the
-  scaffold's connection string with `CONNECTIONSTRINGS__UMBRACODBDSN` and its provider name.
+- **Runs on Linux (`ubuntu-latest`) against SQL Server in a Docker container, not SQLite.** The
+  legs run on the DXP agent pool `mdop-live-dxp`, or on Microsoft-hosted agents when a run is
+  queued with `useDxpAgentPool` off. Umbraco.Build's `devops/steps/start-sql-server.yml` starts SQL
+  Server 2022 and sets `CONNECTIONSTRINGS__UMBRACODBDSN` (random `sa` password per job), which with
+  its provider name overrides the scaffold's connection string.
   Automate shares that connection (`UseNamedConnectionString = umbracoDbDSN`), so both move.
   The reason is a CMS deadlock on SQLite. The CMS cache-instruction sync job and an
   end-of-request cache-instruction insert can deadlock on `umbracoCacheInstruction`. With the
   CMS default `Cache=Shared`, the stuck write blocks every connection in the process, so
   `SQLite Error 6: 'database table is locked'` hits unrelated Automate and OpenIddict tables.
   The CMS retry policy then retries for ~9.5 min, and every spec in that window fails in fixture
-  setup (build 289321). Forms moved its acceptance and integration legs to LocalDB for the same
-  reason (umbraco/Forms#1420, #1537). **Do not move this back to SQLite to save time.** Local
+  setup (build 289321). Forms moved its acceptance and integration legs to SQL Server for the same
+  reason (umbraco/Forms#1420, #1537). Not LocalDB on Windows: released CMS versions don't detect
+  SQL Server 2025 LocalDB (the `windows-latest` image's), so they never create the site's `.mdf`
+  and the boot fails with SqlException 15350. **Do not move this back to SQLite to save time.** Local
   development stays on SQLite, where the stall is rare.
-- **Windows step shells matter.** `script:` is cmd on Windows, where the first `npm` (a `.cmd`)
+- **Windows step shells matter** if a step ever runs there again. `script:` is cmd on Windows, where the first `npm` (a `.cmd`)
   ends a multi-line step, so multi-line npm steps use `bash:`. `npx playwright install` stays on
   `script:`, because under `pwsh` it hangs after the download (seen in Forms).
-- **Stops the site with `taskkill /T /F` on `always()`.** The recorded PID is the `dotnet run`
-  launcher. Killing only that orphans the site process, which keeps the log open and fails the
+- **Stops the site's whole process tree on `always()`** (`Process.Kill($true)`, which works on
+  Linux, unlike Umbraco.Build's `taskkill` stop). The recorded PID is the `dotnet run` launcher. Killing only that orphans the site process, which keeps the log open and fails the
   upload.
 - **Sets `CI: true` explicitly.** Azure does not set it, and the Playwright config keys its
   junit reporter, retries and timeouts off it — as does `postinstall.js`, which would otherwise
