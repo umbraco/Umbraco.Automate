@@ -16,7 +16,7 @@ The automation canvas runs top to bottom, but branches already leave steps sidew
 - An existing automation can be arranged left to right without the author dragging steps by hand. This can be a "Tidy up" action, an automatic tidy, or both (see Unknowns).
 - A tidy is an ordinary unsaved change: the author saves it or discards it. Tidying on its own never saves, adds a version or flags an automation as changed.
 - When the backoffice is right to left (Arabic or Hebrew), the canvas is mirrored: the trigger sits on the right and the flow runs leftwards.
-- A straight chain of 5 steps after the trigger fits a 1440 px wide screen at the default zoom without scrolling.
+- A straight chain of 5 steps after the trigger fits a 1440 px wide screen at zoom 0.5 or more without scrolling.
 
 ## Must work with
 - Umbraco 19 (`v19/dev`) first, in a 19.x minor. A later port to v17 and v18 may follow, so the design shouldn't rely on anything only v19 has without saying so.

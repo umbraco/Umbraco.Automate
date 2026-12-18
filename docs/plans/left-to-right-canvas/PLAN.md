@@ -66,7 +66,7 @@ They start as `test.fixme`. A task turns its criteria green by changing `test.fi
 
 ## Canvas controls
 
-- [ ] **T9** - story: LTR-2 (AC2), LTR-4 (AC1–AC8), LTR-5 (AC1–AC5), LTR-7 (AC5, AC6), LTR-9 (AC2). In `canvas/AutomationCanvas.tsx`:
+- [x] **T9** - story: LTR-2 (AC2), LTR-4 (AC1–AC8), LTR-5 (AC1–AC5), LTR-7 (AC5, AC6), LTR-9 (AC2). In `canvas/AutomationCanvas.tsx`:
   - `<Controls>` at the inline-start bottom corner, `<MiniMap>` at the inline-end.
   - A Tidy up `ControlButton` (`icon-wand`, `title` and `aria-label` from `uaCanvas_tidyUp`), hidden when `readOnly`. It measures nodes and exit rows (`internals.handleBounds`), calls `layoutAutomation()`, sets the nodes through `toFlowPosition`, emits through `onCanvasChange` like a drag, then fits the view.
   - `ua-automation-canvas` gets a public `tidyUp()` that does the same, for the notice.
