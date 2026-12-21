@@ -19,6 +19,7 @@ import { automationPickerManifests } from "./components/automation-picker/manife
 import { connectionTypePickerManifests } from "./components/connection-type-picker/manifests.js";
 import { mediaKeyPickerManifests } from "./components/media-key-picker/manifests.js";
 import { documentTypePickerManifests } from "./components/document-type-picker/manifests.js";
+import { mediaTypePickerManifests } from "./components/media-type-picker/manifests.js";
 
 export const manifests: UmbExtensionManifest[] = [
     ...versionHistoryManifests,
@@ -42,4 +43,5 @@ export const manifests: UmbExtensionManifest[] = [
     ...connectionTypePickerManifests,
     ...mediaKeyPickerManifests,
     ...documentTypePickerManifests,
+    ...mediaTypePickerManifests,
 ];

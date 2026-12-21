@@ -57,6 +57,14 @@ public static class Constants
         /// core/components/document-type-picker/manifests.ts.
         /// </summary>
         public const string DocumentTypePicker = "Umb.Automate.DocumentTypePicker";
+
+        /// <summary>
+        /// Editor for a field holding media type keys: the CMS media type picker, but one that
+        /// enforces a required field. Honours the <c>validationLimit</c> config.
+        /// Must match the manifest alias in
+        /// core/components/media-type-picker/manifests.ts.
+        /// </summary>
+        public const string MediaTypePicker = "Umb.Automate.MediaTypePicker";
     }
 
     /// <summary>
