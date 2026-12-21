@@ -56,7 +56,7 @@ empty, which is the behaviour the rest of the settings form avoids.
       `CreateContentSettings.ContentType` to `Constants.EditorUiAliases.DocumentTypePicker`
       keeping its config, update the alias's doc comment in `Constants.cs`, add a unit spec
       pinning the alias, and component tests for the wrapper's flags and required check
-- [ ] Create Media: add `ua-media-type-picker` with its manifest and
+- [x] Create Media: add `ua-media-type-picker` with its manifest and
       `Constants.EditorUiAliases.MediaTypePicker`, switch `CreateMediaSettings.MediaType` to
       it keeping its config, add a unit spec pinning the alias, and component tests for its
       required check
@@ -75,6 +75,7 @@ empty, which is the behaviour the rest of the settings form avoids.
 Choices made during the build that this file left open. Dated, with who decided.
 
 - 21-12-2026: When both onlyPickElementTypes and onlyPickDocumentTypes are set, element types win and onlyPickDocumentTypes is ignored (change-build, task 1, agent)
+- 21-12-2026: umb-input-media-type has no readonly at CMS 18.1.0: readonly property kept for contract, only skips the required check, not passed to the input (change-build, task 2, agent)
 
 ## Follow-ups
 
@@ -85,3 +86,4 @@ PR: https://github.com/umbraco/Umbraco.Automate/pull/686
 Demo site: https://localhost:44396 (`dotnet run --launch-profile DemoSite --urls https://localhost:44396` from `demos/v18/Umbraco.Automate.DemoSite`; log `C:/Users/RickButterfield/AppData/Local/Temp/claude/273a0af82e0cac3d/b2c00960-dcd0-43f6-9b84-206e2d754f59/scratchpad/demo-576.log`). Login admin@example.com / password1234.
 
 - Task 1: `55adfae8`. Review PASS round 1; unit CreateContent+CreateElement 104 passed (reviewer full suite 2947 passed); client npm test 19 passed incl. 4 new document-type-picker WTR specs against real CMS input; tsc clean; component-test smoke (acceptance is task 3)
+- Task 2: `c84f2973`. Review PASS round 1; unit CreateMediaActionTests 25 passed; client npm test 24 passed incl. 5 new media-type-picker WTR specs against real CMS input; tsc clean; alias spec red-first; component-test smoke (acceptance is task 3)
