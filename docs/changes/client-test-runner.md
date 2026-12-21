@@ -39,7 +39,7 @@ Tests live next to the code as `*.test.ts(x)`. A new `tsconfig.app.json` keeps t
       types in `tsconfig.json`. Add the first tests: `canvas/utils/placement.test.ts` and
       `canvas/utils/model-to-flow.test.ts` (round trip, "Any result", reachability,
       continuation handle). Take the spike's files as the starting point.
-- [ ] Load React in tests: the esbuild pre-bundle plugin for React, react-dom and
+- [x] Load React in tests: the esbuild pre-bundle plugin for React, react-dom and
       `use-sync-external-store`, plus the React Flow and canvas stylesheets in the test page. Add
       `canvas/nodes/add-action-button.test.tsx`: render the real canvas nodes in `ReactFlow`,
       wait until they're measured, click the trigger's "+", and check the requested position is
@@ -68,6 +68,8 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 - 21-12-2026: esbuild declared as ^0.27.7: it was not a top-level lockfile entry, only transitive via @web/dev-server-esbuild (change-build, task 1, agent)
 - 21-12-2026: Config files glob includes *.test.tsx and the esbuild plugin has tsx: true already, for task 2 (change-build, task 1, agent)
+- 21-12-2026: 21-12-2026: React Flow stylesheet URL resolved with createRequire and the depth of the hoisted node_modules, not hard-coded (change-build, task 2, agent)
+- 21-12-2026: 21-12-2026: add-action-button test finds the landing spot on an empty canvas first, then puts the step there, so it holds for either flow direction (change-build, task 2, agent)
 
 ## Follow-ups
 
@@ -83,3 +85,4 @@ Demo site: not needed. The change adds tests and CI only, with no runtime change
 through the real entry point is `npm test` in the client, and the CI stage on the draft PR.
 
 - Task 1: `663f4874`. npm test in the client: 2 files, 14 passed in headless Chromium; tsc -p tsconfig.app.json and tsconfig.json pass; npm run build passes; lockfile 381 added, 0 changed; reviewer PASS in 2 rounds; no screen, smoke is npm test
+- Task 2: `9557e829`. npm test in the client: 3 files, 15 passed in headless Chromium; tsc -p tsconfig.app.json and tsconfig.json pass; npm run build passes; prettier clean; sabotage MAX_PLACEMENT_ATTEMPTS=0 makes the new test fail, placement.ts restored; reviewer PASS in 2 rounds; no screen, smoke is npm test
