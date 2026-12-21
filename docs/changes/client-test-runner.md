@@ -68,8 +68,8 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 - 21-12-2026: esbuild declared as ^0.27.7: it was not a top-level lockfile entry, only transitive via @web/dev-server-esbuild (change-build, task 1, agent)
 - 21-12-2026: Config files glob includes *.test.tsx and the esbuild plugin has tsx: true already, for task 2 (change-build, task 1, agent)
-- 21-12-2026: 21-12-2026: React Flow stylesheet URL resolved with createRequire and the depth of the hoisted node_modules, not hard-coded (change-build, task 2, agent)
-- 21-12-2026: 21-12-2026: add-action-button test finds the landing spot on an empty canvas first, then puts the step there, so it holds for either flow direction (change-build, task 2, agent)
+- 21-12-2026: React Flow stylesheet URL resolved with createRequire and the depth of the hoisted node_modules, not hard-coded (change-build, task 2, agent)
+- 21-12-2026: add-action-button test finds the landing spot on an empty canvas first, then puts the step there, so it holds for either flow direction (change-build, task 2, agent)
 - 21-12-2026: Stage depends on nothing and has no skip_paths, so it runs on every PR including docs-only ones; unlike Forms it does not wait for BuildAndPack (change-build, task 3, agent)
 - 21-12-2026: Playwright browser cache keyed on the installed playwright-core version, read from the client folder (change-build, task 3, agent)
 
@@ -78,6 +78,8 @@ Choices made during the build that this file left open. Dated, with who decided.
 - Unit tests for the left-to-right canvas's layout, logical-space and toolbar placement code,
   on that feature's branch once this merges.
 - Whether to port the runner to v17 and v18.
+- Skip the client unit test stage on docs-only PRs, as the acceptance stage's `skip_paths` does.
+- `CLAUDE.md` says Node 22.x, but the root `package.json` asks for `>=24.13` and CI uses Node 24.
 
 ## Log
 
@@ -90,3 +92,5 @@ through the real entry point is `npm test` in the client, and the CI stage on th
 - Task 2: `9557e829`. npm test in the client: 3 files, 15 passed in headless Chromium; tsc -p tsconfig.app.json and tsconfig.json pass; npm run build passes; prettier clean; sabotage MAX_PLACEMENT_ATTEMPTS=0 makes the new test fail, placement.ts restored; reviewer PASS in 2 rounds; no screen, smoke is npm test
 - Task 3: `46168d85`. YAML parses (azure-pipelines.yml, client-unit-tests.yml); npm test in the client: 3 files, 15 passed; reviewer PASS in 1 round (retry on browser install applied); stage run proven by the PR #680 pipeline run; no screen, no smoke beyond npm test
 - Task 4: `c4c9187e`. docs only; npm test from the client and from the root with -w: 3 files, 15 passed; pre-review checks clean; reviewer PASS in 1 round; prettier --check fails on both CLAUDE.md files before and after the change (CRLF, unrelated lines); no screen, no smoke beyond npm test
+- Task 3 note: the runner wrote the CI YAML itself rather than through a builder; its reviewer and the whole-change review both checked it.
+- Whole-change review: FAIL, then PASS after one round (`b18e4a60`): `npm test` now typechecks the tests, and `CLAUDE.md` covers the one-time Chromium install and exact import paths. Full client run: 3 files, 15 passed.
