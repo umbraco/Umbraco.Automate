@@ -27,8 +27,6 @@ export class UaMediaTypePickerElement
     @property({ type: String })
     mandatoryMessage = UMB_VALIDATION_EMPTY_LOCALIZATION_KEY;
 
-    // umb-input-media-type has no readonly property (CMS 18.1), so this only skips the required
-    // check; it is not passed on to the input.
     @property({ type: Boolean, reflect: true })
     readonly = false;
 
@@ -70,6 +68,7 @@ export class UaMediaTypePickerElement
                 .min=${this._min}
                 .max=${this._max}
                 .value=${this.value}
+                ?readonly=${this.readonly}
                 @change=${this.#onChange}
             ></umb-input-media-type>
         `;

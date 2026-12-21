@@ -63,5 +63,11 @@ describe("ua-media-type-picker", () => {
 
             expect(picker.checkValidity()).to.equal(true);
         });
+
+        it("passes readonly to the CMS input", async () => {
+            const { input } = await renderPicker([], { mandatory: true, readonly: true });
+
+            expect(input.readonly).to.equal(true);
+        });
     });
 });
