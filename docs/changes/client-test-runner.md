@@ -1,0 +1,78 @@
+# Unit and component tests for the backoffice client
+
+Branch `v19/feature/client-test-runner`, cut from `v19/dev`. Source: asked in chat, after a
+spike (`v19/spike/component-test-runner`, not pushed).
+
+## Problem
+
+The backoffice client (`Umbraco.Automate.Web.StaticAssets/Client`, 408 `.ts`/`.tsx` files) has
+no unit or component test runner. Every check on frontend behaviour goes through a Playwright
+acceptance test, which needs a rebuilt bundle and a running demo site and takes about a minute.
+
+That makes frontend work slow for the team and for agents. In the left-to-right canvas build,
+builders ran Playwright more than 220 times, which was about 6 of its 10 active hours. Much of
+what they checked was plain logic: placement, layout and model conversion.
+
+## Approach
+
+Add Web Test Runner with `@open-wc/testing` in Playwright's headless Chromium, as Umbraco Forms
+does (`src/Umbraco.Forms.StaticAssets/web-test-runner.config.mjs`). This keeps one toolchain
+across DXP products, and a real browser gives React Flow the layout it needs: jsdom fakes
+`ResizeObserver` and element sizes.
+
+React and its store dependencies ship only as CommonJS, and Rollup's CommonJS plugin loses
+their named exports. So the config bundles them once per run with esbuild into ES modules that
+keep their named exports, and resolves every import of them there. The spike proved this works.
+
+Vitest's browser mode would handle React without that plugin, because it runs through Vite. It
+was not chosen because it would be a second toolchain next to Forms and the CMS.
+
+Tests live next to the code as `*.test.ts(x)`. A new `tsconfig.app.json` keeps them out of
+`npm run build`, as Forms does. CI gets a client unit test stage, modelled on Forms'
+`devops/ci/client-unit-tests.yml` and inserted through `additional_tests`.
+
+## Tasks
+
+- [ ] Add Web Test Runner to the client: the dev dependencies, with `esbuild` declared
+      explicitly; `web-test-runner.config.mjs` with a JUnit reporter; `tsconfig.app.json` and
+      the `build`/`watch` scripts switched to it; `npm test` and `npm run test:watch`; mocha
+      types in `tsconfig.json`. Add the first tests: `canvas/utils/placement.test.ts` and
+      `canvas/utils/model-to-flow.test.ts` (round trip, "Any result", reachability,
+      continuation handle). Take the spike's files as the starting point.
+- [ ] Load React in tests: the esbuild pre-bundle plugin for React, react-dom and
+      `use-sync-external-store`, plus the React Flow and canvas stylesheets in the test page. Add
+      `canvas/nodes/add-action-button.test.tsx`: render the real canvas nodes in `ReactFlow`,
+      wait until they're measured, click the trigger's "+", and check the requested position is
+      clear of a step already sitting there. Keep its assertions independent of flow direction:
+      the left-to-right canvas feature changes where "+" places new steps.
+- [ ] CI: add `devops/ci/client-unit-tests.yml`, modelled on Forms': Node 24, the npm cache, the
+      Playwright browser cached by Playwright's version, `npm test` in the client, and JUnit
+      results published to the Tests tab. Insert it through `additional_tests` in
+      `azure-pipelines.yml`, on the DXP agent pool when `useDxpAgentPool` is on.
+- [ ] Docs: in `CLAUDE.md`, add the client's `npm test` under Build Commands, and say when to
+      write a unit or component test rather than an acceptance test.
+
+## Out of scope
+
+- Tests for the rest of the client. This change adds the runner and three proving test files.
+- Lit element tests that need Umbraco contexts and translations. The runner supports them, but
+  none are written here.
+- The OpenIddict client (`Umbraco.Automate.OpenIddict.Core/Client`).
+- The v17 and v18 lines. Port with `change-backport` once this merges, if wanted.
+- Tests for the left-to-right canvas layout. They belong on that feature's branch once this
+  merges.
+
+## Decisions
+
+Choices made during the build that this file left open. Dated, with who decided.
+
+## Follow-ups
+
+- Unit tests for the left-to-right canvas's layout, logical-space and toolbar placement code,
+  on that feature's branch once this merges.
+- Whether to port the runner to v17 and v18.
+
+## Log
+
+Demo site: not needed. The change adds tests and CI only, with no runtime change. The check
+through the real entry point is `npm test` in the client, and the CI stage on the draft PR.
