@@ -834,6 +834,19 @@ public class CreateContentActionTests
             Times.Never);
     }
 
+    // The CMS document type picker ignores a required field, so this one enforces it.
+    [Fact]
+    public void ContentTypeField_UsesTheDocumentTypePickerThatEnforcesRequired()
+        => ContentTypeField().EditorUiAlias.ShouldBe(Umbraco.Automate.Core.Constants.EditorUiAliases.DocumentTypePicker);
+
+    [Fact]
+    public void ContentTypeField_OnlyPicksDocumentTypes()
+        => ContentTypeField().EditorConfig.ShouldContain("\"onlyPickDocumentTypes\", \"value\": true");
+
+    private static FieldAttribute ContentTypeField()
+        => typeof(CreateContentSettings).GetProperty(nameof(CreateContentSettings.ContentType))!
+            .GetCustomAttributes(typeof(FieldAttribute), false).Cast<FieldAttribute>().Single();
+
     /// <summary>
     /// Sets up an invariant content type under an existing parent whose created item carries a
     /// property for each of <paramref name="propertyAliases"/>, and a successful save.
