@@ -186,12 +186,16 @@ mkdir -p "$DEMO_SITE_DIR/Properties"
 cp "$SCRIPT_DIR/templates/launchSettings.json" "$DEMO_SITE_DIR/Properties/launchSettings.json"
 
 # Step 3.3: Add Umbraco.Community.WorktreeDevPort for a stable per-worktree dev port
+# Pinned: an unpinned add froze whatever was latest. 0.4.0+ saves the port in a wdp-port file
+# (read with `git wdp-port`) and skips ports other worktrees have saved; 0.4.1 stops
+# worktrees that start together sharing a port.
+WORKTREE_DEV_PORT_VERSION="0.4.1"
 # --skip-dev-port (CI only): it only picks a port when ASPNETCORE_URLS is unset, and CI sets the
 # URL and runs with --no-launch-profile.
 if [ "$SKIP_DEV_PORT" = false ]; then
     echo "Adding Umbraco.Community.WorktreeDevPort for a stable per-worktree dev port..."
     pushd "$DEMO_SITE_DIR" > /dev/null
-    dotnet add package Umbraco.Community.WorktreeDevPort "${ADD_PACKAGE_ARGS[@]}"
+    dotnet add package Umbraco.Community.WorktreeDevPort --version "$WORKTREE_DEV_PORT_VERSION" "${ADD_PACKAGE_ARGS[@]}"
     popd > /dev/null
 else
     echo "Skipping Umbraco.Community.WorktreeDevPort (--skip-dev-port)"

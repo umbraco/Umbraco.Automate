@@ -158,10 +158,14 @@ New-Item -ItemType Directory -Path (Split-Path $launchSettingsPath) -Force | Out
 Copy-Item -Path $launchSettingsSource -Destination $launchSettingsPath -Force
 
 # Step 3.3: Add Umbraco.Community.WorktreeDevPort for a stable per-worktree dev port
+# Pinned: an unpinned add froze whatever was latest. 0.4.0+ saves the port in a wdp-port file
+# (read with `git wdp-port`) and skips ports other worktrees have saved; 0.4.1 stops
+# worktrees that start together sharing a port.
+$worktreeDevPortVersion = "0.4.1"
 if (-not $SkipDevPort) {
     Write-Host "Adding Umbraco.Community.WorktreeDevPort for a stable per-worktree dev port..." -ForegroundColor Green
     Push-Location $DemoSiteDir
-    dotnet add package Umbraco.Community.WorktreeDevPort @addPackageArgs
+    dotnet add package Umbraco.Community.WorktreeDevPort --version $worktreeDevPortVersion @addPackageArgs
     Pop-Location
 } else {
     Write-Host "Skipping Umbraco.Community.WorktreeDevPort (-SkipDevPort)" -ForegroundColor Gray
