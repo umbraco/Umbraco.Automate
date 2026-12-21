@@ -134,6 +134,26 @@ public class UnpublishContentActionTests
         result.ErrorCategory.ShouldBe(StepRunErrorCategory.Validation);
     }
 
+    // #577: with the CMS's DisableUnpublishWhenReferenced setting on, a referenced item is refused.
+    [Fact]
+    public async Task ExecuteAsync_CannotUnpublishWhenReferenced_ReturnsValidationError()
+    {
+        var contentKey = Guid.NewGuid();
+
+        _publishingService
+            .Setup(x => x.UnpublishAsync(contentKey, null, It.IsAny<Guid>()))
+            .ReturnsAsync(Attempt<ContentPublishingOperationStatus>.Fail(ContentPublishingOperationStatus.CannotUnpublishWhenReferenced));
+
+        var context = CreateContext(
+            new UnpublishContentActionSettings { ContentKey = contentKey.ToString() },
+            Guid.NewGuid());
+
+        var result = await _action.ExecuteAsync(context, CancellationToken.None);
+
+        result.Status.ShouldBe(ActionResultStatus.Failed);
+        result.ErrorCategory.ShouldBe(StepRunErrorCategory.Validation);
+    }
+
     private static ActionContext CreateContext(UnpublishContentActionSettings settings, Guid? serviceAccountKey = null)
         => new()
         {
