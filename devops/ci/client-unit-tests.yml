@@ -1,0 +1,104 @@
+# ClientUnitTests stage: the backoffice client's unit and component tests (Web Test Runner with
+# @open-wc/testing, in headless Chromium). azure-pipelines.yml inserts it through additional_tests,
+# as it does devops/ci/acceptance-tests.yml, modelled on Umbraco Forms' stage of the same name.
+#
+# It depends on nothing, so it runs alongside Build and gates pull requests too: the tests
+# transpile the TypeScript on the fly and need nothing Build produces.
+
+parameters:
+  - name: node_version
+    type: string
+    default: 24.x
+  # The client's folder, relative to the repo root.
+  - name: client_dir
+    type: string
+    default: Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Client
+  - name: vm_image
+    type: string
+    default: ubuntu-latest
+  - name: timeout_minutes
+    type: number
+    default: 20
+  # Blank: Microsoft-hosted agents. Set: the Managed DevOps Pool of that name (Umbraco.Build's
+  # tools/agent-pool), asking for vm_image as its image alias.
+  - name: agent_pool
+    type: string
+    default: ''
+
+stages:
+  - stage: ClientUnitTests
+    displayName: Client Unit Tests
+    dependsOn: []
+    variables:
+      npm_config_cache: $(Pipeline.Workspace)/.npm
+      # A fixed browser path, so the Cache@2 below can keep Chromium between runs
+      PLAYWRIGHT_BROWSERS_PATH: $(Pipeline.Workspace)/ms-playwright
+    jobs:
+      - job: ClientUnitTests
+        displayName: Run client unit tests
+        timeoutInMinutes: ${{ parameters.timeout_minutes }}
+        pool:
+          ${{ if eq(parameters.agent_pool, '') }}:
+            vmImage: ${{ parameters.vm_image }}
+          ${{ else }}: # Managed DevOps Pool: its image aliases are the Microsoft-hosted image names
+            name: ${{ parameters.agent_pool }}
+            demands:
+              - ImageOverride -equals ${{ parameters.vm_image }}
+        steps:
+          # Shallow: no version height calculation here
+          - checkout: self
+            fetchDepth: 1
+
+          - task: NodeTool@0
+            displayName: Use Node.js ${{ parameters.node_version }}
+            inputs:
+              versionSpec: ${{ parameters.node_version }}
+
+          - template: /devops/steps/cache-restore.yml@build
+            parameters:
+              display_name: Cache npm packages
+              key: "npm | package-lock.json"
+              restore_keys: npm
+              path: $(npm_config_cache)
+
+          # The root install covers every workspace, the client included
+          - bash: npm ci --include=optional
+            displayName: Install npm packages
+            workingDirectory: $(Build.SourcesDirectory)
+
+          # Keyed on the installed Playwright version, the only thing that decides which browser
+          # build is needed. Keying on package-lock.json would throw the browser away on every
+          # unrelated dependency change.
+          - bash: |
+              version=$(node -p "require('playwright-core/package.json').version")
+              echo "Playwright $version"
+              echo "##vso[task.setvariable variable=playwrightVersion]$version"
+            displayName: Read the installed Playwright version
+            workingDirectory: $(Build.SourcesDirectory)/${{ parameters.client_dir }}
+
+          - task: Cache@2
+            displayName: Cache Playwright browsers
+            inputs:
+              key: 'playwright | client | "$(Agent.OS)" | "$(playwrightVersion)"'
+              path: $(PLAYWRIGHT_BROWSERS_PATH)
+
+          # On a cache hit only the --with-deps apt step does any work
+          - bash: npx playwright install --with-deps chromium
+            displayName: Install Playwright Chromium
+            # A failed browser download would otherwise fail the PR gate
+            retryCountOnTaskFailure: 2
+            workingDirectory: $(Build.SourcesDirectory)/${{ parameters.client_dir }}
+
+          - bash: npm test
+            displayName: Run client unit tests
+            workingDirectory: $(Build.SourcesDirectory)/${{ parameters.client_dir }}
+
+          # Publishes to the Tests tab, also when a test failed
+          - task: PublishTestResults@2
+            displayName: Publish client unit test results
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: TESTS-junit.xml
+              searchFolder: $(Build.SourcesDirectory)/${{ parameters.client_dir }}
+              testRunTitle: Client Unit Tests - $(Agent.OS)

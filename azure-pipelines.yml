@@ -151,6 +151,13 @@ extends:
         # The stage is Automate's own (devops/ci/acceptance-tests.yml), built from Umbraco.Build's
         # step templates, and inserted through additional_tests, as Umbraco Forms does.
         additional_tests:
+            # The backoffice client's unit and component tests (Web Test Runner, in headless Chromium).
+            # It builds nothing and needs nothing Build produces, so it runs alongside Build and gates
+            # pull requests too. Same agent pool rule as the acceptance tests below.
+            - template: devops/ci/client-unit-tests.yml
+              parameters:
+                  node_version: 24.x
+                  agent_pool: ${{ iif(parameters.useDxpAgentPool, 'mdop-live-dxp', '') }}
             - template: devops/ci/acceptance-tests.yml
               parameters:
                   node_version: 24.x
