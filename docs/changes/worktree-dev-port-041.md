@@ -73,6 +73,9 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 ## Follow-ups
 
+- `generate-openapi.js` and `scripts/test-site-address.js` say "start the demo site" when a running demo is still on 0.3.0; they could point at the migration note too.
+- The pinned version appears in five places (both install scripts, `CLAUDE.md`, the demo skill, `config.js`'s hint); a later bump must change them together.
+
 ## Log
 
 PR: https://github.com/umbraco/Umbraco.Automate/pull/704
@@ -84,3 +87,4 @@ worktree `worktree-dev-port-041-b`; logs in the session scratchpad.
 - Task 1: `1ce9dd44`. Review: FAIL then PASS (pin comment credited 0.4.1 for 0.4.0's changes; fixed). bash -n and PowerShell parser clean; lockfile diff limited to worktree-dev-port (5+/5-). Ran the script's add step (dotnet add package Umbraco.Community.WorktreeDevPort --version 0.4.1) in a v18 demo copy, started it with the DemoSite profile and no --urls: wdp-port file 44302 in .git/worktrees/worktree-dev-port-041, git wdp-port = 44302, listener is this worktree's DemoSite.exe; second worktree got 44303; 44300/44301 already saved by other worktrees.
 - Task 2: `1d1e14ef`. Review: FAIL then PASS (stale 'reads from git config' line in the acceptance CLAUDE.md; migration hint made conditional and pointed at the root CLAUDE.md). node config.js --yes: this worktree -> 'Found demo site at https://localhost:44302'; --worktree worktree-dev-port-041-b -> 'Found ... 44303'; --port 44399 -> uses 44399; --worktree v19-dev (no wdp-port file, old wdp.port 44300) -> migration hint + 'No demo site port assigned', default 44380 URL. Subfolder, non-git and missing --worktree paths handled (reviewer).
 - Task 3: `cf88df51`. Review: PASS (one wording suggestion taken: git wdp-port may not be a git command yet on a 0.3.0-only clone). Strict UTF-8, em dash on CLAUDE.md:38 is U+2014. git grep leaves wdp.port only in the migration notes and config.js's hint. Documented commands checked live: git wdp-port and cat "$(git rev-parse --git-path wdp-port)" print 44302 in this worktree and 44303 in worktree-dev-port-041-b.
+- Finish: whole-change review PASS. Took its suggestion that the migration note say "each checkout's `demos/vN/...`" (`b71eb97a`); left the others (the version number repeated in docs; a 0.3.0 hint in `generate-openapi.js`) as Follow-ups. No C# or bundled frontend changed, so no `dotnet test`; `build-frontend.ps1` built cleanly on the bumped lockfile, and `scripts/test-site-address.js` (npm `getPort()`) found each worktree's own site. Both sites stopped; the second worktree removed.
