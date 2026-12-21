@@ -157,16 +157,14 @@ public sealed class UpdateMediaPropertyAction : ActionBase<UpdateMediaPropertySe
         // The property's own variation decides, not the media type's: an invariant property on a
         // culture-variant type rejects any culture or segment.
         var propertyType = media.Properties[settings.PropertyAlias]!.PropertyType;
-        var culture = ResolveCulture(settings.Culture, propertyType, media);
-        var segment = ResolveSegment(settings.Segment, propertyType);
+        var culture = BuiltInActionHelpers.ResolvePropertyCulture(settings.Culture, propertyType, media);
+        var segment = BuiltInActionHelpers.ResolvePropertySegment(settings.Segment, propertyType);
 
         var previousValue = media.GetValue(settings.PropertyAlias, culture, segment);
 
         media.SetValue(settings.PropertyAlias, settings.Value, culture, segment);
 
-        var userKey = _backOfficeSecurityAccessor.BackOfficeSecurity?.CurrentUser?.Key
-            ?? context.ExecutionContext?.ServiceAccountKey
-            ?? throw new InvalidOperationException("No backoffice identity available. Ensure the automation is running within a workspace with a valid service account.");
+        var userKey = BuiltInActionHelpers.GetActingUserKey(_backOfficeSecurityAccessor, context);
 
         var userId = await _userIdKeyResolver.GetAsync(userKey);
 
@@ -179,7 +177,7 @@ public sealed class UpdateMediaPropertyAction : ActionBase<UpdateMediaPropertySe
 
         if (result.Success)
         {
-            context.LogInfo(DescribeUpdate(settings.PropertyAlias, ActionLogFormat.Item(media.Name, mediaKey), settings.Culture, culture, segment));
+            context.LogInfo(BuiltInActionHelpers.DescribeUpdate(settings.PropertyAlias, ActionLogFormat.Item(media.Name, mediaKey), settings.Culture, culture, segment, savedAsDraft: false));
 
             return Success(new UpdateMediaPropertyOutput
             {
@@ -194,50 +192,6 @@ public sealed class UpdateMediaPropertyAction : ActionBase<UpdateMediaPropertySe
         var status = result.Result?.Result ?? OperationResultType.FailedExceptionThrown;
         return ActionResult.Failed(
             new InvalidOperationException($"Failed to save media '{mediaKey}': {status}"),
-            MapErrorCategory(status));
+            BuiltInActionHelpers.MapSaveErrorCategory(status));
     }
-
-    private static string DescribeUpdate(string alias, string item, string? requestedCulture, string? culture, string? segment)
-    {
-        var variant = segment is null ? culture : $"{culture ?? "invariant"} / {segment}";
-        var description = variant is null
-            ? $"Updated '{alias}' on {item}"
-            : $"Updated '{alias}' on {item} ({variant})";
-
-        // A culture-variant item with no culture requested falls back to its first culture, which
-        // the Input tab cannot show.
-        return culture is not null && string.IsNullOrWhiteSpace(requestedCulture)
-            ? $"{description}; no culture was given, so {culture} was used"
-            : description;
-    }
-
-    private static string? ResolveCulture(string? requested, IPropertyType propertyType, IMedia media)
-    {
-        if (!propertyType.VariesByCulture())
-        {
-            return null;
-        }
-
-        return !string.IsNullOrWhiteSpace(requested)
-            ? requested
-            : media.AvailableCultures.FirstOrDefault();
-    }
-
-    private static string? ResolveSegment(string? requested, IPropertyType propertyType)
-    {
-        if (!propertyType.VariesBySegment() || string.IsNullOrWhiteSpace(requested))
-        {
-            return null;
-        }
-
-        return requested;
-    }
-
-    private static StepRunErrorCategory MapErrorCategory(OperationResultType status) => status switch
-    {
-        OperationResultType.FailedCancelledByEvent => StepRunErrorCategory.Cancelled,
-        OperationResultType.FailedCannot => StepRunErrorCategory.Validation,
-        OperationResultType.FailedExceptionThrown => StepRunErrorCategory.Unknown,
-        _ => StepRunErrorCategory.Unknown,
-    };
 }
