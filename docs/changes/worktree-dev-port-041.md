@@ -24,11 +24,14 @@ that look up "this worktree's port" all point at the same site.
   `dotnet add package Umbraco.Community.WorktreeDevPort` with no version, so each demo froze
   whatever was latest when it was generated: 0.3.0 here.
 - 0.3.0's `GetOrAssignPort` only skips ports something is listening on, not ports other
-  worktrees have saved. 0.4.1 fixes that ("New ports also skip any port another worktree
-  already has saved").
-- 0.4.1 also moves the saved port out of `git config --worktree wdp.port` into a `wdp-port`
-  file in the worktree's git dir, read with the `git wdp-port` alias the package adds on
-  first run. Every reader in this repo uses the old storage:
+  worktrees have saved. On top of that, `git worktree add` copies the main checkout's
+  `config.worktree` (with `wdp.port = 44300`) into every new worktree. 0.4.0 fixes the first
+  ("New ports also skip any port another worktree already has saved"); 0.4.1 adds a
+  repo-wide lock so worktrees starting at the same moment can't both take one port.
+- 0.4.0 also moves the saved port out of `git config --worktree wdp.port` into a `wdp-port`
+  file in the worktree's git dir, which `git worktree add` never copies, read with the
+  `git wdp-port` alias the package adds on first run. Every reader in this repo uses the old
+  storage:
   - `Umbraco.Automate/tests/Umbraco.Automate.Tests.AcceptanceTests/config.js:37`, plus that
     folder's `CLAUDE.md` and `README.md`
   - `CLAUDE.md:38-39` and `.claude/skills/demo-site-management/SKILL.md:10,118-126`
@@ -49,7 +52,7 @@ has started under 0.4.1 in this clone.
 
 ## Tasks
 
-- [ ] Pin `Umbraco.Community.WorktreeDevPort` 0.4.1 in `scripts/install-demo-site.ps1` and `.sh`, and bump the npm `worktree-dev-port` helper to `^0.4.1` (root and Client `package.json`, root `package-lock.json`)
+- [x] Pin `Umbraco.Community.WorktreeDevPort` 0.4.1 in `scripts/install-demo-site.ps1` and `.sh`, and bump the npm `worktree-dev-port` helper to `^0.4.1` (root and Client `package.json`, root `package-lock.json`)
 - [ ] Read the port from the `wdp-port` file in `config.js`, and update the acceptance tests' `CLAUDE.md` and `README.md`
 - [ ] Switch `CLAUDE.md` and the `demo-site-management` skill to `git wdp-port`, with a migration note for existing demos
 
@@ -64,6 +67,16 @@ has started under 0.4.1 in this clone.
 
 Choices made during the build that this file left open. Dated, with who decided.
 
+- 21-12-2026: Pinned version held in one variable per script ($worktreeDevPortVersion / WORKTREE_DEV_PORT_VERSION) (change-build, task 1, agent)
+
 ## Follow-ups
 
 ## Log
+
+PR: https://github.com/umbraco/Umbraco.Automate/pull/704
+
+Demo site: copy of the main checkout's `demos/v18` with WorktreeDevPort 0.4.1, started with
+`dotnet run --launch-profile DemoSite` (no `--urls`) in this worktree and in a second linked
+worktree `worktree-dev-port-041-b`; logs in the session scratchpad.
+
+- Task 1: `1ce9dd44`. Review: FAIL then PASS (pin comment credited 0.4.1 for 0.4.0's changes; fixed). bash -n and PowerShell parser clean; lockfile diff limited to worktree-dev-port (5+/5-). Ran the script's add step (dotnet add package Umbraco.Community.WorktreeDevPort --version 0.4.1) in a v18 demo copy, started it with the DemoSite profile and no --urls: wdp-port file 44302 in .git/worktrees/worktree-dev-port-041, git wdp-port = 44302, listener is this worktree's DemoSite.exe; second worktree got 44303; 44300/44301 already saved by other worktrees.
