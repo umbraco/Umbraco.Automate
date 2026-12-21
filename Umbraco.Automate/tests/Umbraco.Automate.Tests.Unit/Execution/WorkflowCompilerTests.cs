@@ -15,6 +15,7 @@ using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Settings;
 using Umbraco.Automate.Testing.Builders;
+using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
 namespace Umbraco.Automate.Tests.Unit.Execution;
@@ -264,7 +265,7 @@ public class WorkflowCompilerTests
     }
 
     [Fact]
-    public void Compile_ConnectionWithFilter_OutcomeMatchesWhenFilterPasses()
+    public void Compile_ConnectionWithFilter_EvaluatesFilterWithoutLoopContext()
     {
         StepConfiguration stepA = new StepConfigurationBuilder()
             .WithActionAlias("testAction").WithName("Step A");
@@ -281,16 +282,36 @@ public class WorkflowCompilerTests
             .Build();
 
         var definition = _compiler.Compile(automation, "test-wf");
-        var outcome = (ValueOutcome)definition.Steps.FindById(0).Outcomes.Single();
-        GetOutcomeLambda(outcome).ShouldNotBeNull();
+        var outcome = (FilteredConnectionOutcome)definition.Steps.FindById(0).Outcomes.Single();
 
-        // Filter passes — lambda returns null, matching the action's null OutcomeValue.
-        var passingData = WorkflowDataWithTrigger(("country", "DK"));
-        outcome.GetValue(passingData).ShouldBeNull();
+        // The compensation path has no step context, so it evaluates without loop bindings.
+        outcome.Matches(WorkflowDataWithTrigger(("country", "DK"))).ShouldBeTrue();
+        outcome.Matches(WorkflowDataWithTrigger(("country", "SE"))).ShouldBeFalse();
+    }
 
-        // Filter fails — returns a non-null sentinel, won't match null.
-        var failingData = WorkflowDataWithTrigger(("country", "SE"));
-        outcome.GetValue(failingData).ShouldNotBeNull();
+    [Fact]
+    public void Compile_ConnectionWithFilter_OutcomeMatchesOnlyConnectionsThatPassed()
+    {
+        StepConfiguration stepA = new StepConfigurationBuilder()
+            .WithActionAlias("testAction").WithName("Step A");
+        StepConfiguration stepB = new StepConfigurationBuilder()
+            .WithActionAlias("testAction").WithName("Step B");
+
+        var automation = new AutomationBuilder()
+            .AddStep(stepA)
+            .AddStep(stepB)
+            .WithTriggerConnection(stepA.Id)
+            .WithConnection(stepA.Id, stepB.Id, outcome: null, filter: MakeFilter("${ trigger.country }", ConditionOperator.Equals, "DK"))
+            .Build();
+
+        var definition = _compiler.Compile(automation, "test-wf");
+        var outcome = (FilteredConnectionOutcome)definition.Steps.FindById(0).Outcomes.Single();
+        var data = WorkflowDataWithTrigger();
+
+        // A null connection outcome matches any body outcome, as long as the filter passed.
+        outcome.Matches(ResultWith(null, passed: [outcome]), data).ShouldBeTrue();
+        outcome.Matches(ResultWith("anything", passed: [outcome]), data).ShouldBeTrue();
+        outcome.Matches(ResultWith(null, passed: []), data).ShouldBeFalse();
     }
 
     [Fact]
@@ -300,25 +321,68 @@ public class WorkflowCompilerTests
             .WithActionAlias("testAction").WithName("If");
         StepConfiguration thenStep = new StepConfigurationBuilder()
             .WithActionAlias("testAction").WithName("Then");
+        StepConfiguration elseStep = new StepConfigurationBuilder()
+            .WithActionAlias("testAction").WithName("Else");
 
         var filter = MakeFilter("${ trigger.role }", ConditionOperator.Equals, "admin");
 
         var automation = new AutomationBuilder()
             .AddStep(ifStep)
             .AddStep(thenStep)
+            .AddStep(elseStep)
             .WithTriggerConnection(ifStep.Id)
             .WithConnection(ifStep.Id, thenStep.Id, outcome: "true", filter: filter)
+            .WithConnection(ifStep.Id, elseStep.Id, outcome: "false")
             .Build();
 
         var definition = _compiler.Compile(automation, "test-wf");
-        var outcome = (ValueOutcome)definition.Steps.FindById(0).Outcomes.Single();
+        var outcomes = definition.Steps.FindById(0).Outcomes;
+        var thenOutcome = outcomes.OfType<FilteredConnectionOutcome>().Single(o => o.NextStep == 1);
+        var elseOutcome = outcomes.OfType<FilteredConnectionOutcome>().Single(o => o.NextStep == 2);
+        var data = WorkflowDataWithTrigger();
 
-        // Filter passes — lambda returns the branch outcome value "true".
-        outcome.GetValue(WorkflowDataWithTrigger(("role", "admin"))).ShouldBe("true");
+        // Every connection of a step with a filtered one uses the filtered outcome type,
+        // so the unfiltered "false" edge still matches the wrapped outcome value.
+        outcomes.Count.ShouldBe(2);
 
-        // Filter fails — sentinel won't equal "true", so the branch is not taken.
-        outcome.GetValue(WorkflowDataWithTrigger(("role", "guest"))).ShouldNotBe("true");
+        thenOutcome.Matches(ResultWith("true", passed: [thenOutcome, elseOutcome]), data).ShouldBeTrue();
+        thenOutcome.Matches(ResultWith("false", passed: [thenOutcome, elseOutcome]), data).ShouldBeFalse();
+        thenOutcome.Matches(ResultWith("true", passed: [elseOutcome]), data).ShouldBeFalse();
+        elseOutcome.Matches(ResultWith("false", passed: [elseOutcome]), data).ShouldBeTrue();
     }
+
+    [Fact]
+    public void Compile_ConnectionWithFilter_StepBodyIsWrappedAndOutcomeRestoredAfterExecute()
+    {
+        StepConfiguration stepA = new StepConfigurationBuilder()
+            .WithActionAlias("testAction").WithName("Step A");
+        StepConfiguration stepB = new StepConfigurationBuilder()
+            .WithActionAlias("testAction").WithName("Step B");
+
+        var automation = new AutomationBuilder()
+            .AddStep(stepA)
+            .AddStep(stepB)
+            .WithTriggerConnection(stepA.Id)
+            .WithConnection(stepA.Id, stepB.Id, outcome: null, filter: MakeFilter("${ trigger.country }", ConditionOperator.Equals, "DK"))
+            .Build();
+
+        var definition = _compiler.Compile(automation, "test-wf");
+        var step = definition.Steps.FindById(0);
+
+        step.ConstructBody(Mock.Of<IServiceProvider>()).ShouldBeOfType<FilteredOutcomeStepBody>();
+        definition.Steps.FindById(1).ConstructBody(Mock.Of<IServiceProvider>()).ShouldBeOfType<ActionStepBody>();
+
+        // WorkflowCore stores the wrapped value on the pointer; AfterExecute puts the plain one back.
+        var result = ResultWith("true", passed: []);
+        var pointer = new ExecutionPointer { Outcome = result.OutcomeValue };
+        step.AfterExecute(new WorkflowExecutorResult(), Mock.Of<IStepExecutionContext>(), result, pointer);
+
+        pointer.Outcome.ShouldBe("true");
+        result.OutcomeValue.ShouldBe("true");
+    }
+
+    private static ExecutionResult ResultWith(object? original, FilteredConnectionOutcome[] passed)
+        => new() { Proceed = true, OutcomeValue = new FilteredOutcomeValue(original, passed.ToHashSet()) };
 
     [Fact]
     public void Compile_ConnectionWithoutFilter_RetainsExistingBehaviour()
