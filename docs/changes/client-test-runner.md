@@ -75,8 +75,10 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 ## Follow-ups
 
-- Unit tests for the left-to-right canvas's layout, logical-space and toolbar placement code,
-  on that feature's branch once this merges.
+- Decided 21-12-2026: once this merges, rebase the left-to-right canvas branch onto it and move
+  its geometry specs (`canvas-ltr`, `canvas-tidy-up`, `canvas-rtl`; 99 new specs, mostly
+  placement, layout and toolbar position) into component tests, keeping a few e2e journeys,
+  before that PR merges.
 - Whether to port the runner to v17 and v18.
 - Skip the client unit test stage on docs-only PRs, as the acceptance stage's `skip_paths` does.
 - `CLAUDE.md` says Node 22.x, but the root `package.json` asks for `>=24.13` and CI uses Node 24.
