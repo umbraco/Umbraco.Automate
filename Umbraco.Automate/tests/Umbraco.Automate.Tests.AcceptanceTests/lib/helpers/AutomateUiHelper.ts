@@ -22,8 +22,6 @@ export type FlowRect = { x: number; y: number; width: number; height: number };
 /** Which edge of its node a handle sits on. */
 export type HandleSide = 'left' | 'right' | 'top' | 'bottom';
 
-export type CanvasCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
-
 /* A spot on a line: a fraction of its length, flow px from an end, or the middle of its riser. */
 export type EdgeSpot = { fraction: number } | { fromStart: number } | { fromEnd: number } | { riser: true };
 
@@ -1263,42 +1261,6 @@ export class AutomateUiHelper {
   }
 
   /**
-   * Hovers a spot on a line and reports where its toolbar opened: whether the toolbar's box holds
-   * the pointer (or the line's hit band around it), and which steps, handles or "+" buttons it overlaps.
-   */
-  async hoverEdgeAndMeasureToolbar(sourceStepId: string, targetStepId: string, where: EdgeSpot) {
-    const point = await this.pointOnEdgeAt(sourceStepId, targetStepId, where);
-    await this.page.mouse.move(point.x, point.y);
-    const toolbar = this.page.locator('.ua-edge__actions--visible');
-    await expect(toolbar).toHaveCount(1);
-    // Wait until the toolbar has stopped moving, so the box is where it will stay.
-    await this.waitForToolbarToSettle(toolbar);
-    const box = (await toolbar.boundingBox())!;
-    // The line's hit band is 20 flow px wide, so 10 flow px either side of the pointer.
-    const band =
-      10 *
-      (await this.canvasEdge(sourceStepId, targetStepId)
-        .locator('path.react-flow__edge-interaction')
-        .evaluate((path: SVGPathElement) => path.getScreenCTM()!.a));
-    const overlaps = await this.page
-      .locator('.react-flow__node, .react-flow__handle, .ua-node__add-action')
-      .evaluateAll(
-        (elements, b) =>
-          elements
-            .map((element) => ({ name: element.className.toString().split(' ')[0], r: element.getBoundingClientRect() }))
-            .filter(({ r }) => r.width > 0 && r.left < b.x + b.width && b.x < r.right && r.top < b.y + b.height && b.y < r.bottom)
-            .map(({ name }) => name),
-        box
-      );
-    return {
-      // Within the line's half hit band of the pointer: a click anywhere on the line must reach it.
-      pointerInsideToolbar:
-        point.x > box.x - band && point.x < box.x + box.width + band && point.y > box.y - band && point.y < box.y + box.height + band,
-      overlaps
-    };
-  }
-
-  /**
    * Hovers a spot on a line and clicks it once, with no retry, so a toolbar opening under the
    * pointer (and taking the click) shows up as the line not being selected.
    */
@@ -1444,72 +1406,6 @@ export class AutomateUiHelper {
     );
   }
 
-  /* The ids of every pair of nodes whose rectangles overlap, as `"<id>|<id>"`; empty when none do. */
-  async overlappingNodes(): Promise<string[]> {
-    const nodes = await this.readNodesOfSteps();
-    const pairs: string[] = [];
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        const a = nodes[i];
-        const b = nodes[j];
-        const apart = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
-        if (!apart) pairs.push(`${a.id}|${b.id}`);
-      }
-    }
-    return pairs;
-  }
-
-  /* The pairs of nodes in the same column (the same left edge, in canvas units) with less than `px`
-   * between the lower edge of the upper one and the top of the lower one, as `"<id>|<id>"`. An
-   * overlap counts. For left-to-right canvases: a right-to-left node's left edge depends on its width. */
-  async sameColumnPairsCloserThan(px: number): Promise<string[]> {
-    const nodes = await this.readNodesOfSteps();
-    const pairs: string[] = [];
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        if (Math.abs(nodes[i].x - nodes[j].x) > 1) continue;
-        const [upper, lower] = nodes[i].y <= nodes[j].y ? [nodes[i], nodes[j]] : [nodes[j], nodes[i]];
-        if (lower.y - (upper.y + upper.height) < px) pairs.push(`${upper.id}|${lower.id}`);
-      }
-    }
-    return pairs;
-  }
-
-  /* The ids of the nodes whose box intersects the MiniMap's box; empty when none do. */
-  async nodesUnderMiniMap(): Promise<string[]> {
-    await this.readNodesOfSteps();
-    return await this.automationCanvas.locator('.react-flow').evaluate((flow) => {
-      const map = flow.querySelector('.react-flow__minimap')?.getBoundingClientRect();
-      if (!map) throw new Error('Could not locate the MiniMap on the canvas.');
-      return Array.from(flow.querySelectorAll<HTMLElement>('.react-flow__node'))
-        .filter((node) => {
-          const box = node.getBoundingClientRect();
-          return box.left < map.right && box.right > map.left && box.top < map.bottom && box.bottom > map.top;
-        })
-        .map((node) => node.dataset.id ?? '');
-    });
-  }
-
-  /* The ids of the nodes not fully inside the visible canvas (the `.react-flow` pane), to 1 px. */
-  async nodesOutsideView(): Promise<string[]> {
-    await this.readNodesOfSteps();
-    return await this.automationCanvas.locator('.react-flow').evaluate((flow) => {
-      const view = flow.getBoundingClientRect();
-      const slack = 1;
-      return Array.from(flow.querySelectorAll<HTMLElement>('.react-flow__node'))
-        .filter((node) => {
-          const box = node.getBoundingClientRect();
-          return (
-            box.left < view.left - slack ||
-            box.top < view.top - slack ||
-            box.right > view.right + slack ||
-            box.bottom > view.bottom + slack
-          );
-        })
-        .map((node) => node.dataset.id ?? '');
-    });
-  }
-
   /* The canvas's current zoom. */
   async canvasZoom(): Promise<number> {
     return await this.automationCanvas
@@ -1540,15 +1436,15 @@ export class AutomateUiHelper {
   /**
    * The edge of its node each handle is on: the edge nearest the centre of the handle's box.
    * `type` picks input (`target`) or exit (`source`) handles, `handleId` one named handle;
-   * the result is in DOM order unless `byRow` sorts it top to bottom.
+   * the result is in DOM order.
    */
-  private async sidesOfHandles(nodeSelector: Locator, type: 'source' | 'target' | 'any', handleId?: string, byRow = false): Promise<HandleSide[]> {
+  private async sidesOfHandles(nodeSelector: Locator, type: 'source' | 'target', handleId?: string): Promise<HandleSide[]> {
     return await nodeSelector.evaluateAll(
       (nodes, args) => {
         const found: { side: 'left' | 'right' | 'top' | 'bottom'; y: number }[] = [];
         for (const node of nodes) {
           const nodeBox = node.getBoundingClientRect();
-          const selector = `.react-flow__handle${args.type === 'any' ? '' : `.${args.type}`}${
+          const selector = `.react-flow__handle.${args.type}${
             args.handleId ? `[data-handleid="${args.handleId}"]` : ''
           }`;
           for (const handle of Array.from(node.querySelectorAll(selector))) {
@@ -1566,37 +1462,21 @@ export class AutomateUiHelper {
             found.push({ side: distances[0][1], y: cy });
           }
         }
-        if (args.byRow) found.sort((a, b) => a.y - b.y);
         return found.map((f) => f.side);
       },
-      { type, handleId, byRow }
+      { type, handleId }
     );
   }
 
   /**
    * Which edge of the step a handle sits on: `left`, `right`, `top` or `bottom`, from the handle's
    * box against the node's. Omit `handleId` for a plain step's single output and every input; for a
-   * step with several exits, name one (see `handleSides`).
+   * step with several exits, name one.
    */
   async handleSide(stepId: string, type: 'source' | 'target', handleId?: string): Promise<HandleSide> {
     const sides = await this.sidesOfHandles(this.canvasNode(stepId), type, handleId);
     if (sides.length === 0) throw new Error(`Step ${stepId} has no ${type} handle${handleId ? ` "${handleId}"` : ''}.`);
     return sides[0];
-  }
-
-  /* The side of every `type` handle on the step, top to bottom (in row order). */
-  async handleSides(stepId: string, type: 'source' | 'target'): Promise<HandleSide[]> {
-    return await this.sidesOfHandles(this.canvasNode(stepId), type, undefined, true);
-  }
-
-  /* The side the trigger's output handle is on. */
-  async triggerHandleSide(): Promise<HandleSide> {
-    return await this.handleSide(AutomateUiHelper.triggerNodeId, 'source');
-  }
-
-  /* The side of every handle on every node on the canvas. */
-  async allHandleSides(): Promise<HandleSide[]> {
-    return await this.sidesOfHandles(this.automationCanvas.locator('.react-flow__node'), 'any');
   }
 
   /* The labels of a step's exit rows, top to bottom. */
@@ -1633,28 +1513,6 @@ export class AutomateUiHelper {
     );
     if (offset === null) throw new Error(`Step ${stepId} has no exit "${handleId}".`);
     return rect.y + offset / zoom;
-  }
-
-  /**
-   * The label of the exit row a line leaves from: the row whose handle is nearest the line's
-   * start. Read from the geometry, because the line carries no record of its handle.
-   */
-  async edgeSourceRowLabel(sourceStepId: string, targetStepId: string): Promise<string> {
-    const start = await this.pointOnEdge(sourceStepId, targetStepId, 0);
-    const label = await this.canvasNode(sourceStepId).evaluate((node, args) => {
-      const point = args.point;
-      let best: { distance: number; text: string } | null = null;
-      for (const handle of Array.from(node.querySelectorAll('.react-flow__handle.source'))) {
-        const box = handle.getBoundingClientRect();
-        const distance = Math.hypot(box.left + box.width / 2 - point.x, box.top + box.height / 2 - point.y);
-        const row = handle.closest(args.rowSelector);
-        const text = row?.querySelector(args.labelSelector)?.textContent?.trim() ?? '';
-        if (best === null || distance < best.distance) best = { distance, text };
-      }
-      return best?.text ?? null;
-    }, { point: start, rowSelector: AutomateUiHelper.exitRowSelector, labelSelector: AutomateUiHelper.exitLabelSelector });
-    if (label === null) throw new Error(`Step ${sourceStepId} has no exit handles.`);
-    return label;
   }
 
   /* --- Canvas: gestures ----------------------------------------------------------------- */
@@ -1723,25 +1581,6 @@ export class AutomateUiHelper {
   }
 
   /* --- Canvas: chrome, direction ---------------------------------------------------------- */
-
-  /* Which corner of the canvas an overlay (`.react-flow__controls`, `.react-flow__minimap`) sits in. */
-  private async cornerOf(selector: string): Promise<CanvasCorner> {
-    const flow = this.automationCanvas.locator('.react-flow');
-    const pane = await flow.boundingBox();
-    const box = await flow.locator(selector).boundingBox();
-    if (!pane || !box) throw new Error(`Could not locate ${selector} on the canvas.`);
-    const vertical = box.y + box.height / 2 < pane.y + pane.height / 2 ? 'top' : 'bottom';
-    const horizontal = box.x + box.width / 2 < pane.x + pane.width / 2 ? 'left' : 'right';
-    return `${vertical}-${horizontal}`;
-  }
-
-  async canvasControlsCorner(): Promise<CanvasCorner> {
-    return await this.cornerOf('.react-flow__controls');
-  }
-
-  async miniMapCorner(): Promise<CanvasCorner> {
-    return await this.cornerOf('.react-flow__minimap');
-  }
 
   /**
    * Sets `dir` on `ua-automation-canvas` and re-attaches it so it reads the direction again.

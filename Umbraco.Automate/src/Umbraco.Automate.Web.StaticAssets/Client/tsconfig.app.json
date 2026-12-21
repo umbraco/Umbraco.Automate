@@ -3,5 +3,5 @@
     "compilerOptions": {
         "types": ["@umbraco-cms/backoffice/extension-types"]
     },
-    "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]
+    "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/**/canvas-test-harness.tsx", "src/**/canvas-test-model.ts"]
 }

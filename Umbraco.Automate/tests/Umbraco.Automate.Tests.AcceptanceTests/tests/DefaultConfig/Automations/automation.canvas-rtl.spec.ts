@@ -17,8 +17,11 @@ import {
  * `dir="rtl"` on `ua-automation-canvas` with `setCanvasDirection()`, which re-attaches the canvas
  * so it reads the direction again. `UmbLocalizationController.dir()` reads the host's own `dir`
  * first, so this is the path a user's language takes.
+ *
+ * The mirrored geometry (handle sides, Tidy up leftwards, the toolbar, corners, the saved viewport)
+ * is in the canvas component tests; these journeys save and reopen through the real backoffice.
  */
-const { actions, handles } = ConstantHelper;
+const { actions } = ConstantHelper;
 
 const delay = (alias: string, position: { x: number; y: number }) =>
   automationStep(actions.delay, alias, { duration: '00:00:01' }, position);
@@ -67,30 +70,6 @@ test.describe('Feature: the canvas mirrors for right-to-left languages', () => {
     });
   });
 
-  test.describe('Scenario: handles are mirrored', () => {
-    let ifId: string;
-
-    test.beforeEach(async ({ automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
-      const branch = automationStep(actions.if, 'branch', { conditions: { groups: [] } }, { x: 320, y: 100 });
-      const id = await umbracoAutomateApi.automations.create(uniqueName('Canvas RTL If'), automateWorkspace.id, {
-        trigger: manualTrigger(),
-        steps: [branch],
-        connections: [automationConnection('trigger', branch)],
-        canvasState: horizontalCanvasState()
-      });
-      ifId = umbracoAutomateApi.automations.stepByAlias(await umbracoAutomateApi.automations.getById(id), 'branch').id;
-      await openCanvas(umbracoUi, umbracoAutomateUi, id);
-    });
-
-    test("the If step's input handle is on its right edge", async ({ umbracoAutomateUi }) => {
-      expect(await umbracoAutomateUi.automate.handleSide(ifId, 'target')).toBe('right');
-    });
-
-    test("the If step's True and False handles are on its left edge", async ({ umbracoAutomateUi }) => {
-      expect(await umbracoAutomateUi.automate.handleSides(ifId, 'source')).toEqual(['left', 'left']);
-    });
-  });
-
   test.describe('Scenario: dragging along the flow', () => {
     let before: number;
     let after: number;
@@ -107,6 +86,53 @@ test.describe('Feature: the canvas mirrors for right-to-left languages', () => {
 
     test("dragging a step 150 px left increases its saved x", async () => {
       expect(after).toBeGreaterThan(before);
+    });
+  });
+
+  test.describe('Scenario: tidy, save and reopen in right to left', () => {
+    let before: Record<string, { x: number; y: number; width: number; height: number }>;
+    let reopened: Record<string, { x: number; y: number; width: number; height: number }>;
+    let order: string[];
+    let rows: number;
+
+    const boxesOf = async (umbracoAutomateUi: any, ids: Record<string, string>) => {
+      const boxes: Record<string, any> = {};
+      for (const alias of ['s1', 's2', 's3']) boxes[alias] = await umbracoAutomateUi.automate.canvasNode(ids[alias]).boundingBox();
+      return boxes;
+    };
+
+    test.beforeEach(async ({ automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
+      // Scattered top to bottom, as the old canvas left them, so a tidy has to move every step.
+      const steps = [1, 2, 3].map((n) => delay(`s${n}`, { x: 250 + ((n - 1) % 2) * 120, y: 200 + (n - 1) * 180 }));
+      const id = await umbracoAutomateApi.automations.create(uniqueName('Canvas RTL tidy'), automateWorkspace.id, {
+        trigger: manualTrigger(),
+        steps,
+        connections: [automationConnection('trigger', steps[0]), automationConnection(steps[0], steps[1]), automationConnection(steps[1], steps[2])]
+      });
+      const saved = await umbracoAutomateApi.automations.getById(id);
+      const ids: Record<string, string> = Object.fromEntries(saved.steps.map((s: any) => [s.alias, s.id]));
+      await openCanvas(umbracoUi, umbracoAutomateUi, id);
+      before = await boxesOf(umbracoAutomateUi, ids);
+      await umbracoAutomateUi.automate.tidyUp();
+      await umbracoAutomateUi.automate.clickSave();
+      await openCanvas(umbracoUi, umbracoAutomateUi, id);
+      // The trigger's position is not saved, so only the steps are compared.
+      reopened = await boxesOf(umbracoAutomateUi, ids);
+      const aliases = ['s1', 's2', 's3'];
+      order = [...aliases].sort((a, b) => reopened[b].x - reopened[a].x);
+      rows = new Set(aliases.map((a) => Math.round(reopened[a].y + reopened[a].height / 2))).size;
+    });
+
+    test('the steps sit in one row after reopening', async () => {
+      expect(rows).toBe(1);
+    });
+
+    test('the steps run from right to left in chain order after reopening', async () => {
+      expect(order).toEqual(['s1', 's2', 's3']);
+    });
+
+    test('the tidy moved the steps', async () => {
+      expect(reopened.s2.y).not.toBe(before.s2.y);
     });
   });
 
@@ -146,99 +172,4 @@ test.describe('Feature: the canvas mirrors for right-to-left languages', () => {
     });
   });
 
-  test.describe('Scenario: controls and MiniMap corners', () => {
-    test.beforeEach(async ({ automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
-      const seeded = await seedChain(umbracoAutomateApi, automateWorkspace.id, 1);
-      await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
-    });
-
-    test('the canvas controls sit in the bottom-right corner', async ({ umbracoAutomateUi }) => {
-      expect(await umbracoAutomateUi.automate.canvasControlsCorner()).toBe('bottom-right');
-    });
-
-    test('the MiniMap sits in the bottom-left corner', async ({ umbracoAutomateUi }) => {
-      expect(await umbracoAutomateUi.automate.miniMapCorner()).toBe('bottom-left');
-    });
-  });
-
-  test.describe('Scenario: Tidy up runs leftwards', () => {
-    let order: string[];
-    let rows: number;
-
-    test.beforeEach(async ({ automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
-      // Saved top to bottom, so the tidy has to move every step.
-      const seeded = await seedChain(umbracoAutomateApi, automateWorkspace.id, 3, undefined);
-      await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
-      await umbracoAutomateUi.automate.tidyUp();
-      const boxes: any[] = [{ alias: 'trigger', ...(await umbracoAutomateUi.automate.triggerNode.boundingBox()) }];
-      for (const alias of ['s1', 's2', 's3']) boxes.push({ alias, ...(await umbracoAutomateUi.automate.canvasNode(seeded.ids[alias]).boundingBox()) });
-      order = [...boxes].sort((a: any, b: any) => b.x - a.x).map((b) => b.alias);
-      rows = new Set(boxes.map((b: any) => Math.round(b.y + b.height / 2))).size;
-    });
-
-    test('the 4 nodes sit in one row', async () => {
-      expect(rows).toBe(1);
-    });
-
-    test('the nodes run from right to left in chain order', async () => {
-      expect(order).toEqual(['trigger', 's1', 's2', 's3']);
-    });
-  });
-
-  test.describe("Scenario: a line's toolbar on a tidied layout keeps clear of the pointer and the steps", () => {
-    for (const [name, where] of [
-      ['the last stub of a stepped line', { fromEnd: 10 }],
-      ['the riser of a stepped line', { riser: true }]
-    ] as const) {
-      test.describe(`Scenario: hovering ${name}`, () => {
-        let lineIds: [string, string];
-        let measured: { pointerInsideToolbar: boolean; overlaps: string[] };
-
-        test.beforeEach(async ({ automateServiceAccountWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
-          const fanOut = automationStep(actions.parallel, 'fanOut', {}, { x: 300, y: 200 });
-          const first = delay('first', { x: 700, y: 200 });
-          const second = delay('second', { x: 700, y: 500 });
-          const id = await umbracoAutomateApi.automations.create(uniqueName('Canvas RTL toolbar'), automateServiceAccountWorkspace.id, {
-            trigger: manualTrigger(),
-            steps: [fanOut, first, second],
-            connections: [
-              automationConnection('trigger', fanOut),
-              automationConnection(fanOut, first, handles.body),
-              automationConnection(fanOut, second, handles.body)
-            ],
-            canvasState: horizontalCanvasState()
-          });
-          const saved = await umbracoAutomateApi.automations.getById(id);
-          const ids = Object.fromEntries(saved.steps.map((x: any) => [x.alias, x.id]));
-          lineIds = [ids.fanOut, ids.second];
-          await openCanvas(umbracoUi, umbracoAutomateUi, id);
-          await umbracoAutomateUi.automate.tidyUp();
-          measured = await umbracoAutomateUi.automate.hoverEdgeAndMeasureToolbar(lineIds[0], lineIds[1], where);
-        });
-
-        test('the toolbar does not hold the pointer', async () => {
-          expect(measured.pointerInsideToolbar).toBe(false);
-        });
-
-        test('the toolbar overlaps no step, handle or "+" button', async () => {
-          expect(measured.overlaps).toEqual([]);
-        });
-      });
-    }
-  });
-
-  test.describe('Scenario: edge case - a viewport saved in the other direction', () => {
-    let outside: string[];
-
-    test.beforeEach(async ({ automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
-      const canvasState = horizontalCanvasState('ltr', { x: 40, y: 40, zoom: 1 });
-      const seeded = await seedChain(umbracoAutomateApi, automateWorkspace.id, 3, canvasState);
-      await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
-      outside = await umbracoAutomateUi.automate.nodesOutsideView();
-    });
-
-    test('the canvas fits every step into view', async () => {
-      expect(outside).toEqual([]);
-    });
-  });
 });

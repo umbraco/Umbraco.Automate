@@ -19,14 +19,7 @@ import {
     BODY_HANDLE,
     PARALLEL_ALIAS,
 } from "../canvas/utils/model-to-flow.js";
-import {
-    DEFAULT_NODE_HEIGHT,
-    DEFAULT_NODE_WIDTH,
-    NEW_NODE_GAP,
-    NEW_NODE_WIDTH,
-    findFreePosition,
-} from "../canvas/utils/placement.js";
-import { COLUMN_GAP } from "../canvas/utils/layout.js";
+import { moveClearOfOtherSteps, shiftDownstreamSteps } from "../canvas/utils/insert-placement.js";
 import { flowToSteps, flowToConnections, flowToCanvasState, flowToTrigger } from "../canvas/utils/flow-to-model.js";
 import type { CanvasState, CanvasChangeDetail, CatalogueLookupEntry, AddNodeRequestDetail, NodeSettingsOpenDetail, NodeDeleteRequestDetail, EdgeFilterOpenDetail } from "../canvas/types.js";
 import { UA_NODE_PICKER_MODAL } from "../../../../catalogue/modals/node-picker/node-picker-modal.token.js";
@@ -38,17 +31,9 @@ import { UaCatalogueRepository } from "../../../../catalogue/repository/catalogu
 import type {
     EditableModelSchemaModel,
     StepConfigurationModel,
-    StepConnectionModel,
 } from "../../../../api/types.gen.js";
 import { UA_EMPTY_GUID } from "../../../../core/index.js";
 import "../canvas/ua-automation-canvas.element.js";
-
-/**
- * Room reserved for a step spliced into an existing connection. Node heights are content-driven
- * and not known until React Flow measures the new node, so this is a generous estimate that covers
- * the tallest freshly-added node (a container or branching step with its bottom handles).
- */
-const INSERTED_NODE_HEIGHT = 140;
 
 @customElement("ua-automation-workflow-workspace-view")
 export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
@@ -574,9 +559,9 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
                         },
                     ];
                 });
-                const shiftedSteps = this.#shiftDownstreamSteps(updatedSteps, updatedConnections, newStep, normalisedSource, targetStepId);
+                const shiftedSteps = shiftDownstreamSteps(updatedSteps, updatedConnections, newStep, normalisedSource, targetStepId);
                 this.#workspaceContext?.updateProperties({
-                    steps: this.#moveClearOfOtherSteps(shiftedSteps, newStepId),
+                    steps: moveClearOfOtherSteps(shiftedSteps, newStepId),
                     connections: updatedConnections,
                 });
             } else if (event.detail.connectFrom) {
@@ -691,46 +676,6 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
     }
 
     /**
-     * Makes room for a step spliced into an existing connection. The new step takes the
-     * downstream step's slot, so the downstream step and everything reachable from it move along
-     * the flow together until it sits a column gap after the new step (sized as a rendered node,
-     * so the gap matches Tidy up's). Positions are logical, so x grows along the flow in
-     * both directions. Nodes upstream of the insert point never move.
-     */
-    #shiftDownstreamSteps(
-        steps: StepConfigurationModel[],
-        connections: StepConnectionModel[],
-        insertedStep: StepConfigurationModel,
-        upstreamStepId: string,
-        downstreamStepId: string,
-    ): StepConfigurationModel[] {
-        const downstreamStep = steps.find((s) => s.id === downstreamStepId);
-        if (!downstreamStep) return steps;
-
-        const requiredStart = insertedStep.position.x + NEW_NODE_WIDTH + COLUMN_GAP;
-        const shift = requiredStart - downstreamStep.position.x;
-        if (shift <= 0) return steps;
-
-        // Walk from the downstream step. The inserted step and the step it was inserted after are
-        // excluded, so a cycle back up the graph cannot drag them (or anything above them) down.
-        const toShift = new Set<string>([downstreamStepId]);
-        const queue = [downstreamStepId];
-        for (let i = 0; i < queue.length; i++) {
-            for (const conn of connections) {
-                if (conn.sourceStepId !== queue[i]) continue;
-                const target = conn.targetStepId;
-                if (target === insertedStep.id || target === upstreamStepId || toShift.has(target)) continue;
-                toShift.add(target);
-                queue.push(target);
-            }
-        }
-
-        return steps.map((s) =>
-            toShift.has(s.id) ? { ...s, position: { ...s.position, x: s.position.x + shift } } : s,
-        );
-    }
-
-    /**
      * When "+" is clicked on an output that already carries a connection, returns that connection
      * as an insert point plus the current target's position. Returns undefined for a free output,
      * and for a Parallel body handle, which always adds a new branch alongside the existing ones.
@@ -760,28 +705,6 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
             },
             targetPosition: { x: target.position.x, y: target.position.y },
         };
-    }
-
-    /**
-     * Nudges a spliced-in step down until it clears every other step. An edge insert lands at
-     * the connection's midpoint, which can sit on a sibling branch, and the downstream shift only
-     * moves steps after it along the flow. Saved positions carry no measured size, so default sizes are used.
-     */
-    #moveClearOfOtherSteps(steps: StepConfigurationModel[], stepId: string): StepConfigurationModel[] {
-        const step = steps.find((s) => s.id === stepId);
-        if (!step) return steps;
-
-        const obstacles = steps
-            .filter((s) => s.id !== stepId)
-            .map((s) => ({ x: s.position.x, y: s.position.y, width: DEFAULT_NODE_WIDTH, height: DEFAULT_NODE_HEIGHT }));
-        const position = findFreePosition(
-            step.position,
-            { width: DEFAULT_NODE_WIDTH, height: INSERTED_NODE_HEIGHT },
-            { x: 0, y: INSERTED_NODE_HEIGHT + NEW_NODE_GAP },
-            obstacles,
-        );
-        if (position.x === step.position.x && position.y === step.position.y) return steps;
-        return steps.map((s) => (s.id === stepId ? { ...s, position } : s));
     }
 
     /**
