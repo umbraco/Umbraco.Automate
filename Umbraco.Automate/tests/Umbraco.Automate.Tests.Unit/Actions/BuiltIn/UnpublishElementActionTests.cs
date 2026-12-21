@@ -230,6 +230,21 @@ public class UnpublishElementActionTests
             Times.Once);
     }
 
+    // #577: with the CMS's DisableUnpublishWhenReferenced setting on, a referenced element is refused.
+    [Fact]
+    public async Task ExecuteAsync_CannotUnpublishWhenReferenced_FailsWithValidationError()
+    {
+        var key = SetupElement(ContentVariation.Nothing);
+        _publishingService
+            .Setup(x => x.UnpublishAsync(key, It.IsAny<ISet<string>?>(), It.IsAny<Guid>()))
+            .ReturnsAsync(Attempt<ContentPublishingOperationStatus>.Fail(ContentPublishingOperationStatus.CannotUnpublishWhenReferenced));
+
+        var result = await _action.ExecuteAsync(CreateContext(new UnpublishElementSettings { ElementKey = key.ToString() }), CancellationToken.None);
+
+        result.Status.ShouldBe(ActionResultStatus.Failed);
+        result.ErrorCategory.ShouldBe(StepRunErrorCategory.Validation);
+    }
+
     // STORY-8 AC3: Element picker
     [Fact]
     public void ElementKeyField_UsesTheElementPicker()
