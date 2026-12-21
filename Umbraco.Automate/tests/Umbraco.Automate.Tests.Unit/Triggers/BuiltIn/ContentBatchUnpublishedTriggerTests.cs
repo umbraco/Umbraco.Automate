@@ -127,9 +127,9 @@ public class ContentBatchUnpublishedTriggerTests
     }
 
     [Fact]
-    public void MapEvent_TrashedUndeletedItem_StillMapped()
+    public void MapEvent_TrashedUndeletedItem_StillProducesEvent()
     {
-        // Moving to the recycle bin unpublishes without deleting, so DeleteDate stays null.
+        // Unpublishing an item in or restored from the recycle bin has no DeleteDate, so it still fires.
         var content = CreateContent(Guid.NewGuid(), "Trashed", "blogPost", trashed: true);
 
         var notification = new ContentUnpublishedNotification(
