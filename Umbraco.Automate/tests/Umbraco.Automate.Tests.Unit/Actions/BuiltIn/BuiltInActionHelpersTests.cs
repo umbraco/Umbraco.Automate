@@ -50,6 +50,8 @@ public class BuiltInActionHelpersTests
     [InlineData(ContentPublishingOperationStatus.ConcurrencyViolation, StepRunErrorCategory.ServiceUnavailable)]
     [InlineData(ContentPublishingOperationStatus.PathNotPublished, StepRunErrorCategory.Unknown)]
     [InlineData(ContentPublishingOperationStatus.NothingToPublish, StepRunErrorCategory.Unknown)]
+    [InlineData(ContentPublishingOperationStatus.CannotPublishInvariantWhenVariant, StepRunErrorCategory.Unknown)]
+    [InlineData(ContentPublishingOperationStatus.CannotPublishVariantWhenNotVariant, StepRunErrorCategory.Unknown)]
     [InlineData(ContentPublishingOperationStatus.Success, StepRunErrorCategory.Unknown)]
     public void MapUnpublishErrorCategory_MapsStatus(ContentPublishingOperationStatus status, StepRunErrorCategory expected)
         => BuiltInActionHelpers.MapUnpublishErrorCategory(status).ShouldBe(expected);
