@@ -50,6 +50,23 @@ dotnet build Umbraco.Automate/Umbraco.Automate.slnx
 dotnet test Umbraco.Automate/Umbraco.Automate.slnx
 ```
 
+### Backoffice client
+
+```bash
+# Run the client's unit and component tests (from Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Client)
+npm test
+npm run test:watch
+
+# Or from the repo root
+npm test -w Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Client
+```
+
+Tests run in headless Chromium through Web Test Runner, with no build and no demo site. Install the browser once first: run `npx playwright install chromium` from the Client folder, and again after a Playwright upgrade. They live next to the code as `*.test.ts` / `*.test.tsx`.
+
+Logic and component behaviour that doesn't need the server (placement, layout, conversions, how a component reacts to a click) goes in a unit or component test. Acceptance tests prove the full journey through the running site.
+
+React and `react-dom` ship only as CommonJS, so `web-test-runner.config.mjs` bundles them (and React Flow's CommonJS dependency `use-sync-external-store`) before the run. List each import path a test uses from a new CommonJS dependency, subpaths included, exactly as written, in `reactPackages` there.
+
 ## Architecture Overview
 
 ### Standard Project Structure
