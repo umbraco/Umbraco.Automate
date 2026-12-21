@@ -1,0 +1,91 @@
+# Refresh Slack user tokens when token rotation is on
+
+Branch `v18/feature/slack-user-token-refresh`, cut from `v18/dev`. Source: tracker issue #652.
+
+## Problem
+
+A Slack connection that asks only for user scopes (no bot scopes) stops working 12 hours
+after sign-in when the Slack app has token rotation turned on. Automate stores the user token
+with no refresh token and no expiry, so it keeps using the token after Slack has expired it,
+and the connection has to be authenticated again. Nothing warns about it beforehand.
+
+## Repro
+
+Not reproducible here against a live Slack app. The stand-in is a handler test:
+
+1. Give `SlackOAuthHandlers.ExtractUserAccessToken` an authorization-code
+   `ProcessAuthenticationContext` for the Slack registration whose V2 token response has no
+   top-level `access_token`, and an `authed_user` object with `access_token`,
+   `refresh_token` and `expires_in` (rotation on).
+2. Expected: the context's `BackchannelAccessToken`, `RefreshToken` and
+   `BackchannelAccessTokenExpirationDate` come from `authed_user`, so the callback stores a
+   refresh token and an expiry. Actual: only `BackchannelAccessToken` is set; the stored
+   credential has `RefreshToken` and `ExpiresUtc` null.
+
+With a live app: create a Slack app with token rotation and only user scopes, authenticate
+a Slack connection, and check `umbracoAutomateOpenIddictCredentials`: `RefreshToken` and
+`ExpiresUtc` are null.
+
+## Cause
+
+- `Umbraco.Automate.Slack/src/Umbraco.Automate.Slack/Configuration/SlackOAuthHandlers.cs:303-318`:
+  the user-only branch promotes `authed_user.access_token` to `context.BackchannelAccessToken`
+  but never reads `authed_user.refresh_token` or `authed_user.expires_in`. Slack's V2
+  response puts those under `authed_user` for user tokens, and OpenIddict only reads the top
+  level (`ResolveValidatedBackchannelTokens`).
+- Downstream, `OAuthCallbackController` (lines 62-101) gets no refresh token and stores a
+  null `ExpiresUtc`, and `OAuthCredentialsService.GetValidAccessTokenAsync` (line 75) treats
+  that as never expiring.
+- Values set at this handler's stage do reach the callback: the handler runs at
+  `ValidateUserInfoToken + 501`, after `ResolveValidatedBackchannelTokens`,
+  `ValidateRequiredBackchannelTokens` and `ValidateRefreshToken`, and
+  `OpenIddictClientAspNetCoreHandler` copies `context.RefreshToken` and
+  `context.BackchannelAccessTokenExpirationDate` into the authentication properties once the
+  pipeline ends (OpenIddict 7.6.0, the version the range resolves to).
+- Refresh grant: Slack returns a refreshed user token at the top level (`token_type: user`),
+  as Slack's own SDK reads it (`slack_sdk/oauth/token_rotation/rotator.py`,
+  `perform_user_token_rotation`). OpenIddict's normal extraction handles it, so the refresh
+  grant needs no handler of its own.
+- Same cause elsewhere: the bot-and-user flow never refreshes the stored `UserAccessToken`.
+  Nothing reads that token today; left out (see Out of scope).
+
+## Approach
+
+In the user-only branch of `ExtractUserAccessToken`, also set `context.RefreshToken` from
+`authed_user.refresh_token` and `context.BackchannelAccessTokenExpirationDate` from
+`authed_user.expires_in` (now plus the seconds, from the options' `TimeProvider`, as
+OpenIddict does for the top level). With rotation off Slack sends neither, and nothing
+changes. Doing it in the existing handler, rather than a new one, keeps the "which token is
+primary" decision in one place. The Slack product has no test project yet, so this adds
+`Umbraco.Automate.Slack.Tests.Unit`, in the Slack and root solutions (CI runs `dotnet test`
+on the root solution).
+
+## Tasks
+
+- [ ] Add the `Umbraco.Automate.Slack.Tests.Unit` project (xUnit, Shouldly, Moq, as
+      `Umbraco.Automate.OpenIddict.Tests.Unit`), add it to `Umbraco.Automate.Slack.slnx` and
+      `Umbraco.Automate.slnx`, make the Slack assembly's internals visible to it, and add
+      tests pinning `ExtractUserAccessToken`'s current behaviour (bot+user, user-only).
+- [ ] In the user-only branch, lift `authed_user.refresh_token` and `authed_user.expires_in`
+      to `context.RefreshToken` and `context.BackchannelAccessTokenExpirationDate`. Tests with
+      rotation on (both set, expiry from the `TimeProvider`) and rotation off (neither set),
+      and that the bot+user flow keeps the bot token's refresh token and expiry.
+- [ ] Prove the refresh grant end to end through `OpenIddictClientService.AuthenticateWithRefreshTokenAsync`
+      for the Slack registration, with Slack's HTTP endpoints faked: a user-only refresh
+      response (top-level `access_token`, `refresh_token`, `expires_in`, `token_type: user`)
+      returns the new access token, refresh token and expiry. If the OpenIddict client
+      can't be booted in a test without a live endpoint, record that instead.
+
+## Out of scope
+
+- Refreshing `UserAccessToken` separately in the bot-and-user flow: nothing reads it today.
+- A refresh token with no expiry (#653).
+- Any change to `Umbraco.Automate.OpenIddict` or its public API.
+
+## Decisions
+
+Choices made during the build that this file left open. Dated, with who decided.
+
+## Follow-ups
+
+## Log
