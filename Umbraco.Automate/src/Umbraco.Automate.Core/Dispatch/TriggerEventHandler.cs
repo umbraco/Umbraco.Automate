@@ -7,6 +7,7 @@ using Umbraco.Automate.Core.Dispatch.Authorization;
 using Umbraco.Automate.Core.Execution;
 using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Security;
+using Umbraco.Automate.Core.Settings;
 using Umbraco.Automate.Core.Triggers;
 using Umbraco.Automate.Core.Versioning;
 using Umbraco.Cms.Core.Models.Membership;
@@ -183,7 +184,23 @@ internal sealed class TriggerEventHandler : IMessageHandler
                 // automation: the origin check below needs the settings, not the output.
                 if (settingsFilterApplied || message.OriginAutomationChain.Count > 0)
                 {
-                    resolvedSettings = trigger.ResolveSettings(triggerSettings);
+                    try
+                    {
+                        resolvedSettings = trigger.ResolveSettings(triggerSettings);
+                    }
+                    catch (SettingsResolutionException ex)
+                    {
+                        // Skip only this automation, whatever `matching.Count` is. A throw would
+                        // fail the outbox message for every automation on the trigger: later ones
+                        // would miss the event and earlier ones would run again on each retry.
+                        // Unlike a rate limit the failure isn't transient, so a retry wouldn't help.
+                        // Never run the automation unfiltered instead: its filter is unknown.
+                        _logger.LogWarning(
+                            ex,
+                            "Automation {AutomationAlias} ({AutomationId}) skipped for trigger {TriggerAlias} — its trigger settings could not be resolved. Check the settings and any configuration keys they reference.",
+                            executionAutomation.Alias, executionAutomation.Id, message.TriggerAlias);
+                        continue;
+                    }
                 }
             }
 

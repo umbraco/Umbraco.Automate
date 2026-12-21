@@ -282,6 +282,66 @@ public class TriggerEventHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_OneAutomationsTriggerSettingsFailToResolve_SkipsItAndRunsTheOthersWithoutThrowing()
+    {
+        var broken = BuildContentSavedAutomationWithUnresolvableSettings();
+        var healthy = new AutomationBuilder()
+            .WithTrigger("umbracoAutomate.contentSaved", new Dictionary<string, object?> { ["contentTypes"] = "" })
+            .Build();
+
+        _automationService.Setup(s => s.GetAllAutomationsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { broken, healthy });
+
+        var body = SerializeMessage(new TriggerEventMessage
+        {
+            TriggerAlias = "umbracoAutomate.contentSaved",
+            InitiatorType = "system",
+            OutputData = JsonSerializer.Serialize(BuildContentSavedOutput(), JsonOptions.Default),
+        });
+
+        // A throw here would fail the outbox message: the healthy automation would never run,
+        // or would run again on each retry if it came first, until the event was dead-lettered.
+        await Should.NotThrowAsync(() => _handler.HandleAsync(body, CancellationToken.None));
+
+        _executor.Verify(e => e.ExecuteAsync(
+            It.Is<Automation>(a => a.Id == healthy.Id),
+            It.IsAny<string>(),
+            It.IsAny<string?>(),
+            It.IsAny<Dictionary<string, object?>?>(),
+            It.IsAny<CancellationToken>(), It.IsAny<IReadOnlyList<Guid>>()), Times.Once);
+
+        // Never run unfiltered: with no resolved settings the trigger's filter would match anything.
+        _executor.Verify(e => e.ExecuteAsync(
+            It.Is<Automation>(a => a.Id == broken.Id),
+            It.IsAny<string>(),
+            It.IsAny<string?>(),
+            It.IsAny<Dictionary<string, object?>?>(),
+            It.IsAny<CancellationToken>(), It.IsAny<IReadOnlyList<Guid>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleAsync_OnlyMatchingAutomationsTriggerSettingsFailToResolve_SkipsItWithoutThrowing()
+    {
+        var broken = BuildContentSavedAutomationWithUnresolvableSettings();
+
+        _automationService.Setup(s => s.GetAllAutomationsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { broken });
+
+        var body = SerializeMessage(new TriggerEventMessage
+        {
+            TriggerAlias = "umbracoAutomate.contentSaved",
+            InitiatorType = "system",
+            OutputData = JsonSerializer.Serialize(BuildContentSavedOutput(), JsonOptions.Default),
+        });
+
+        // Unlike a rate limit, a settings failure isn't transient: retrying would fail the same
+        // way every time, so the event is dropped for this automation rather than retried.
+        await Should.NotThrowAsync(() => _handler.HandleAsync(body, CancellationToken.None));
+
+        VerifyNoRunStarted();
+    }
+
+    [Fact]
     public async Task HandleAsync_TargetAutomationId_RunsOnlyTargetedAutomation()
     {
         // Two published automations share the alias (the webhook fan-out scenario). The event
@@ -1254,6 +1314,16 @@ public class TriggerEventHandlerTests
             .WithTrigger(ContentBatchSavedAlias, new Dictionary<string, object?>
             {
                 ["contentTypes"] = batch.Items.Single(i => i.ContentKey == itemKey).ContentTypeKey.ToString(),
+            })
+            .Build();
+
+    // A configuration reference to a key that no longer exists (e.g. removed after publish),
+    // so resolving the saved trigger settings throws SettingsResolutionException.
+    private static Automation BuildContentSavedAutomationWithUnresolvableSettings()
+        => new AutomationBuilder()
+            .WithTrigger("umbracoAutomate.contentSaved", new Dictionary<string, object?>
+            {
+                ["contentTypes"] = "$Umbraco:Automate:Variables:RemovedKey",
             })
             .Build();
 
