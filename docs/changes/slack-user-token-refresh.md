@@ -66,15 +66,23 @@ on the root solution).
       `Umbraco.Automate.OpenIddict.Tests.Unit`), add it to `Umbraco.Automate.Slack.slnx` and
       `Umbraco.Automate.slnx`, make the Slack assembly's internals visible to it, and add
       tests pinning `ExtractUserAccessToken`'s current behaviour (bot+user, user-only).
-- [ ] In the user-only branch, lift `authed_user.refresh_token` and `authed_user.expires_in`
+- [x] In the user-only branch, lift `authed_user.refresh_token` and `authed_user.expires_in`
       to `context.RefreshToken` and `context.BackchannelAccessTokenExpirationDate`. Tests with
       rotation on (both set, expiry from the `TimeProvider`) and rotation off (neither set),
       and that the bot+user flow keeps the bot token's refresh token and expiry.
-- [ ] Prove the refresh grant end to end through `OpenIddictClientService.AuthenticateWithRefreshTokenAsync`
-      for the Slack registration, with Slack's HTTP endpoints faked: a user-only refresh
-      response (top-level `access_token`, `refresh_token`, `expires_in`, `token_type: user`)
-      returns the new access token, refresh token and expiry. If the OpenIddict client
-      can't be booted in a test without a live endpoint, record that instead.
+- [ ] Prove it through the real entry point as far as it runs without a live Slack app: a
+      `Umbraco.Automate.Slack.Tests.Integration` project that boots a real ASP.NET Core host
+      with the OpenIddict client configured as `UmbracoBuilderExtensions` and `SlackComposer`
+      configure it (Slack web provider plus `SlackOAuthHandlers.Descriptors`), the real
+      `OAuthCallbackController`, `OAuthCredentialsService` and `EFCoreOAuthCredentialsRepository`
+      on in-memory SQLite (the `umbracoAutomateOpenIddictCredentials` table), and Slack's HTTP
+      endpoints stubbed (discovery and `oauth.v2.access`). Tests: (a) challenge, then the
+      callback with the code and state, through OpenIddict's real handler chain: user-only
+      with rotation on stores `RefreshToken` and `ExpiresUtc`; user-only with rotation off
+      stores neither; bot+user keeps the bot token's values; (b) the refresh grant: an expired
+      stored user-only credential read through `GetValidAccessTokenAsync` is renewed from a
+      top-level refresh response (`token_type: user`) and the row is updated. Run (a)'s
+      rotation-on test once against the pre-fix handler to show it red, and record both runs.
 
 ## Out of scope
 
@@ -96,3 +104,4 @@ Demo site: not used. A Slack OAuth sign-in needs a live Slack app; the real-entr
 is task 3's refresh grant through `OpenIddictClientService` with Slack's endpoints faked.
 
 - Task 1: `b9e0d258`. No demo-site path (no live Slack app); the 12 new ExtractUserAccessToken tests pass via dotnet test --filter, Slack slnx builds, root slnx lists the new project; reviewer PASS
+- Task 2: `a338c05b`. Handler tests via dotnet test --filter SlackOAuthHandlers: 24 passed (12 new); removing the fix made the 3 rotation-on tests fail; Slack slnx builds; pre-review checks clean; reviewer PASS round 1. No demo-site or live-Slack path; the end-to-end pipeline check is task 3.
