@@ -60,7 +60,7 @@ empty, which is the behaviour the rest of the settings form avoids.
       `Constants.EditorUiAliases.MediaTypePicker`, switch `CreateMediaSettings.MediaType` to
       it keeping its config, add a unit spec pinning the alias, and component tests for its
       required check
-- [ ] Acceptance tests (Automate > automation > step settings modal): saving Create Content
+- [x] Acceptance tests (Automate > automation > step settings modal): saving Create Content
       with Content Type empty shows "This field is required" and the picker offers no element
       types; saving Create Media with Media Type empty shows "This field is required"
 
@@ -76,6 +76,7 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 - 21-12-2026: When both onlyPickElementTypes and onlyPickDocumentTypes are set, element types win and onlyPickDocumentTypes is ignored (change-build, task 1, agent)
 - 21-12-2026: umb-input-media-type has no readonly at CMS 18.1.0: readonly property kept for contract, only skips the required check, not passed to the input (change-build, task 2, agent)
+- 21-12-2026: (b) asserts the element type is listed disabled (CMS documentTypesOnly is client-side filter), not absent (change-build, task 3, agent)
 
 ## Follow-ups
 
@@ -87,3 +88,4 @@ Demo site: https://localhost:44396 (`dotnet run --launch-profile DemoSite --urls
 
 - Task 1: `55adfae8`. Review PASS round 1; unit CreateContent+CreateElement 104 passed (reviewer full suite 2947 passed); client npm test 19 passed incl. 4 new document-type-picker WTR specs against real CMS input; tsc clean; component-test smoke (acceptance is task 3)
 - Task 2: `c84f2973`. Review PASS round 1; unit CreateMediaActionTests 25 passed; client npm test 24 passed incl. 5 new media-type-picker WTR specs against real CMS input; tsc clean; alias spec red-first; component-test smoke (acceptance is task 3)
+- Task 3: `a7d0b6a0`. Acceptance spec automation.type-required.spec.ts (3 tests) against demo :44396. Pre-fix site (old PID 38392, pre-fix server+bundle): (a) Create Content Content Type empty FAILED (layout not invalid, step saved), (c) Create Media Media Type empty FAILED (same), (b) element types not selectable PASSED (CMS input already excluded them; regression guard). Rebuilt frontend (bundle has ua-media-type-picker), restarted site on fixed code (new PID 53148, worktree exe): all 3 PASS (also 3x repeat by reviewer), existing Create Element 'reports Element Type as required when saved empty' PASS; tsc clean; review FAIL round 1 (tolerant element-type assertion) fixed to unconditional disabled check, re-run 4 passed
