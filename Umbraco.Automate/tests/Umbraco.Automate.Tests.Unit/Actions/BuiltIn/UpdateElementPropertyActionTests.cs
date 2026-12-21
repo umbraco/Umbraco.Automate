@@ -446,9 +446,18 @@ public class UpdateElementPropertyActionTests
     [Fact]
     public async Task ExecuteAsync_SegmentVariantProperty_SetsValueWithSegment()
     {
-        var (element, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Segment, culture: null, segment: "mobile");
+        var (element, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Segment, culture: null, segment: "mobile", typeVariation: ContentVariation.Segment);
 
         element.Verify(x => x.SetValue("customSchema", "Hello", null, "mobile"), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_CultureAndSegmentRequested_ReadsPreviousValueWithNoCultureOrSegment()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(
+            ContentVariation.Nothing, culture: "en-US", segment: "mobile", previousValue: "Previous");
+
+        ((UpdateElementPropertyOutput)result.OutputData!).PreviousValue.ShouldBe("Previous");
     }
 
     #endregion
@@ -502,11 +511,14 @@ public class UpdateElementPropertyActionTests
     private async Task<(Mock<IElement> Element, ActionResult Result)> ExecuteOnCultureVariantTypeAsync(
         ContentVariation propertyVariation,
         string? culture,
-        string? segment = null)
+        string? segment = null,
+        ContentVariation typeVariation = ContentVariation.Culture,
+        string? previousValue = null)
     {
         var key = Guid.NewGuid();
-        var element = SetupElement(key, ContentVariation.Culture, propertyVariation, "customSchema");
+        var element = SetupElement(key, typeVariation, propertyVariation, "customSchema");
         element.SetupGet(x => x.AvailableCultures).Returns(["da-DK", "en-US"]);
+        element.Setup(x => x.GetValue("customSchema", null, null, false)).Returns(previousValue);
 
         var result = await _action.ExecuteAsync(
             CreateContext(Settings(key, value: "Hello", culture: culture, segment: segment)),
