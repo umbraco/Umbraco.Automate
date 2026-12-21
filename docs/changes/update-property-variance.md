@@ -38,7 +38,7 @@ property's. The raw `Segment` setting is passed straight through.
 
 ## Approach
 
-In each of the three actions, look the property up on the item (`Properties.TryGetValue`)
+In each of the three actions, look the property up on the item (`Properties[alias]`)
 once it is known to exist, and derive the culture and segment from its `PropertyType`: the
 requested culture (or the item's first available culture when blank) only when
 `PropertyType.VariesByCulture()`, and the segment only when `PropertyType.VariesBySegment()`;
@@ -55,7 +55,7 @@ and `Segment`, and the `DescribeUpdate` log line. Each action keeps its own copy
 ## Out of scope
 
 - A shared variation helper across the actions (#578).
-- Create Media's lack of any culture handling (follow-up).
+- Create Media's lack of any culture handling (culture-variant media can't be created through the Management API on 18.x, so it isn't reachable; dropped, see Decisions).
 - A culture-variant property on an item with no available cultures (existing behaviour,
   unchanged).
 - Validating that a requested culture exists on the item.
@@ -64,9 +64,13 @@ and `Segment`, and the `DescribeUpdate` log line. Each action keeps its own copy
 
 Choices made during the build that this file left open. Dated, with who decided.
 
+- 21-12-2026: The per-task smoke is the new specs red before, green after; the end-to-end Repro ran once at Finish on a copy of the demo site, not per task (change-build, finish, agent)
+- 21-12-2026: Update Media Property not verified end to end: the demo's Management API refuses to create culture-variant media (`ContentTypeCultureVarianceMismatch`), so its unit specs are the only check (change-build, finish, agent)
+- 21-12-2026: Dropped the Create Media follow-up: it needs culture-variant media, which can't be created on 18.x (change-build, finish, agent)
+
 ## Follow-ups
 
-- Create Media's Properties write every value with no culture, so a culture-variant property on a culture-variant media type throws on create. Needs a Culture setting or a default-culture rule; separate cause.
+- None.
 
 ## Log
 
@@ -77,3 +81,5 @@ Demo site: none during tasks; a copy of the main checkout's `demos/v18` SQLite d
 - Task 1: `c9b82df8`. UpdateContentPropertyActionTests: 6 new/changed specs red before the fix (invariant property on culture-variant type with blank and set Culture, Segment on non-segment property, segment-variant property), 21/21 green after; reviewer PASS in 1 round (culture trim removed); no demo site during tasks, end-to-end Repro runs at Finish
 - Task 2: `102c15cd`. UpdateMediaPropertyActionTests: 7 specs red before the fix, 22/22 green after; reviewer PASS in 1 round; no demo site during tasks, smoke is the specs red-before/green-after, end-to-end Repro runs at Finish
 - Task 3: `199d54c9`. UpdateElementPropertyActionTests: 7 specs red before the fix, 57/57 green after across Element and Content suites; one extra spec added to UpdateContentPropertyActionTests (RequestedCulture_OutputsNoCulture) so all three suites match; reviewer PASS in 1 round; no demo site during tasks, smoke is the specs red-before/green-after, end-to-end Repro runs at Finish
+- Whole-feature review: PASS (2 non-blocking spec suggestions folded in). Round 1 `e8e9c96a`: segment-variant spec on a segment-varying type, previous-value spec; reviewer PASS, 82/82 in the three suites; 702/702 in Actions.BuiltIn.
+- Repro end to end (demo site copy, SQLite, :44357, Management API trigger): Update Content Property on an invariant property of a culture-variant document, Culture blank and `en-US`, both Completed with output culture null and the value written; variant property with `en-US` wrote only English. Update Element Property, invariant (blank) and variant (`en-US`), both Completed. Update Media Property skipped: culture-variant media can't be created.
