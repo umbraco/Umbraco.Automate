@@ -45,7 +45,7 @@ Tests live next to the code as `*.test.ts(x)`. A new `tsconfig.app.json` keeps t
       wait until they're measured, click the trigger's "+", and check the requested position is
       clear of a step already sitting there. Keep its assertions independent of flow direction:
       the left-to-right canvas feature changes where "+" places new steps.
-- [ ] CI: add `devops/ci/client-unit-tests.yml`, modelled on Forms': Node 24, the npm cache, the
+- [x] CI: add `devops/ci/client-unit-tests.yml`, modelled on Forms': Node 24, the npm cache, the
       Playwright browser cached by Playwright's version, `npm test` in the client, and JUnit
       results published to the Tests tab. Insert it through `additional_tests` in
       `azure-pipelines.yml`, on the DXP agent pool when `useDxpAgentPool` is on.
@@ -70,6 +70,8 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 21-12-2026: Config files glob includes *.test.tsx and the esbuild plugin has tsx: true already, for task 2 (change-build, task 1, agent)
 - 21-12-2026: 21-12-2026: React Flow stylesheet URL resolved with createRequire and the depth of the hoisted node_modules, not hard-coded (change-build, task 2, agent)
 - 21-12-2026: 21-12-2026: add-action-button test finds the landing spot on an empty canvas first, then puts the step there, so it holds for either flow direction (change-build, task 2, agent)
+- 21-12-2026: Stage depends on nothing and has no skip_paths, so it runs on every PR including docs-only ones; unlike Forms it does not wait for BuildAndPack (change-build, task 3, agent)
+- 21-12-2026: Playwright browser cache keyed on the installed playwright-core version, read from the client folder (change-build, task 3, agent)
 
 ## Follow-ups
 
@@ -86,3 +88,4 @@ through the real entry point is `npm test` in the client, and the CI stage on th
 
 - Task 1: `663f4874`. npm test in the client: 2 files, 14 passed in headless Chromium; tsc -p tsconfig.app.json and tsconfig.json pass; npm run build passes; lockfile 381 added, 0 changed; reviewer PASS in 2 rounds; no screen, smoke is npm test
 - Task 2: `9557e829`. npm test in the client: 3 files, 15 passed in headless Chromium; tsc -p tsconfig.app.json and tsconfig.json pass; npm run build passes; prettier clean; sabotage MAX_PLACEMENT_ATTEMPTS=0 makes the new test fail, placement.ts restored; reviewer PASS in 2 rounds; no screen, smoke is npm test
+- Task 3: `46168d85`. YAML parses (azure-pipelines.yml, client-unit-tests.yml); npm test in the client: 3 files, 15 passed; reviewer PASS in 1 round (retry on browser install applied); stage run proven by the PR #680 pipeline run; no screen, no smoke beyond npm test
