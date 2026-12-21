@@ -94,7 +94,6 @@ Choices made during the build that this file left open. Dated, with who decided.
   (issue-resolve runner, agent).
 - 21-12-2026: Include `ContentBatchUnpublishedTrigger`, which shares the cause (issue-resolve
   runner, agent).
-
 - 21-12-2026: Kept the DeleteDate check inline in each trigger rather than a shared helper, so the v17 port (no element trigger) stays a clean cherry-pick (change-build, task 2, agent)
 
 ## Follow-ups
@@ -103,10 +102,20 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 PR: https://github.com/umbraco/Umbraco.Automate/pull/694
 
-Demo site: not running yet. Worktree copy at `demos/v18/Umbraco.Automate.DemoSite` (SQLite,
+Demo site: stopped. Worktree copy at `demos/v18/Umbraco.Automate.DemoSite` (SQLite,
 `Cache=Shared` dropped). Start with `dotnet run --launch-profile DemoSite --urls
 https://localhost:44391` from that folder, after `scripts/build-frontend.ps1`; check the
 listener on 44391 is this worktree's process. Login admin@example.com / password1234.
 
 - Task 1: `e3e1e4d1`. unit tests only: ContentUnpublishedTriggerTests + ContentBatchUnpublishedTriggerTests 25 passed (5 red before fix), reviewer PASS round 1; no demo smoke (task 2)
 - Task 2: `4c47bbdc`. unit tests only: ElementUnpublishedTriggerTests 42 passed (2 red before fix), reviewer PASS round 1; demo smoke done by the dispatching session
+- Smoke (demo site, https://localhost:44391, listener checked as this worktree's exe), Content
+  Unpublished and Element Unpublished automations with a Log Message step, driven through the
+  Management API. Before the fix (trigger files at `7b3d1124`): deleting a published page and
+  a published element each queued an outbox row and logged "skipped by dispatch authoriser
+  NodeScopedTriggerDispatchAuthorizer … not found". After: no outbox row and no skip line for
+  a deleted page, a deleted element, or two published elements deleted with their element type
+  (`DeleteOfTypes`). Unchanged before and after: a real unpublish of a page and of an element
+  each started one run; restoring a published element from the recycle bin started one Element
+  Unpublished run; moving a published page or element to the recycle bin queued nothing (the
+  CMS raises no unpublished notification for a trash).
