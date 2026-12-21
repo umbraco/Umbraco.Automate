@@ -38,6 +38,9 @@
         <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
             <_Parameter1>Umbraco.Automate.Slack.Tests.Unit</_Parameter1>
         </AssemblyAttribute>
+        <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+            <_Parameter1>Umbraco.Automate.Slack.Tests.Integration</_Parameter1>
+        </AssemblyAttribute>
     </ItemGroup>
 
     <!-- Ship buildTransitive props so consuming sites' CopyUmbracoJsonSchemaFiles target
