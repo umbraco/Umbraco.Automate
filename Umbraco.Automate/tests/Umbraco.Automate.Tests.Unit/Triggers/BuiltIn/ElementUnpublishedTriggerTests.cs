@@ -297,6 +297,37 @@ public class ElementUnpublishedTriggerTests
     public void CanHandle_MismatchedOutputType_ReturnsTrue()
         => ((ITrigger)_trigger).CanHandle(new { }, new ElementUnpublishedTriggerSettings()).ShouldBeTrue();
 
+    [Fact]
+    public void MapEvent_DeletedElement_ProducesNoEvents()
+    {
+        // Deleting a published element raises ElementUnpublishedNotification too; the CMS has
+        // already set DeleteDate on the instance by the time the notification is handled.
+        var element = CreateElement(Guid.NewGuid(), deleteDate: DateTime.UtcNow);
+
+        _trigger.MapEvent(new ElementUnpublishedNotification(element, new EventMessages())).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void MapEvent_MixOfDeletedAndUnpublished_ProducesEventOnlyForUnpublished()
+    {
+        var unpublishedKey = Guid.NewGuid();
+        var deleted = CreateElement(Guid.NewGuid(), deleteDate: DateTime.UtcNow);
+        var unpublished = CreateElement(unpublishedKey);
+
+        var notification = new ElementUnpublishedNotification(new[] { deleted, unpublished }, new EventMessages());
+
+        MapSingle(notification).Output.ElementKey.ShouldBe(unpublishedKey);
+    }
+
+    [Fact]
+    public void MapEvent_TrashedUndeletedElement_StillProducesEvent()
+    {
+        // Moving to the recycle bin unpublishes without deleting, so DeleteDate stays null.
+        var key = Guid.NewGuid();
+
+        MapSingle(CreateElement(key, trashed: true)).Output.ElementKey.ShouldBe(key);
+    }
+
     #endregion
 
     private TriggerEvent<ElementUnpublishedTriggerOutput> MapSingle(IElement element)
@@ -322,7 +353,8 @@ public class ElementUnpublishedTriggerTests
         ContentCultureInfosCollection? publishCultureInfos = null,
         int publishedVersionId = 3,
         bool trashed = false,
-        string[]? dirtyProperties = null)
+        string[]? dirtyProperties = null,
+        DateTime? deleteDate = null)
     {
         var contentType = new Mock<ISimpleContentType>();
         contentType.SetupGet(ct => ct.Key).Returns(contentTypeKey ?? Guid.NewGuid());
@@ -339,6 +371,7 @@ public class ElementUnpublishedTriggerTests
         element.SetupGet(e => e.Published).Returns(false);
         element.SetupGet(e => e.PublishCultureInfos).Returns(publishCultureInfos);
         element.SetupGet(e => e.Trashed).Returns(trashed);
+        element.SetupGet(e => e.DeleteDate).Returns(deleteDate);
         element.Setup(e => e.WasPropertyDirty(It.IsAny<string>())).Returns<string>(dirty.Contains);
 
         return element.Object;

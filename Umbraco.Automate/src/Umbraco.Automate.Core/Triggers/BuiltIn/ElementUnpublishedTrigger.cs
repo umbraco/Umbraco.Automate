@@ -27,6 +27,14 @@ public sealed class ElementUnpublishedTrigger
     {
         foreach (var element in notification.UnpublishedEntities)
         {
+            // Deleting a published item raises this notification too, and the CMS sets
+            // DeleteDate on the instance before it's handled. A delete isn't an unpublish.
+            // Trashed items have no DeleteDate, so moving to the recycle bin still fires.
+            if (element.DeleteDate is not null)
+            {
+                continue;
+            }
+
             yield return new TriggerEvent<ElementUnpublishedTriggerOutput>
             {
                 TriggerAlias = Alias,
