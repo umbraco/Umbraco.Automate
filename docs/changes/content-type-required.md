@@ -51,7 +51,7 @@ empty, which is the behaviour the rest of the settings form avoids.
 
 ## Tasks
 
-- [ ] Create Content: teach `ua-document-type-picker` `onlyPickDocumentTypes` (as
+- [x] Create Content: teach `ua-document-type-picker` `onlyPickDocumentTypes` (as
       `documentTypesOnly`, never alongside `elementTypesOnly`), switch
       `CreateContentSettings.ContentType` to `Constants.EditorUiAliases.DocumentTypePicker`
       keeping its config, update the alias's doc comment in `Constants.cs`, add a unit spec
@@ -74,7 +74,14 @@ empty, which is the behaviour the rest of the settings form avoids.
 
 Choices made during the build that this file left open. Dated, with who decided.
 
+- 21-12-2026: When both onlyPickElementTypes and onlyPickDocumentTypes are set, element types win and onlyPickDocumentTypes is ignored (change-build, task 1, agent)
+
 ## Follow-ups
 
 ## Log
 
+PR: https://github.com/umbraco/Umbraco.Automate/pull/686
+
+Demo site: https://localhost:44396 (`dotnet run --launch-profile DemoSite --urls https://localhost:44396` from `demos/v18/Umbraco.Automate.DemoSite`; log `C:/Users/RickButterfield/AppData/Local/Temp/claude/273a0af82e0cac3d/b2c00960-dcd0-43f6-9b84-206e2d754f59/scratchpad/demo-576.log`). Login admin@example.com / password1234.
+
+- Task 1: `55adfae8`. Review PASS round 1; unit CreateContent+CreateElement 104 passed (reviewer full suite 2947 passed); client npm test 19 passed incl. 4 new document-type-picker WTR specs against real CMS input; tsc clean; component-test smoke (acceptance is task 3)
