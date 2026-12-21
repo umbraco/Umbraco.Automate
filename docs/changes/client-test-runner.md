@@ -49,7 +49,7 @@ Tests live next to the code as `*.test.ts(x)`. A new `tsconfig.app.json` keeps t
       Playwright browser cached by Playwright's version, `npm test` in the client, and JUnit
       results published to the Tests tab. Insert it through `additional_tests` in
       `azure-pipelines.yml`, on the DXP agent pool when `useDxpAgentPool` is on.
-- [ ] Docs: in `CLAUDE.md`, add the client's `npm test` under Build Commands, and say when to
+- [x] Docs: in `CLAUDE.md`, add the client's `npm test` under Build Commands, and say when to
       write a unit or component test rather than an acceptance test.
 
 ## Out of scope
@@ -89,3 +89,4 @@ through the real entry point is `npm test` in the client, and the CI stage on th
 - Task 1: `663f4874`. npm test in the client: 2 files, 14 passed in headless Chromium; tsc -p tsconfig.app.json and tsconfig.json pass; npm run build passes; lockfile 381 added, 0 changed; reviewer PASS in 2 rounds; no screen, smoke is npm test
 - Task 2: `9557e829`. npm test in the client: 3 files, 15 passed in headless Chromium; tsc -p tsconfig.app.json and tsconfig.json pass; npm run build passes; prettier clean; sabotage MAX_PLACEMENT_ATTEMPTS=0 makes the new test fail, placement.ts restored; reviewer PASS in 2 rounds; no screen, smoke is npm test
 - Task 3: `46168d85`. YAML parses (azure-pipelines.yml, client-unit-tests.yml); npm test in the client: 3 files, 15 passed; reviewer PASS in 1 round (retry on browser install applied); stage run proven by the PR #680 pipeline run; no screen, no smoke beyond npm test
+- Task 4: `c4c9187e`. docs only; npm test from the client and from the root with -w: 3 files, 15 passed; pre-review checks clean; reviewer PASS in 1 round; prettier --check fails on both CLAUDE.md files before and after the change (CRLF, unrelated lines); no screen, no smoke beyond npm test
