@@ -98,6 +98,10 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 ## Follow-ups
 
+- An integration test that deletes a published item through `IContentService.Delete` and
+  checks the trigger maps nothing, so a CMS change to the notification/`DeleteDate` ordering
+  can't silently undo this fix (whole-branch review suggestion; drafted as an issue).
+
 ## Log
 
 PR: https://github.com/umbraco/Umbraco.Automate/pull/694
@@ -119,3 +123,5 @@ listener on 44391 is this worktree's process. Login admin@example.com / password
   each started one run; restoring a published element from the recycle bin started one Element
   Unpublished run; moving a published page or element to the recycle bin queued nothing (the
   CMS raises no unpublished notification for a trash).
+- Whole-branch review: PASS. Round 1 suggestions fixed in `a65b534c` (recycle bin wording in
+  the trigger and test comments, one test name). Unit project 2955 passed (reviewer run).
