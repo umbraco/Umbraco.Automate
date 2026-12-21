@@ -88,7 +88,8 @@ on the root solution).
 
 - Refreshing `UserAccessToken` separately in the bot-and-user flow: nothing reads it today.
 - A refresh token with no expiry (#653).
-- Any change to `Umbraco.Automate.OpenIddict` or its public API.
+- Any behaviour or public API change to `Umbraco.Automate.OpenIddict` (a test-only
+  `InternalsVisibleTo` excepted, see Decisions).
 
 ## Decisions
 
@@ -96,9 +97,15 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 - 21-12-2026: Host the real challenge and callback controllers on Kestrel with DisableTransportSecurityRequirement (plain http) and DisableTokenStorage (no Umbraco OpenIddict core in the host); test-only (change-build, task 3, agent)
 - 21-12-2026: Test-only InternalsVisibleTo for Umbraco.Automate.Slack.Tests.Integration added to Umbraco.Automate.OpenIddict.Core.csproj and Umbraco.Automate.Slack.csproj; no production behaviour change (change-build, task 3, agent)
+- 21-12-2026: Kept the OpenIddict.Core `InternalsVisibleTo` despite it marking OpenIddict as changed in CI (a package build with nothing functional in it); the alternative is reflection into internals, and the line can be dropped before merge (issue-resolve runner, whole-change review, agent)
 - 21-12-2026: No new package: real ASP.NET Core host via FrameworkReference, outbound HTTP faked with a DelegatingHandler added to every HttpClientFactory client (OpenIddict replaces the primary handler in post-configure) (change-build, task 3, agent)
 
 ## Follow-ups
+
+- The Slack integration test host copies the OpenIddict client setup from
+  `UmbracoBuilderExtensions` and `SlackComposer` by hand, so a later change to the production
+  wiring wouldn't reach the test. Share the registration (as `AddOpenIddictDbContext` already
+  does for the DbContext) so the test exercises it. Needs a production refactor; not for this patch.
 
 ## Log
 
@@ -110,3 +117,4 @@ is task 3's refresh grant through `OpenIddictClientService` with Slack's endpoin
 - Task 1: `b9e0d258`. No demo-site path (no live Slack app); the 12 new ExtractUserAccessToken tests pass via dotnet test --filter, Slack slnx builds, root slnx lists the new project; reviewer PASS
 - Task 2: `a338c05b`. Handler tests via dotnet test --filter SlackOAuthHandlers: 24 passed (12 new); removing the fix made the 3 rotation-on tests fail; Slack slnx builds; pre-review checks clean; reviewer PASS round 1. No demo-site or live-Slack path; the end-to-end pipeline check is task 3.
 - Task 3: `d43b54c0`. Real entry point: new Slack.Tests.Integration hosts the real OAuthChallengeController + OAuthCallbackController on Kestrel with OpenIddict's real handler chain, real OAuthCredentialsService and repository on in-memory SQLite, Slack's HTTP (discovery, JWKS, oauth.v2.access) faked; 4 tests pass via dotnet test --filter-free project run (Slack unit 24 pass). Before (pre-fix 01d8dc69 handler swapped in): rotation-on callback stored RefreshToken null (ExpiresUtc null with it) and the refresh test got null token; rotation-off and bot+user stayed green. After (HEAD handler): all 4 green, row stores user token, refresh token, ExpiresUtc ~now+12h; refresh grant sent grant_type=refresh_token with the old token and updated the row. Reviewer PASS round 1. Not run: a live Slack app (real Slack responses and real token expiry); no demo site
+- Finish: root `Umbraco.Automate.slnx` builds (0 errors); Slack unit 24 + integration 4 and OpenIddict unit 137 pass; whole-change review PASS (reviewer also ran the Slack tests 3 times and simulated the package-mode pack: only the Slack nupkg, test projects not packed).
