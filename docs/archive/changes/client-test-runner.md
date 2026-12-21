@@ -1,5 +1,7 @@
 # Unit and component tests for the backoffice client
 
+> **Status:** Shipped in #680 into `v19/dev` on 21-12-2026. Three follow-ups still open (below); the canvas spec move is handed to the canvas thread.
+
 Branch `v19/feature/client-test-runner`, cut from `v19/dev`. Source: asked in chat, after a
 spike (`v19/spike/component-test-runner`, not pushed).
 
