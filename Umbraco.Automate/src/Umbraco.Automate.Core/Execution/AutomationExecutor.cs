@@ -197,11 +197,11 @@ internal sealed class AutomationExecutor : IAutomationExecutor
             return run.Id;
         }
 
-        // Filters on connections between steps run inside WorkflowCore outcome expressions after the
-        // source step has completed. An exception there cannot fail the run (WorkflowCore marks the
-        // workflow Complete once every pointer has ended, overriding a Terminate), so the connection
-        // would be skipped silently. The check is static, so it is made up front, but only after the
-        // trigger-edge filter: a run that filter skips stays a quiet skip, not a failure alert.
+        // Filters on connections between steps are evaluated by the source step's wrapped body right
+        // after the body runs, so an exception there is handled as that step's error and would only
+        // surface once the step has already done its work. The check is static, so it is made up
+        // front, but only after the trigger-edge filter: a run that filter skips stays a quiet skip,
+        // not a failure alert.
         if (await FailRunOnUnknownConnectionFiltersAsync(automation, run, c => c.SourceStepId != Guid.Empty, cancellationToken))
         {
             return run.Id;
