@@ -248,13 +248,13 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
             case IfControlFlow:
             {
                 var settings = ResolveSettings<IfControlFlowSettings>(stepConfig, controlFlow) ?? new IfControlFlowSettings();
-                return new ControlFlowWorkflowStep(new IfStepBody(stepConfig, settings, _conditionEvaluator, _hydrationCache, _runRepository));
+                return new ControlFlowWorkflowStep(new IfStepBody(stepConfig, settings, _conditionEvaluator, _collectionCache, _hydrationCache, _runRepository));
             }
 
             case SwitchControlFlow:
             {
                 var settings = ResolveSettings<SwitchControlFlowSettings>(stepConfig, controlFlow) ?? new SwitchControlFlowSettings();
-                return new ControlFlowWorkflowStep(new SwitchStepBody(stepConfig, settings, _conditionEvaluator, _hydrationCache, _runRepository));
+                return new ControlFlowWorkflowStep(new SwitchStepBody(stepConfig, settings, _conditionEvaluator, _collectionCache, _hydrationCache, _runRepository));
             }
 
             case ForEachControlFlow:
