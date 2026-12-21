@@ -66,7 +66,7 @@ Verified end to end by running one action from each family on the demo site.
 
 ## Tasks
 
-- [ ] Add `BuiltInActionHelpers` with every helper above, copied from the actions' current code, and specs for each in `BuiltInActionHelpersTests` (no callers yet)
+- [x] Add `BuiltInActionHelpers` with every helper above, copied from the actions' current code, and specs for each in `BuiltInActionHelpersTests` (no callers yet)
 - [ ] Get family: move Get Content/Media/Element and Get Content/Media/Element Property onto `NormaliseCulture`, deleting their copies
 - [ ] Create and Move family: move Create Content/Media/Element onto `MapSaveErrorCategory` and `GetActingUserKey`, and Move Content/Media onto `MapMoveErrorCategory` and `GetActingUserKey`, deleting their copies (Create Element's own `ContentEditingOperationStatus` mapper stays: it's unique)
 - [ ] Update Property family: move Update Content/Media/Element Property onto `MapSaveErrorCategory`, `DescribeUpdate`, `ResolvePropertyCulture`, `ResolvePropertySegment` and `GetActingUserKey`, deleting their copies
@@ -87,6 +87,7 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 - 21-12-2026: Families split by what the actions do (Get, Create and Move, Update Property, Publish) rather than by content/media/element, so each task moves every copy of the helpers it touches at once (change-build, plan, agent)
 - 21-12-2026: Folded in the Move status mapper (2 identical copies): same cause, same fix, no behaviour change (change-build, plan, agent)
+- 21-12-2026: DescribeUpdate takes the pre-formatted item string; ResolvePropertyCulture takes IContentBase; NormaliseCulture takes IPublishedElement (change-build, task 1, agent)
 
 ## Follow-ups
 
@@ -97,3 +98,4 @@ Choices made during the build that this file left open. Dated, with who decided.
 PR: https://github.com/umbraco/Umbraco.Automate/pull/705 (draft)
 Demo site: none during tasks; started once at Finish for the combined smoke of every family (`demos/v18/Umbraco.Automate.DemoSite`, port from `git config --worktree --get wdp.port`)
 
+- Task 1: `4a09f29b`. BuiltInActionHelpers specs 73/73 pass; reviewer (opus) PASS, round 1; demo smoke deferred to Finish
