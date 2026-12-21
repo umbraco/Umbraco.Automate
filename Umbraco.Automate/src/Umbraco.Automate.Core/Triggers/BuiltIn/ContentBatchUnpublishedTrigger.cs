@@ -25,7 +25,12 @@ public sealed class ContentBatchUnpublishedTrigger
     /// <inheritdoc />
     public override IEnumerable<TriggerEvent> MapEvent(ContentUnpublishedNotification notification)
     {
-        var entities = notification.UnpublishedEntities.ToList();
+        // Deleting a published item raises this notification too, but a delete isn't an
+        // unpublish: the CMS sets DeleteDate on the deleted instance first, so skip those.
+        // An unpublish of an item in or restored from the recycle bin has no DeleteDate and still fires.
+        var entities = notification.UnpublishedEntities
+            .Where(content => content.DeleteDate is null)
+            .ToList();
         if (entities.Count == 0)
         {
             yield break;

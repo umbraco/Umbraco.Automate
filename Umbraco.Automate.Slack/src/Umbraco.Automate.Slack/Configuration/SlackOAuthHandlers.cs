@@ -276,9 +276,19 @@ internal static class SlackOAuthHandlers
     /// and stashes it in the authentication properties so the callback controller can store it.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The Slack V2 token response nests the user token under <c>authed_user.access_token</c>.
     /// OpenIddict only extracts the top-level <c>access_token</c> (the bot token).
     /// This handler reads the nested value and stores it as a custom authentication property.
+    /// </para>
+    /// <para>
+    /// In a user-only flow the user token is promoted to the backchannel access token, so
+    /// <c>authed_user.refresh_token</c> and <c>authed_user.expires_in</c> are promoted with it
+    /// (the expiry as an absolute date, like OpenIddict does for the top-level <c>expires_in</c>).
+    /// Slack sends neither field when token rotation is off, and the context is then left untouched.
+    /// In a bot + user flow the context keeps the bot token's refresh token and expiry, and the
+    /// user token's own are ignored.
+    /// </para>
     /// </remarks>
     internal sealed class ExtractUserAccessToken : IOpenIddictClientHandler<ProcessAuthenticationContext>
     {
@@ -315,6 +325,7 @@ internal static class SlackOAuthHandlers
                     // User-only flow: no bot token, so promote the user token to the
                     // primary backchannel access token so OpenIddict propagates it normally.
                     context.BackchannelAccessToken = userAccessToken;
+                    PromoteUserTokenLifetime(context);
                 }
             }
 
@@ -345,6 +356,27 @@ internal static class SlackOAuthHandlers
             }
 
             return ValueTask.CompletedTask;
+        }
+
+        private static void PromoteUserTokenLifetime(ProcessAuthenticationContext context)
+        {
+            var authedUser = context.TokenResponse?["authed_user"];
+
+            var refreshToken = (string?)authedUser?["refresh_token"];
+            if (!string.IsNullOrEmpty(refreshToken))
+            {
+                context.RefreshToken = refreshToken;
+            }
+
+            // Slack sends expires_in as a JSON number; a string-encoded value is accepted too.
+            var expiresIn = (long?)authedUser?["expires_in"];
+            if (expiresIn is not > 0)
+            {
+                return;
+            }
+
+            context.BackchannelAccessTokenExpirationDate =
+                context.Options.TimeProvider.GetUtcNow().AddSeconds(expiresIn.Value);
         }
     }
 
