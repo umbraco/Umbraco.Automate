@@ -379,6 +379,87 @@ public class UpdateElementPropertyActionTests
         result.ErrorCategory.ShouldBe(StepRunErrorCategory.Cancelled);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_BlankCulture_SetsValueWithNoCulture()
+    {
+        var (element, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: null);
+
+        element.Verify(x => x.SetValue("customSchema", "Hello", null, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_BlankCulture_OutputsNoCulture()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: null);
+
+        ((UpdateElementPropertyOutput)result.OutputData!).Culture.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_RequestedCulture_SetsValueWithNoCulture()
+    {
+        var (element, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: "en-US");
+
+        element.Verify(x => x.SetValue("customSchema", "Hello", null, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_RequestedCulture_OutputsNoCulture()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: "en-US");
+
+        ((UpdateElementPropertyOutput)result.OutputData!).Culture.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SegmentOnPropertyThatDoesNotVaryBySegment_SetsValueWithNoSegment()
+    {
+        var (element, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: null, segment: "mobile");
+
+        element.Verify(x => x.SetValue("customSchema", "Hello", null, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SegmentOnPropertyThatDoesNotVaryBySegment_OutputsNoSegment()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: null, segment: "mobile");
+
+        ((UpdateElementPropertyOutput)result.OutputData!).Segment.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CultureVariantProperty_RequestedCulture_SetsValueWithThatCulture()
+    {
+        var (element, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Culture, culture: "en-US");
+
+        element.Verify(x => x.SetValue("customSchema", "Hello", "en-US", null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CultureVariantProperty_BlankCulture_SetsValueWithFirstAvailableCulture()
+    {
+        var (element, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Culture, culture: " ");
+
+        element.Verify(x => x.SetValue("customSchema", "Hello", "da-DK", null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SegmentVariantProperty_SetsValueWithSegment()
+    {
+        var (element, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Segment, culture: null, segment: "mobile", typeVariation: ContentVariation.Segment);
+
+        element.Verify(x => x.SetValue("customSchema", "Hello", null, "mobile"), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_CultureAndSegmentRequested_ReadsPreviousValueWithNoCultureOrSegment()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(
+            ContentVariation.Nothing, culture: "en-US", segment: "mobile", previousValue: "Previous");
+
+        ((UpdateElementPropertyOutput)result.OutputData!).PreviousValue.ShouldBe("Previous");
+    }
+
     #endregion
 
     private Guid SetupAuthorizerNotFound()
@@ -395,6 +476,13 @@ public class UpdateElementPropertyActionTests
     /// <paramref name="propertyAliases"/>, all varying the same way as the type.
     /// </summary>
     private Mock<IElement> SetupElement(Guid key, ContentVariation variations, params string[] propertyAliases)
+        => SetupElement(key, variations, variations, propertyAliases);
+
+    /// <summary>
+    /// As above, but the properties vary by <paramref name="propertyVariations"/> while the type
+    /// varies by <paramref name="variations"/>.
+    /// </summary>
+    private Mock<IElement> SetupElement(Guid key, ContentVariation variations, ContentVariation propertyVariations, params string[] propertyAliases)
     {
         var contentType = new Mock<ISimpleContentType>();
         contentType.SetupGet(x => x.Alias).Returns("schemaSnippet");
@@ -405,7 +493,7 @@ public class UpdateElementPropertyActionTests
             {
                 var propertyType = new Mock<IPropertyType>();
                 propertyType.SetupGet(x => x.Alias).Returns(alias);
-                propertyType.SetupGet(x => x.Variations).Returns(variations);
+                propertyType.SetupGet(x => x.Variations).Returns(propertyVariations);
                 return new Property(propertyType.Object);
             }));
 
@@ -418,6 +506,25 @@ public class UpdateElementPropertyActionTests
 
         _elementService.Setup(x => x.GetById(key)).Returns(element.Object);
         return element;
+    }
+
+    private async Task<(Mock<IElement> Element, ActionResult Result)> ExecuteOnCultureVariantTypeAsync(
+        ContentVariation propertyVariation,
+        string? culture,
+        string? segment = null,
+        ContentVariation typeVariation = ContentVariation.Culture,
+        string? previousValue = null)
+    {
+        var key = Guid.NewGuid();
+        var element = SetupElement(key, typeVariation, propertyVariation, "customSchema");
+        element.SetupGet(x => x.AvailableCultures).Returns(["da-DK", "en-US"]);
+        element.Setup(x => x.GetValue("customSchema", null, null, false)).Returns(previousValue);
+
+        var result = await _action.ExecuteAsync(
+            CreateContext(Settings(key, value: "Hello", culture: culture, segment: segment)),
+            CancellationToken.None);
+
+        return (element, result);
     }
 
     private static UpdateElementPropertySettings Settings(
