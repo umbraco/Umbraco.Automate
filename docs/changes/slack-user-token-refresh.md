@@ -62,7 +62,7 @@ on the root solution).
 
 ## Tasks
 
-- [ ] Add the `Umbraco.Automate.Slack.Tests.Unit` project (xUnit, Shouldly, Moq, as
+- [x] Add the `Umbraco.Automate.Slack.Tests.Unit` project (xUnit, Shouldly, Moq, as
       `Umbraco.Automate.OpenIddict.Tests.Unit`), add it to `Umbraco.Automate.Slack.slnx` and
       `Umbraco.Automate.slnx`, make the Slack assembly's internals visible to it, and add
       tests pinning `ExtractUserAccessToken`'s current behaviour (bot+user, user-only).
@@ -89,3 +89,10 @@ Choices made during the build that this file left open. Dated, with who decided.
 ## Follow-ups
 
 ## Log
+
+PR: https://github.com/umbraco/Umbraco.Automate/pull/695
+
+Demo site: not used. A Slack OAuth sign-in needs a live Slack app; the real-entry-point check
+is task 3's refresh grant through `OpenIddictClientService` with Slack's endpoints faked.
+
+- Task 1: `b9e0d258`. No demo-site path (no live Slack app); the 12 new ExtractUserAccessToken tests pass via dotnet test --filter, Slack slnx builds, root slnx lists the new project; reviewer PASS
