@@ -106,3 +106,6 @@ appsettings-schema.Umbraco.Automate*.json
 
 # Local before/after screenshots
 .screenshots/
+
+# Web Test Runner JUnit output
+TESTS-junit.xml
