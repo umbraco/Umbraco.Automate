@@ -153,7 +153,7 @@ This works identically whether you're in the main checkout or a linked worktree 
 ### Demo still on WorktreeDevPort 0.3.0
 
 - The demo was generated before 0.4.x, so `git wdp-port` stays empty (or isn't a git command yet) and the old `wdp.port` git config is ignored
-- Solution: run `dotnet add package Umbraco.Community.WorktreeDevPort --version 0.4.1` in `demos/vN/Umbraco.Automate.DemoSite` (or regenerate with the install script); each checkout then picks a new port on its next start
+- Solution: run `dotnet add package Umbraco.Community.WorktreeDevPort --version 0.4.1` in each checkout's `demos/vN/Umbraco.Automate.DemoSite` (or regenerate with the install script); each checkout then picks a new port on its next start
 - Remove the old value with `git config --worktree --unset wdp.port`
 
 ## Success Criteria
