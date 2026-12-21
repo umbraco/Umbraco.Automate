@@ -70,7 +70,7 @@ on the root solution).
       to `context.RefreshToken` and `context.BackchannelAccessTokenExpirationDate`. Tests with
       rotation on (both set, expiry from the `TimeProvider`) and rotation off (neither set),
       and that the bot+user flow keeps the bot token's refresh token and expiry.
-- [ ] Prove it through the real entry point as far as it runs without a live Slack app: a
+- [x] Prove it through the real entry point as far as it runs without a live Slack app: a
       `Umbraco.Automate.Slack.Tests.Integration` project that boots a real ASP.NET Core host
       with the OpenIddict client configured as `UmbracoBuilderExtensions` and `SlackComposer`
       configure it (Slack web provider plus `SlackOAuthHandlers.Descriptors`), the real
@@ -94,6 +94,10 @@ on the root solution).
 
 Choices made during the build that this file left open. Dated, with who decided.
 
+- 21-12-2026: Host the real challenge and callback controllers on Kestrel with DisableTransportSecurityRequirement (plain http) and DisableTokenStorage (no Umbraco OpenIddict core in the host); test-only (change-build, task 3, agent)
+- 21-12-2026: Test-only InternalsVisibleTo for Umbraco.Automate.Slack.Tests.Integration added to Umbraco.Automate.OpenIddict.Core.csproj and Umbraco.Automate.Slack.csproj; no production behaviour change (change-build, task 3, agent)
+- 21-12-2026: No new package: real ASP.NET Core host via FrameworkReference, outbound HTTP faked with a DelegatingHandler added to every HttpClientFactory client (OpenIddict replaces the primary handler in post-configure) (change-build, task 3, agent)
+
 ## Follow-ups
 
 ## Log
@@ -105,3 +109,4 @@ is task 3's refresh grant through `OpenIddictClientService` with Slack's endpoin
 
 - Task 1: `b9e0d258`. No demo-site path (no live Slack app); the 12 new ExtractUserAccessToken tests pass via dotnet test --filter, Slack slnx builds, root slnx lists the new project; reviewer PASS
 - Task 2: `a338c05b`. Handler tests via dotnet test --filter SlackOAuthHandlers: 24 passed (12 new); removing the fix made the 3 rotation-on tests fail; Slack slnx builds; pre-review checks clean; reviewer PASS round 1. No demo-site or live-Slack path; the end-to-end pipeline check is task 3.
+- Task 3: `d43b54c0`. Real entry point: new Slack.Tests.Integration hosts the real OAuthChallengeController + OAuthCallbackController on Kestrel with OpenIddict's real handler chain, real OAuthCredentialsService and repository on in-memory SQLite, Slack's HTTP (discovery, JWKS, oauth.v2.access) faked; 4 tests pass via dotnet test --filter-free project run (Slack unit 24 pass). Before (pre-fix 01d8dc69 handler swapped in): rotation-on callback stored RefreshToken null (ExpiresUtc null with it) and the refresh test got null token; rotation-off and bot+user stayed green. After (HEAD handler): all 4 green, row stores user token, refresh token, ExpiresUtc ~now+12h; refresh grant sent grant_type=refresh_token with the old token and updated the row. Reviewer PASS round 1. Not run: a live Slack app (real Slack responses and real token expiry); no demo site
