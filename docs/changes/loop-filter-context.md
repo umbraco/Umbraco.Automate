@@ -63,7 +63,7 @@ it on Automate's own workflow step classes makes it part of the compiled definit
 
 ## Tasks
 
-- [ ] Evaluate filtered connections with the step's iteration context: the outcome type, the
+- [x] Evaluate filtered connections with the step's iteration context: the outcome type, the
   body wrapper and `AfterExecute` unwrap on `ActionWorkflowStep` and `ControlFlowWorkflowStep`,
   wired from `WireTransitions`. Update the `WorkflowCompilerTests` filter tests and add an
   engine test: a For Each body edge filtered on `loop.item`, `loop.index` and an
@@ -90,6 +90,9 @@ Choices made during the build that this file left open. Dated, with who decided.
   outcome value, because two connections can share an outcome with different filters
   (change-build, plan, agent)
 
+- 21-12-2026: 21-12-2026: A filter that throws now fails inside the step body (step error behaviour applies; under Retry the completed action re-runs) instead of silently ending the run Completed from the outcome lambda (change-build, task 1, agent)
+- 21-12-2026: 21-12-2026: Filter evaluation uses context.CancellationToken (was None) (change-build, task 1, agent)
+
 ## Follow-ups
 
 ## Log
@@ -97,3 +100,5 @@ Choices made during the build that this file left open. Dated, with who decided.
 PR: https://github.com/umbraco/Umbraco.Automate/pull/687
 
 Demo site: none started. The change has no screen or API surface; the real entry point is the WorkflowCore engine driven through `WorkflowCompiler` in the integration tests (`Umbraco.Automate/tests/Umbraco.Automate.Tests.Integration`).
+
+- Task 1: `d49d233b`. New engine test LoopConnectionFilterTests (WorkflowCompiler + real WorkflowCore host, the real entry point; no demo site) red on old code (item:beta and index:2 never ran), green after; WorkflowCompilerTests + FilteredOutcomeStepBodyTests 15/15; Execution unit tests 370/370; ForEach/ApprovalOutcome/ActionRouting/Parallel integration 28-42 green; slnx build OK; reviewer PASS round 2
