@@ -70,7 +70,7 @@ Verified end to end by running one action from each family on the demo site.
 - [x] Get family: move Get Content/Media/Element and Get Content/Media/Element Property onto `NormaliseCulture`, deleting their copies
 - [x] Create and Move family: move Create Content/Media/Element onto `MapSaveErrorCategory` and `GetActingUserKey`, and Move Content/Media onto `MapMoveErrorCategory` and `GetActingUserKey`, deleting their copies (Create Element's own `ContentEditingOperationStatus` mapper stays: it's unique)
 - [x] Update Property family: move Update Content/Media/Element Property onto `MapSaveErrorCategory`, `DescribeUpdate`, `ResolvePropertyCulture`, `ResolvePropertySegment` and `GetActingUserKey`, deleting their copies
-- [ ] Publish family: move Publish/Unpublish Content and Publish/Unpublish Element onto `ParsePublishCultures`/`ParseUnpublishCultures`, `MapPublishErrorCategory`/`MapUnpublishErrorCategory` and `GetActingUserKey`, deleting their copies
+- [x] Publish family: move Publish/Unpublish Content and Publish/Unpublish Element onto `ParsePublishCultures`/`ParseUnpublishCultures`, `MapPublishErrorCategory`/`MapUnpublishErrorCategory` and `GetActingUserKey`, deleting their copies
 
 ## Out of scope
 
@@ -102,3 +102,4 @@ Demo site: none during tasks; started once at Finish for the combined smoke of e
 - Task 2: `08f692aa`. Get family specs 150/150 pass (full unit suite 3052/3052 in review); reviewer (opus) PASS, round 1; demo smoke deferred to Finish
 - Task 3: `58ec2742`. 239 filtered unit tests green (Create/Move Content/Media, Create Element, BuiltInActionHelpers), full unit suite 3052/3052 per reviewer; review PASS round 1; demo smoke deferred to Finish
 - Task 4: `2eb798db`. 155 filtered unit tests green (Update Content/Media/Element Property, BuiltInActionHelpers), full unit suite 3052/3052 per reviewer; review PASS round 2 (round 1: Media cref needed its Models using); demo smoke deferred to Finish
+- Task 5: `c67bb55e`. 118 filtered unit tests green (Publish/Unpublish Content and Element, BuiltInActionHelpers); reviewer (opus) PASS, round 1; demo smoke deferred to Finish
