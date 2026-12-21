@@ -180,9 +180,7 @@ public sealed class CreateElementAction : ActionBase<CreateElementSettings, Crea
 
         var culture = variesByCulture ? settings.Culture : null;
 
-        var userKey = _backOfficeSecurityAccessor.BackOfficeSecurity?.CurrentUser?.Key
-            ?? context.ExecutionContext?.ServiceAccountKey
-            ?? throw new InvalidOperationException("No backoffice identity available. Ensure the automation is running within a workspace with a valid service account.");
+        var userKey = BuiltInActionHelpers.GetActingUserKey(_backOfficeSecurityAccessor, context);
 
         var createModel = new ElementCreateModel
         {
@@ -228,7 +226,7 @@ public sealed class CreateElementAction : ActionBase<CreateElementSettings, Crea
                     return ActionResult.Failed(
                         new InvalidOperationException(
                             $"Library element '{element.Name}' was not created because saving its property values failed: {saveResult.Result}"),
-                        MapSaveErrorCategory(saveResult.Result));
+                        BuiltInActionHelpers.MapSaveErrorCategory(saveResult.Result));
                 }
             }
         }
@@ -371,13 +369,6 @@ public sealed class CreateElementAction : ActionBase<CreateElementSettings, Crea
 
         return applied;
     }
-
-    private static StepRunErrorCategory MapSaveErrorCategory(OperationResultType status) => status switch
-    {
-        OperationResultType.FailedCancelledByEvent => StepRunErrorCategory.Cancelled,
-        OperationResultType.FailedCannot => StepRunErrorCategory.Validation,
-        _ => StepRunErrorCategory.Unknown,
-    };
 
     private static StepRunErrorCategory MapErrorCategory(ContentEditingOperationStatus status) => status switch
     {
