@@ -23,8 +23,8 @@ npm run config
 ```
 
 `npm run config` finds the demo site automatically. Each worktree's demo site gets its own
-stable port, stored in that worktree's git config (`git config --worktree --get wdp.port`), so
-there is nothing to type once the site has started at least once. It writes `.env`, which is
+stable port, saved in that worktree's git dir (`git wdp-port` prints it), so there is nothing to
+type once the site has started at least once under WorktreeDevPort 0.4.x. It writes `.env`, which is
 gitignored.
 
 If the demo site is running from a different worktree than the one you are in, point config at
