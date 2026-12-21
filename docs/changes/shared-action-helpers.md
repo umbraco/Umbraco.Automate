@@ -94,3 +94,6 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 ## Log
 
+PR: https://github.com/umbraco/Umbraco.Automate/pull/705 (draft)
+Demo site: none during tasks; started once at Finish for the combined smoke of every family (`demos/v18/Umbraco.Automate.DemoSite`, port from `git config --worktree --get wdp.port`)
+
