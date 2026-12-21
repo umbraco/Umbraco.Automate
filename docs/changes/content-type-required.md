@@ -1,0 +1,80 @@
+# Enforce "required" on Create Content's Content Type and Create Media's Media Type
+
+Branch `v18/feature/content-type-required`, cut from `v18/dev`. Source: tracker issue #576.
+
+## Problem
+
+An editor can save a Create Content step with Content Type left empty, or a Create Media step
+with Media Type left empty. The step saves without complaint and only fails when the
+automation runs, far from where the mistake was made.
+
+## Repro
+
+1. Log in to the backoffice, open Automate, and open an automation.
+2. Add a Create Content step, leave Content Type empty, and save the step.
+3. Expected: the field shows "This field is required" and the step settings modal stays open.
+   Actual: the step saves.
+4. Same with a Create Media step and its Media Type field.
+
+## Cause
+
+Both fields use a CMS property editor UI that ignores `mandatory`. Each one is a plain
+`UmbLitElement` with no `valueMissing` validator, and its `min` check only fails once
+something is picked (CMS `release-18.1.0`,
+`property-editor-ui-document-type-picker.element.ts` and
+`property-editor-ui-media-type-picker.element.ts`).
+
+- `Umbraco.Automate/src/Umbraco.Automate.Core/Actions/BuiltIn/CreateContentSettings.cs:33`:
+  `Umb.PropertyEditorUi.DocumentTypePicker`.
+- Same cause: `Umbraco.Automate/src/Umbraco.Automate.Core/Actions/BuiltIn/CreateMediaSettings.cs:32`:
+  `Umb.PropertyEditorUi.MediaTypePicker`. Fixed here, same fix.
+- Automate's own `ua-document-type-picker` (`Constants.EditorUiAliases.DocumentTypePicker`,
+  added for Create Element in #574) enforces `mandatory`, but reads only `validationLimit`
+  and `onlyPickElementTypes`. Create Content's config uses `onlyPickDocumentTypes`, so a bare
+  alias swap would let element types into the picker.
+- Checked and not affected: the required fields on `Umb.PropertyEditorUi.DocumentPicker`
+  (Get Content, Move Content, Publish Content and others) — the CMS document picker passes
+  `mandatory` on as `required`. The media key fields use Automate's own `MediaKeyPicker`.
+  The type filters on Find Content, Find Media and the content and media triggers are
+  optional, so ignoring `mandatory` doesn't matter there.
+
+## Approach
+
+Point both fields at Automate wrappers that enforce `mandatory`, as #574 did for Create
+Element. Teach `ua-document-type-picker` the CMS's `onlyPickDocumentTypes` key and pass it on
+to `umb-input-document-type` as `documentTypesOnly`, setting it only when
+`onlyPickElementTypes` is off, because the CMS input throws if both are set. Add a matching
+`ua-media-type-picker` (`Constants.EditorUiAliases.MediaTypePicker`) that wraps
+`umb-input-media-type` the same way. Both aliases are additions, so nothing public breaks.
+The alternative, a server-side check on save, would still let the modal close with the field
+empty, which is the behaviour the rest of the settings form avoids.
+
+## Tasks
+
+- [ ] Create Content: teach `ua-document-type-picker` `onlyPickDocumentTypes` (as
+      `documentTypesOnly`, never alongside `elementTypesOnly`), switch
+      `CreateContentSettings.ContentType` to `Constants.EditorUiAliases.DocumentTypePicker`
+      keeping its config, update the alias's doc comment in `Constants.cs`, add a unit spec
+      pinning the alias, and component tests for the wrapper's flags and required check
+- [ ] Create Media: add `ua-media-type-picker` with its manifest and
+      `Constants.EditorUiAliases.MediaTypePicker`, switch `CreateMediaSettings.MediaType` to
+      it keeping its config, add a unit spec pinning the alias, and component tests for its
+      required check
+- [ ] Acceptance tests (Automate > automation > step settings modal): saving Create Content
+      with Content Type empty shows "This field is required" and the picker offers no element
+      types; saving Create Media with Media Type empty shows "This field is required"
+
+## Out of scope
+
+- Changing the optional type filters on Find Content, Find Media or the triggers to the
+  wrappers.
+- A server-side required check on step save.
+
+## Decisions
+
+Choices made during the build that this file left open. Dated, with who decided.
+
+## Follow-ups
+
+## Log
+
