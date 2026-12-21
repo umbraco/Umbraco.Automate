@@ -34,6 +34,12 @@
         <PackageReference Include="Umbraco.Automate.OpenIddict" />
     </ItemGroup>
 
+    <ItemGroup>
+        <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+            <_Parameter1>Umbraco.Automate.Slack.Tests.Unit</_Parameter1>
+        </AssemblyAttribute>
+    </ItemGroup>
+
     <!-- Ship buildTransitive props so consuming sites' CopyUmbracoJsonSchemaFiles target
          (from Umbraco.Cms.Targets) discovers the schema and copies it into the project. -->
     <ItemGroup>
