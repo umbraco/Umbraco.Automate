@@ -4,9 +4,10 @@ import {
     EdgeLabelRenderer,
     getSmoothStepPath,
     useReactFlow,
+    useStoreApi,
     type EdgeProps,
 } from "@xyflow/react";
-import type { EdgeFilterData } from "../types.js";
+import type { CanvasDirection, EdgeFilterData } from "../types.js";
 import { useCanvasDirection } from "../direction-context.js";
 import { useCanvasReadOnly } from "../read-only-context.js";
 import { DEFAULT_NODE_WIDTH } from "../utils/placement.js";
@@ -32,35 +33,150 @@ function subscribeActiveEdge(listener: () => void) {
 }
 const getActiveEdge = () => activeEdgeId;
 
-// The toolbar opens where the pointer meets the line, not at its midpoint: a midpoint can sit under
-// a node or among other lines' toolbars, out of reach of a pointer that found the line elsewhere.
-// It keeps clear of both ends (half the toolbar's ~86px width, a handle's radius and a margin, along
-// the path) so it never covers the handle a connection drag starts from; a line too short for that
-// falls back to its midpoint.
-const ANCHOR_SAMPLE_STEP = 6;
-const ANCHOR_END_CLEARANCE = 43 + 5 + 4;
-function nearestPointOnPath(path: SVGPathElement, clientX: number, clientY: number) {
+// The toolbar opens where the pointer meets the line, not at its midpoint, and never under the
+// pointer: a click on the line must select it, not press a button.
+//
+// Placement rule: try candidate boxes around the point of the line nearest the pointer, oriented by
+// the segment the POINTER is on (above/below a horizontal run; along, then beside, a riser), and take
+// the first one that does not contain the pointer (plus a margin), crosses no node (padded for its
+// handles and "+" button) and no other line's hit band. If none is clear, take the one that overlaps
+// least. All in flow space, so it holds in right to left, where flow x is negated.
+const EDGE_INTERACTION_WIDTH = 20;
+const HIT_HALF = EDGE_INTERACTION_WIDTH / 2;
+const POINTER_CLEARANCE = HIT_HALF + 2;
+const SAMPLE_STEP = 6;
+const TANGENT_STEP = 4;
+const FALLBACK_SIZE = { width: 86, height: 28 };
+// A node's handles and "+" button stick out of its box: the "+" ends 28px past the inline-end edge.
+const NODE_PAD_END = 30;
+const NODE_PAD_START = 6;
+const NODE_PAD_SIDE = 6;
+// Cost of one sampled point of another line inside a candidate, against one px² of node overlap.
+const OTHER_LINE_COST = 60;
+
+type Rect = { left: number; top: number; right: number; bottom: number };
+type Size = { width: number; height: number };
+
+function centredRect(cx: number, cy: number, size: Size, grow = 0): Rect {
+    return {
+        left: cx - size.width / 2 - grow,
+        right: cx + size.width / 2 + grow,
+        top: cy - size.height / 2 - grow,
+        bottom: cy + size.height / 2 + grow,
+    };
+}
+function overlapArea(a: Rect, b: Rect) {
+    const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+    const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    return w > 0 && h > 0 ? w * h : 0;
+}
+function contains(rect: Rect, x: number, y: number) {
+    return x > rect.left && x < rect.right && y > rect.top && y < rect.bottom;
+}
+
+function nodeObstacles(store: ReturnType<typeof useStoreApi>, direction: CanvasDirection): Rect[] {
+    const obstacles: Rect[] = [];
+    for (const node of store.getState().nodeLookup.values()) {
+        if (node.hidden) continue;
+        const width = node.measured.width ?? node.width ?? 0;
+        const height = node.measured.height ?? node.height ?? 0;
+        const { x, y } = node.internals.positionAbsolute;
+        const rtl = direction === "rtl";
+        obstacles.push({
+            left: x - (rtl ? NODE_PAD_END : NODE_PAD_START),
+            right: x + width + (rtl ? NODE_PAD_START : NODE_PAD_END),
+            top: y - NODE_PAD_SIDE,
+            bottom: y + height + NODE_PAD_SIDE,
+        });
+    }
+    return obstacles;
+}
+
+// Points of the other lines near `region`, to test a candidate against their hit bands.
+function otherLinePoints(own: SVGPathElement, region: Rect): { x: number; y: number }[] {
+    const points: { x: number; y: number }[] = [];
+    const paths = own.closest(".react-flow__viewport")?.querySelectorAll<SVGPathElement>("path.react-flow__edge-interaction");
+    paths?.forEach((path) => {
+        if (path === own) return;
+        const box = path.getBBox();
+        if (box.x > region.right || box.x + box.width < region.left || box.y > region.bottom || box.y + box.height < region.top) return;
+        const total = path.getTotalLength();
+        for (let at = 0; at <= total; at += SAMPLE_STEP) {
+            const point = path.getPointAtLength(at);
+            if (contains(region, point.x, point.y)) points.push(point);
+        }
+    });
+    return points;
+}
+
+function placeToolbar(
+    path: SVGPathElement,
+    clientX: number,
+    clientY: number,
+    size: Size,
+    nodes: Rect[],
+    sideSign: 1 | -1,
+) {
     const matrix = path.getScreenCTM();
     if (!matrix) return undefined;
-    const target = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
+    const pointer = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
     const total = path.getTotalLength();
-    let bestAt = 0;
+    let at = 0;
     let bestDistance = Infinity;
-    for (let at = 0; at <= total + ANCHOR_SAMPLE_STEP; at += ANCHOR_SAMPLE_STEP) {
-        const clamped = Math.min(at, total);
+    for (let sample = 0; sample <= total + SAMPLE_STEP; sample += SAMPLE_STEP) {
+        const clamped = Math.min(sample, total);
         const point = path.getPointAtLength(clamped);
-        const distance = Math.hypot(point.x - target.x, point.y - target.y);
+        const distance = Math.hypot(point.x - pointer.x, point.y - pointer.y);
         if (distance < bestDistance) {
-            bestAt = clamped;
+            at = clamped;
             bestDistance = distance;
         }
     }
-    const anchorAt =
-        total < ANCHOR_END_CLEARANCE * 2
-            ? total / 2
-            : Math.min(Math.max(bestAt, ANCHOR_END_CLEARANCE), total - ANCHOR_END_CLEARANCE);
-    const anchor = path.getPointAtLength(anchorAt);
-    return { x: anchor.x, y: anchor.y };
+    const anchor = path.getPointAtLength(at);
+    const before = path.getPointAtLength(Math.max(at - TANGENT_STEP, 0));
+    const after = path.getPointAtLength(Math.min(at + TANGENT_STEP, total));
+    const horizontal = Math.abs(after.x - before.x) >= Math.abs(after.y - before.y);
+
+    const { width: w, height: h } = size;
+    // Offsets that clear the pointer's margin (1px spare), so the first candidate is never rejected for it.
+    const away = POINTER_CLEARANCE + 1 + h / 2;
+    const beside = POINTER_CLEARANCE + 1 + w / 2;
+    const along = POINTER_CLEARANCE + 1 + (horizontal ? w : h) / 2;
+    const centres: { x: number; y: number }[] = [];
+    if (horizontal) {
+        for (const dx of [0, -w / 2, w / 2, -w, w]) {
+            centres.push({ x: anchor.x + dx, y: anchor.y - away }, { x: anchor.x + dx, y: anchor.y + away });
+        }
+        centres.push({ x: anchor.x + along, y: anchor.y }, { x: anchor.x - along, y: anchor.y });
+    } else {
+        for (const dy of [0, h, 2 * h]) {
+            centres.push({ x: anchor.x, y: anchor.y + along + dy }, { x: anchor.x, y: anchor.y - along - dy });
+        }
+        for (const dy of [0, h, -h]) {
+            centres.push({ x: anchor.x + sideSign * beside, y: anchor.y + dy }, { x: anchor.x - sideSign * beside, y: anchor.y + dy });
+        }
+    }
+
+    const region: Rect = centredRect(anchor.x, anchor.y, { width: 6 * w, height: 6 * h });
+    let others: { x: number; y: number }[] | undefined;
+    let best: { x: number; y: number } | undefined;
+    let bestCost = Infinity;
+    for (const centre of centres) {
+        if (contains(centredRect(centre.x, centre.y, size, POINTER_CLEARANCE), pointer.x, pointer.y)) continue;
+        const box = centredRect(centre.x, centre.y, size);
+        let cost = nodes.reduce((sum, node) => sum + overlapArea(box, node), 0);
+        if (cost === 0) {
+            others ??= otherLinePoints(path, region);
+            const band = centredRect(centre.x, centre.y, size, HIT_HALF);
+            cost = others.reduce((sum, p) => sum + (contains(band, p.x, p.y) ? OTHER_LINE_COST : 0), 0);
+        }
+        if (cost === 0) return centre;
+        if (cost < bestCost) {
+            best = centre;
+            bestCost = cost;
+        }
+    }
+    return best;
 }
 
 function AutomationEdge({
@@ -92,6 +208,8 @@ function AutomationEdge({
     const { deleteElements } = useReactFlow();
     const direction = useCanvasDirection();
     const readOnly = useCanvasReadOnly();
+    const store = useStoreApi();
+    const toolbarRef = useRef<HTMLDivElement>(null);
 
     // The toolbar renders in EdgeLabelRenderer's portal, outside the edge's DOM, so CSS :hover on
     // the edge can't reach it; visibility is driven from state instead.
@@ -108,11 +226,18 @@ function AutomationEdge({
             // Only the first touch places the toolbar; coming back onto the line from it keeps it put.
             if (getActiveEdge() !== id) {
                 const path = e.currentTarget.querySelector<SVGPathElement>("path.react-flow__edge-interaction");
-                setAnchor(path ? nearestPointOnPath(path, e.clientX, e.clientY) : undefined);
+                const size = toolbarRef.current
+                    ? { width: toolbarRef.current.offsetWidth, height: toolbarRef.current.offsetHeight }
+                    : FALLBACK_SIZE;
+                setAnchor(
+                    path
+                        ? placeToolbar(path, e.clientX, e.clientY, size, nodeObstacles(store, direction), direction === "rtl" ? -1 : 1)
+                        : undefined,
+                );
             }
             engage();
         },
-        [id, engage],
+        [id, engage, direction, store],
     );
     const release = useCallback(() => {
         clearTimeout(hideTimer.current);
@@ -177,7 +302,7 @@ function AutomationEdge({
     return (
         <>
             <g onMouseEnter={engageFromLine} onMouseLeave={release}>
-                <BaseEdge id={id} path={edgePath} markerEnd={markerEnd} interactionWidth={20} />
+                <BaseEdge id={id} path={edgePath} markerEnd={markerEnd} interactionWidth={EDGE_INTERACTION_WIDTH} />
             </g>
             {label && (
                 // Rendered as a plain HTML label rather than an SVG <textPath> along the edge —
@@ -200,6 +325,7 @@ function AutomationEdge({
             {!readOnly && (
             <EdgeLabelRenderer>
                 <div
+                    ref={toolbarRef}
                     className={`ua-edge__actions ua-action-bar${showToolbar ? " ua-edge__actions--visible" : ""}`}
                     onMouseEnter={engage}
                     onMouseLeave={release}

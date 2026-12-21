@@ -24,6 +24,9 @@ export type HandleSide = 'left' | 'right' | 'top' | 'bottom';
 
 export type CanvasCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
+/* A spot on a line: a fraction of its length, flow px from an end, or the middle of its riser. */
+export type EdgeSpot = { fraction: number } | { fromStart: number } | { fromEnd: number } | { riser: true };
+
 export class AutomateUiHelper {
   page: Page;
 
@@ -1171,10 +1174,6 @@ export class AutomateUiHelper {
    * Removes a line by selecting it and pressing Delete, as the canvas's `deleteKeyCode` allows.
    * Edges carry their own toolbar too, but it renders outside the edge, so with several lines on
    * the canvas there is no way to tell whose Delete button is whose.
-   *
-   * The click lands on a point along the line, not on the edge's bounding box: its centre is
-   * usually empty space, the line's midpoint is covered by its own toolbar, and another line or a
-   * node can cover any one point. So it tries a few points until xyflow reports the edge selected.
    */
   async deleteEdge(sourceStepId: string, targetStepId: string) {
     const edge = this.canvasEdge(sourceStepId, targetStepId);
@@ -1183,8 +1182,12 @@ export class AutomateUiHelper {
     await expect(edge).toHaveCount(0);
   }
 
-  /* Clicks along a line until xyflow marks it selected (see deleteEdge for why several points). */
-  private async selectEdge(sourceStepId: string, targetStepId: string) {
+  /**
+   * Selects a line by clicking on it. The click lands on a point along the line, not on the edge's
+   * bounding box (its centre is usually empty space), and tries a few points until xyflow reports
+   * the edge selected, as another line or a node can cover any one point.
+   */
+  async selectEdge(sourceStepId: string, targetStepId: string) {
     const edge = this.canvasEdge(sourceStepId, targetStepId);
     for (const fraction of [0.25, 0.75, 0.4, 0.6]) {
       const point = await this.pointOnEdge(sourceStepId, targetStepId, fraction);
@@ -1201,16 +1204,111 @@ export class AutomateUiHelper {
 
   /* A point on a line, in page coordinates, `fraction` of the way along it. */
   private async pointOnEdge(sourceStepId: string, targetStepId: string, fraction: number) {
+    return await this.pointOnEdgeAt(sourceStepId, targetStepId, { fraction });
+  }
+
+  /**
+   * A point on a line, in page coordinates: a fraction of the way along it, a distance in flow px
+   * from either end, or the middle of its longest vertical run (the riser of a stepped line).
+   */
+  async pointOnEdgeAt(sourceStepId: string, targetStepId: string, where: EdgeSpot) {
     return await this.canvasEdge(sourceStepId, targetStepId)
       .locator('path.react-flow__edge-interaction')
-      .evaluate((path: SVGPathElement, at: number) => {
-        const onPath = path.getPointAtLength(path.getTotalLength() * at);
+      .evaluate((path: SVGPathElement, spot: EdgeSpot) => {
+        const total = path.getTotalLength();
+        let at = total / 2;
+        if ('fraction' in spot) at = total * spot.fraction;
+        else if ('fromStart' in spot) at = spot.fromStart;
+        else if ('fromEnd' in spot) at = total - spot.fromEnd;
+        else {
+          let runStart = 0;
+          let best = { length: 0, mid: total / 2 };
+          for (let length = 1; length <= total + 1; length++) {
+            const here = path.getPointAtLength(Math.min(length, total));
+            const was = path.getPointAtLength(length - 1);
+            if (Math.abs(here.x - was.x) > 0.5 || length > total) {
+              if (length - 1 - runStart > best.length) best = { length: length - 1 - runStart, mid: (length - 1 + runStart) / 2 };
+              runStart = length;
+            }
+          }
+          at = best.mid;
+        }
+        const onPath = path.getPointAtLength(at);
         const matrix = path.getScreenCTM()!;
         return {
           x: matrix.a * onPath.x + matrix.c * onPath.y + matrix.e,
           y: matrix.b * onPath.x + matrix.d * onPath.y + matrix.f
         };
-      }, fraction);
+      }, where);
+  }
+
+  /* Resolves once the toolbar's position has been the same for about 300 ms of animation frames. */
+  private async waitForToolbarToSettle(toolbar: Locator) {
+    await toolbar.evaluate(
+      (element) =>
+        new Promise<void>((resolve) => {
+          let last = '';
+          let same = 0;
+          const tick = () => {
+            const r = element.getBoundingClientRect();
+            const key = `${r.x},${r.y}`;
+            same = key === last ? same + 1 : 0;
+            last = key;
+            if (same >= 18) resolve();
+            else requestAnimationFrame(tick);
+          };
+          tick();
+        })
+    );
+  }
+
+  /**
+   * Hovers a spot on a line and reports where its toolbar opened: whether the toolbar's box holds
+   * the pointer (or the line's hit band around it), and which steps, handles or "+" buttons it overlaps.
+   */
+  async hoverEdgeAndMeasureToolbar(sourceStepId: string, targetStepId: string, where: EdgeSpot) {
+    const point = await this.pointOnEdgeAt(sourceStepId, targetStepId, where);
+    await this.page.mouse.move(point.x, point.y);
+    const toolbar = this.page.locator('.ua-edge__actions--visible');
+    await expect(toolbar).toHaveCount(1);
+    // Wait until the toolbar has stopped moving, so the box is where it will stay.
+    await this.waitForToolbarToSettle(toolbar);
+    const box = (await toolbar.boundingBox())!;
+    // The line's hit band is 20 flow px wide, so 10 flow px either side of the pointer.
+    const band =
+      10 *
+      (await this.canvasEdge(sourceStepId, targetStepId)
+        .locator('path.react-flow__edge-interaction')
+        .evaluate((path: SVGPathElement) => path.getScreenCTM()!.a));
+    const overlaps = await this.page
+      .locator('.react-flow__node, .react-flow__handle, .ua-node__add-action')
+      .evaluateAll(
+        (elements, b) =>
+          elements
+            .map((element) => ({ name: element.className.toString().split(' ')[0], r: element.getBoundingClientRect() }))
+            .filter(({ r }) => r.width > 0 && r.left < b.x + b.width && b.x < r.right && r.top < b.y + b.height && b.y < r.bottom)
+            .map(({ name }) => name),
+        box
+      );
+    return {
+      // Within the line's half hit band of the pointer: a click anywhere on the line must reach it.
+      pointerInsideToolbar:
+        point.x > box.x - band && point.x < box.x + box.width + band && point.y > box.y - band && point.y < box.y + box.height + band,
+      overlaps
+    };
+  }
+
+  /**
+   * Hovers a spot on a line and clicks it once, with no retry, so a toolbar opening under the
+   * pointer (and taking the click) shows up as the line not being selected.
+   */
+  async clickEdgeOnce(sourceStepId: string, targetStepId: string, where: EdgeSpot) {
+    const point = await this.pointOnEdgeAt(sourceStepId, targetStepId, where);
+    await this.page.mouse.move(point.x, point.y);
+    const toolbar = this.page.locator('.ua-edge__actions--visible');
+    await expect(toolbar).toHaveCount(1);
+    await this.waitForToolbarToSettle(toolbar);
+    await this.page.mouse.click(point.x, point.y);
   }
 
   /**

@@ -14,11 +14,6 @@ import {
  * Stories LTR-4, LTR-5 and LTR-6 (docs/plans/left-to-right-canvas/STORIES.md): Tidy up arranges
  * the automation, is an ordinary unsaved edit, and is offered by a notice on old layouts.
  *
- * Pending until the left-to-right canvas is built: each task in PLAN.md turns its criteria from
- * `test.fixme` to `test`. `tidyUp`, `tidyUpControl`, `oldLayoutNotice`, `clickOldLayoutTidyUp`,
- * `nodeFlowRect(s)`, `exitRowFlowY`, `overlappingNodes`, `nodesOutsideView`, `canvasZoom`,
- * `hasUnsavedChanges`, `leaveAndDiscard` and `horizontalCanvasState` come from PLAN task T1.
- *
  * Tidy up's 80 px column gap and 40 px row gap are SPEC rule R6.
  */
 const { actions, handles, canvasLabels } = ConstantHelper;

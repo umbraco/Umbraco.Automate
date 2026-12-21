@@ -150,9 +150,11 @@ test.describe('Automation canvas', () => {
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
-    // Arrange — trigger → If; If(true) → trueStep, sitting where the canvas would place it.
+    // Arrange — trigger → If; If(true) → trueStep, sitting where left to right places it: to the right
+    // of the If step (a 222px wide step and an 80px gap), level with the True row, so the spot level
+    // with the False row, a short way below, is taken.
     const ifStep = automationStep(actions.if, 'branch', { conditions: { groups: [] } }, { x: 250, y: 200 });
-    const trueStep = automationStep(actions.delay, 'trueStep', { duration: '00:00:01' }, { x: 150, y: 380 });
+    const trueStep = automationStep(actions.delay, 'trueStep', { duration: '00:00:01' }, { x: 552, y: 253 });
     const id = await umbracoAutomateApi.automations.create(uniqueName('Canvas Placement'), automateServiceAccountWorkspace.id, {
       trigger: manualTrigger(),
       steps: [ifStep, trueStep],
@@ -175,8 +177,13 @@ test.describe('Automation canvas', () => {
     const [added] = umbracoAutomateApi.automations.addedSteps(seeded, saved);
     const existing = umbracoAutomateApi.automations.stepByAlias(saved, 'trueStep');
     expect(added.position).not.toEqual(existing.position);
-    // The false handle sits right of centre, so its step goes to the right of the true branch.
-    expect(added.position.x).toBeGreaterThan(existing.position.x);
+    // Steps flow left to right: the new step goes to the right of the If step, level with the False row
+    // or below it where that spot is taken.
+    const ifRect = await umbracoAutomateUi.automate.nodeFlowRect(ifId);
+    const addedRect = await umbracoAutomateUi.automate.nodeFlowRect(added.id);
+    const falseRowY = await umbracoAutomateUi.automate.exitRowFlowY(ifId, handles.ifFalse);
+    expect(addedRect.x).toBeGreaterThanOrEqual(ifRect.x + ifRect.width);
+    expect(addedRect.y + addedRect.height / 2).toBeGreaterThanOrEqual(falseRowY - 1);
 
     const addedBox = await umbracoAutomateUi.automate.canvasNode(added.id).boundingBox();
     const existingBox = await umbracoAutomateUi.automate.canvasNode(trueId).boundingBox();

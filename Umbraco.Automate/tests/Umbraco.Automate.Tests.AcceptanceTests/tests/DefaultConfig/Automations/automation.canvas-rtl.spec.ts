@@ -17,11 +17,8 @@ import {
  * `dir="rtl"` on `ua-automation-canvas` with `setCanvasDirection()`, which re-attaches the canvas
  * so it reads the direction again. `UmbLocalizationController.dir()` reads the host's own `dir`
  * first, so this is the path a user's language takes.
- *
- * Pending until the left-to-right canvas is built: each task in PLAN.md turns its criteria from
- * `test.fixme` to `test`. The direction and geometry helpers come from PLAN task T1.
  */
-const { actions } = ConstantHelper;
+const { actions, handles } = ConstantHelper;
 
 const delay = (alias: string, position: { x: number; y: number }) =>
   automationStep(actions.delay, alias, { duration: '00:00:01' }, position);
@@ -50,13 +47,22 @@ test.describe('Feature: the canvas mirrors for right-to-left languages', () => {
     let stepRect: any;
 
     test.beforeEach(async ({ automateWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
-      const seeded = await seedChain(umbracoAutomateApi, automateWorkspace.id, 1);
+      // The trigger sits at its default spot (x 250, about 190 wide), so the step goes clear of it, further along the flow.
+      const step = delay('s1', { x: 640, y: 50 });
+      const id = await umbracoAutomateApi.automations.create(uniqueName('Canvas RTL'), automateWorkspace.id, {
+        trigger: manualTrigger(),
+        steps: [step],
+        connections: [automationConnection('trigger', step)],
+        canvasState: horizontalCanvasState()
+      });
+      const saved = await umbracoAutomateApi.automations.getById(id);
+      const seeded = { id, ids: { s1: saved.steps[0].id } };
       await openCanvas(umbracoUi, umbracoAutomateUi, seeded.id);
       triggerRect = await umbracoAutomateUi.automate.triggerNode.boundingBox();
       stepRect = await umbracoAutomateUi.automate.canvasNode(seeded.ids.s1).boundingBox();
     });
 
-    test.fixme('the trigger sits to the right of the first step', async () => {
+    test('the trigger sits to the right of the first step', async () => {
       expect(triggerRect.x).toBeGreaterThanOrEqual(stepRect.x + stepRect.width);
     });
   });
@@ -177,6 +183,48 @@ test.describe('Feature: the canvas mirrors for right-to-left languages', () => {
     test('the nodes run from right to left in chain order', async () => {
       expect(order).toEqual(['trigger', 's1', 's2', 's3']);
     });
+  });
+
+  test.describe("Scenario: a line's toolbar on a tidied layout keeps clear of the pointer and the steps", () => {
+    for (const [name, where] of [
+      ['the last stub of a stepped line', { fromEnd: 10 }],
+      ['the riser of a stepped line', { riser: true }]
+    ] as const) {
+      test.describe(`Scenario: hovering ${name}`, () => {
+        let lineIds: [string, string];
+        let measured: { pointerInsideToolbar: boolean; overlaps: string[] };
+
+        test.beforeEach(async ({ automateServiceAccountWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
+          const fanOut = automationStep(actions.parallel, 'fanOut', {}, { x: 300, y: 200 });
+          const first = delay('first', { x: 700, y: 200 });
+          const second = delay('second', { x: 700, y: 500 });
+          const id = await umbracoAutomateApi.automations.create(uniqueName('Canvas RTL toolbar'), automateServiceAccountWorkspace.id, {
+            trigger: manualTrigger(),
+            steps: [fanOut, first, second],
+            connections: [
+              automationConnection('trigger', fanOut),
+              automationConnection(fanOut, first, handles.body),
+              automationConnection(fanOut, second, handles.body)
+            ],
+            canvasState: horizontalCanvasState()
+          });
+          const saved = await umbracoAutomateApi.automations.getById(id);
+          const ids = Object.fromEntries(saved.steps.map((x: any) => [x.alias, x.id]));
+          lineIds = [ids.fanOut, ids.second];
+          await openCanvas(umbracoUi, umbracoAutomateUi, id);
+          await umbracoAutomateUi.automate.tidyUp();
+          measured = await umbracoAutomateUi.automate.hoverEdgeAndMeasureToolbar(lineIds[0], lineIds[1], where);
+        });
+
+        test('the toolbar does not hold the pointer', async () => {
+          expect(measured.pointerInsideToolbar).toBe(false);
+        });
+
+        test('the toolbar overlaps no step, handle or "+" button', async () => {
+          expect(measured.overlaps).toEqual([]);
+        });
+      });
+    }
   });
 
   test.describe('Scenario: edge case - a viewport saved in the other direction', () => {

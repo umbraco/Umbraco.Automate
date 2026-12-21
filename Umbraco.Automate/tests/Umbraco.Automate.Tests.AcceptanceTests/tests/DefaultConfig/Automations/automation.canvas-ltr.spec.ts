@@ -13,11 +13,6 @@ import {
 /**
  * Stories LTR-1, LTR-2 and LTR-3 (docs/plans/left-to-right-canvas/STORIES.md): the canvas reads
  * left to right, opening an automation changes nothing, and new steps land along the flow.
- *
- * Pending until the left-to-right canvas is built: each task in PLAN.md turns its criteria from
- * `test.fixme` to `test`. The geometry helpers (`handleSide`, `handleSides`, `exitRowLabels`,
- * `allHandleSides`, `nodeFlowRect(s)`, `canvasControlsCorner`, `miniMapCorner`,
- * `hasUnsavedChanges`, `dropNewStepOnPane`) and `horizontalCanvasState` come from PLAN task T1.
  */
 const { actions, handles, outcomes, canvasLabels } = ConstantHelper;
 
@@ -557,6 +552,102 @@ test.describe('Feature: new steps land along the flow', () => {
     test('the line is deleted', async ({ umbracoAutomateUi }) => {
       await expect(umbracoAutomateUi.automate.canvasEdge(lineIds[0], lineIds[1])).toHaveCount(0);
     });
+  });
+
+  test.describe('Scenario: clicking a line selects it', () => {
+    let lineIds: string[];
+
+    test.beforeEach(async ({ automateServiceAccountWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
+      const a = delay('a', { x: 300, y: 100 });
+      const b = delay('b', { x: 900, y: 100 });
+      const id = await umbracoAutomateApi.automations.create(uniqueName('Canvas LTR select line'), automateServiceAccountWorkspace.id, {
+        trigger: manualTrigger(),
+        steps: [a, b],
+        connections: [automationConnection('trigger', a), automationConnection(a, b)],
+        canvasState: horizontalCanvasState()
+      });
+      const saved = await umbracoAutomateApi.automations.getById(id);
+      const ids = Object.fromEntries(saved.steps.map((s: any) => [s.alias, s.id]));
+      lineIds = [ids.a, ids.b];
+      await openCanvas(umbracoUi, umbracoAutomateUi, id);
+      // One click, no retry: the toolbar that opens on hover must not sit under the pointer.
+      await umbracoAutomateUi.automate.clickEdgeOnce(ids.a, ids.b, { fraction: 0.5 });
+    });
+
+    test('the line is selected', async ({ umbracoAutomateUi }) => {
+      await expect(umbracoAutomateUi.automate.canvasEdge(lineIds[0], lineIds[1])).toHaveClass(/selected/);
+    });
+
+    test('Delete removes the line', async ({ umbracoAutomateUi }) => {
+      await umbracoAutomateUi.page.keyboard.press('Delete');
+      await expect(umbracoAutomateUi.automate.canvasEdge(lineIds[0], lineIds[1])).toHaveCount(0);
+    });
+  });
+
+  test.describe("Scenario: a line's toolbar on a tidied branching layout keeps clear of the pointer and its neighbours", () => {
+    // Tidy up lays If's rows 32px apart and the next column 80px away, so a toolbar set off a short
+    // line lands on the line, "+" or steps next to it unless it is placed with them in mind.
+    async function seedTidied(umbracoUi: any, umbracoAutomateUi: any, api: any, workspaceId: string) {
+      const branch = automationStep(actions.if, 'branch', { conditions: { groups: [] } }, { x: 300, y: 100 });
+      const onTrue = delay('onTrue', { x: 700, y: 100 });
+      const onFalse = delay('onFalse', { x: 700, y: 400 });
+      const fanOut = automationStep(actions.parallel, 'fanOut', {}, { x: 300, y: 700 });
+      const first = delay('first', { x: 700, y: 700 });
+      const second = delay('second', { x: 700, y: 1000 });
+      const id = await api.automations.create(uniqueName('Canvas LTR toolbar clear'), workspaceId, {
+        trigger: manualTrigger(),
+        steps: [branch, onTrue, onFalse, fanOut, first, second],
+        connections: [
+          automationConnection('trigger', branch),
+          automationConnection('trigger', fanOut),
+          automationConnection(branch, onTrue, handles.ifTrue),
+          automationConnection(branch, onFalse, handles.ifFalse),
+          automationConnection(fanOut, first, handles.body),
+          automationConnection(fanOut, second, handles.body)
+        ],
+        canvasState: horizontalCanvasState()
+      });
+      const saved = await api.automations.getById(id);
+      const ids = Object.fromEntries(saved.steps.map((x: any) => [x.alias, x.id]));
+      await openCanvas(umbracoUi, umbracoAutomateUi, id);
+      await umbracoAutomateUi.automate.tidyUp();
+      return ids;
+    }
+
+    const lines = (ids: Record<string, string>) => [
+      { line: [ids.branch, ids.onFalse] as [string, string], where: { fromStart: 20 } },
+      { line: [ids.fanOut, ids.second] as [string, string], where: { fromEnd: 10 } },
+      { line: [ids.fanOut, ids.second] as [string, string], where: { riser: true } }
+    ];
+
+    for (const index of [0, 1, 2]) {
+      test.describe(`Scenario: hovering ${['the lower exit row line near its handle', 'the last stub of a stepped line', 'the riser of a stepped line'][index]}`, () => {
+        let ids: Record<string, string>;
+        let measured: { pointerInsideToolbar: boolean; overlaps: string[] };
+
+        test.beforeEach(async ({ automateServiceAccountWorkspace, umbracoUi, umbracoAutomateUi, umbracoAutomateApi }) => {
+          ids = await seedTidied(umbracoUi, umbracoAutomateUi, umbracoAutomateApi, automateServiceAccountWorkspace.id);
+          const spot = lines(ids)[index];
+          measured = await umbracoAutomateUi.automate.hoverEdgeAndMeasureToolbar(spot.line[0], spot.line[1], spot.where);
+        });
+
+        test('the toolbar does not hold the pointer', async () => {
+          expect(measured.pointerInsideToolbar).toBe(false);
+        });
+
+        test('the toolbar overlaps no step, handle or "+" button', async () => {
+          expect(measured.overlaps).toEqual([]);
+        });
+
+        test('the first click on that spot selects the line', async ({ umbracoAutomateUi }) => {
+          const spot = lines(ids)[index];
+          await umbracoAutomateUi.page.mouse.move(0, 0);
+          await expect(umbracoAutomateUi.page.locator('.ua-edge__actions--visible')).toHaveCount(0);
+          await umbracoAutomateUi.automate.clickEdgeOnce(spot.line[0], spot.line[1], spot.where);
+          await expect(umbracoAutomateUi.automate.canvasEdge(spot.line[0], spot.line[1])).toHaveClass(/selected/, { timeout: 2000 });
+        });
+      });
+    }
   });
 
   test.describe('Scenario: dragging a new line from a step whose line is hovered near its start', () => {

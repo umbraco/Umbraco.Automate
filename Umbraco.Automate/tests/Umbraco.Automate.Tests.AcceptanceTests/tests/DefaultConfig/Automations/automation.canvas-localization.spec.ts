@@ -14,9 +14,6 @@ import {
  *
  * These specs are about the English text, so, like the outcome-exit specs, they assert on labels.
  * The labels live in `ConstantHelper.canvasLabels`; never spell them out here.
- *
- * Pending until the left-to-right canvas is built: PLAN tasks T7, T9 and T12 turn them from
- * `test.fixme` to `test`. The helpers come from PLAN task T1.
  */
 const { actions, canvasLabels } = ConstantHelper;
 

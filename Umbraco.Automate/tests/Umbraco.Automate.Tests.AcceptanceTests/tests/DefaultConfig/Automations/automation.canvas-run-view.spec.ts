@@ -14,9 +14,6 @@ import {
  * the same way the editor does, at its saved positions, with no editing tools.
  *
  * Runs need an execution identity, so these specs use `automateServiceAccountWorkspace`.
- *
- * Pending until the left-to-right canvas is built: PLAN task T13 turns them from `test.fixme`
- * to `test`. The geometry helpers come from PLAN task T1.
  */
 const { actions } = ConstantHelper;
 

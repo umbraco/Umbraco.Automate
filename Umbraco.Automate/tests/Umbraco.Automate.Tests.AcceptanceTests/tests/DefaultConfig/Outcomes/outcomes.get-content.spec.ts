@@ -30,8 +30,8 @@ type Seeded = {
 };
 
 /* A step the run can execute without any setup, and whose alias shows which path ran. */
-function marker(alias: string, y: number) {
-  return automationStep(actions.setVariable, alias, { name: alias, value: alias }, { x: 250, y });
+function marker(alias: string, y: number, x = 250) {
+  return automationStep(actions.setVariable, alias, { name: alias, value: alias }, { x, y });
 }
 
 /**
@@ -46,7 +46,8 @@ async function seedGetContent(
   lines: { alias: string; handle: string | null | undefined }[]
 ): Promise<Seeded> {
   const getContent = automationStep(actions.getContent, 'getContent', { contentKey }, { x: 250, y: 200 });
-  const markers = lines.map((line, index) => marker(line.alias, 420 + index * 180));
+  // Markers sit right of Get Content (x 250, 280 wide), one row per line, so the flow reads left to right.
+  const markers = lines.map((line, index) => marker(line.alias, 200 + index * 180, 650));
   const connections = [
     automationConnection('trigger', getContent),
     ...lines.flatMap((line, index) =>
@@ -213,7 +214,7 @@ test.describe('Get Content outcomes', () => {
       expect(line.outcome).toBe(outcomes.success);
     });
 
-    test('draws a plain action with one unnamed exit on the bottom (S3 AC4)', async ({
+    test('draws a plain action with one unnamed exit on the inline-end side (S3 AC4)', async ({
       automateServiceAccountWorkspace,
       umbracoAutomateUi,
       umbracoAutomateApi
@@ -225,11 +226,11 @@ test.describe('Get Content outcomes', () => {
       await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
       await umbracoAutomateUi.automate.waitForCanvas();
 
-      // Assert — no exit rows, and a single source handle with no id, on the bottom.
+      // Assert — no exit rows, and a single source handle with no id, on the inline-end (right) side.
       await expect(umbracoAutomateUi.automate.outcomeExits(firstId)).toHaveCount(0);
       const handles = umbracoAutomateUi.automate.canvasSourceHandles(firstId);
       await expect(handles).toHaveCount(1);
-      await expect(handles).toHaveClass(/react-flow__handle-bottom/);
+      await expect(handles).toHaveClass(/react-flow__handle-right/);
       await expect(handles).not.toHaveAttribute('data-handleid', /.+/);
     });
 
