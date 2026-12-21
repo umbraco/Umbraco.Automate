@@ -33,7 +33,7 @@ Tests live next to the code as `*.test.ts(x)`. A new `tsconfig.app.json` keeps t
 
 ## Tasks
 
-- [ ] Add Web Test Runner to the client: the dev dependencies, with `esbuild` declared
+- [x] Add Web Test Runner to the client: the dev dependencies, with `esbuild` declared
       explicitly; `web-test-runner.config.mjs` with a JUnit reporter; `tsconfig.app.json` and
       the `build`/`watch` scripts switched to it; `npm test` and `npm run test:watch`; mocha
       types in `tsconfig.json`. Add the first tests: `canvas/utils/placement.test.ts` and
@@ -66,6 +66,9 @@ Tests live next to the code as `*.test.ts(x)`. A new `tsconfig.app.json` keeps t
 
 Choices made during the build that this file left open. Dated, with who decided.
 
+- 21-12-2026: esbuild declared as ^0.27.7: it was not a top-level lockfile entry, only transitive via @web/dev-server-esbuild (change-build, task 1, agent)
+- 21-12-2026: Config files glob includes *.test.tsx and the esbuild plugin has tsx: true already, for task 2 (change-build, task 1, agent)
+
 ## Follow-ups
 
 - Unit tests for the left-to-right canvas's layout, logical-space and toolbar placement code,
@@ -78,3 +81,5 @@ PR: https://github.com/umbraco/Umbraco.Automate/pull/680 (draft)
 
 Demo site: not needed. The change adds tests and CI only, with no runtime change. The check
 through the real entry point is `npm test` in the client, and the CI stage on the draft PR.
+
+- Task 1: `663f4874`. npm test in the client: 2 files, 14 passed in headless Chromium; tsc -p tsconfig.app.json and tsconfig.json pass; npm run build passes; lockfile 381 added, 0 changed; reviewer PASS in 2 rounds; no screen, smoke is npm test
