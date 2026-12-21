@@ -53,7 +53,7 @@ has started under 0.4.1 in this clone.
 ## Tasks
 
 - [x] Pin `Umbraco.Community.WorktreeDevPort` 0.4.1 in `scripts/install-demo-site.ps1` and `.sh`, and bump the npm `worktree-dev-port` helper to `^0.4.1` (root and Client `package.json`, root `package-lock.json`)
-- [ ] Read the port from the `wdp-port` file in `config.js`, and update the acceptance tests' `CLAUDE.md` and `README.md`
+- [x] Read the port from the `wdp-port` file in `config.js`, and update the acceptance tests' `CLAUDE.md` and `README.md`
 - [ ] Switch `CLAUDE.md` and the `demo-site-management` skill to `git wdp-port`, with a migration note for existing demos
 
 ## Out of scope
@@ -68,6 +68,8 @@ has started under 0.4.1 in this clone.
 Choices made during the build that this file left open. Dated, with who decided.
 
 - 21-12-2026: Pinned version held in one variable per script ($worktreeDevPortVersion / WORKTREE_DEV_PORT_VERSION) (change-build, task 1, agent)
+- 21-12-2026: config.js reads the wdp-port file via git rev-parse --git-path rather than the git wdp-port alias, which may not exist yet (change-build, task 2, agent)
+- 21-12-2026: No fallback to the old git config wdp.port: git worktree add copies the main checkout's config.worktree (44300) into every worktree, and a 0.4.x site no longer listens there; config.js prints a migration hint instead (change-build, task 2, agent)
 
 ## Follow-ups
 
@@ -80,3 +82,4 @@ Demo site: copy of the main checkout's `demos/v18` with WorktreeDevPort 0.4.1, s
 worktree `worktree-dev-port-041-b`; logs in the session scratchpad.
 
 - Task 1: `1ce9dd44`. Review: FAIL then PASS (pin comment credited 0.4.1 for 0.4.0's changes; fixed). bash -n and PowerShell parser clean; lockfile diff limited to worktree-dev-port (5+/5-). Ran the script's add step (dotnet add package Umbraco.Community.WorktreeDevPort --version 0.4.1) in a v18 demo copy, started it with the DemoSite profile and no --urls: wdp-port file 44302 in .git/worktrees/worktree-dev-port-041, git wdp-port = 44302, listener is this worktree's DemoSite.exe; second worktree got 44303; 44300/44301 already saved by other worktrees.
+- Task 2: `1d1e14ef`. Review: FAIL then PASS (stale 'reads from git config' line in the acceptance CLAUDE.md; migration hint made conditional and pointed at the root CLAUDE.md). node config.js --yes: this worktree -> 'Found demo site at https://localhost:44302'; --worktree worktree-dev-port-041-b -> 'Found ... 44303'; --port 44399 -> uses 44399; --worktree v19-dev (no wdp-port file, old wdp.port 44300) -> migration hint + 'No demo site port assigned', default 44380 URL. Subfolder, non-git and missing --worktree paths handled (reviewer).
