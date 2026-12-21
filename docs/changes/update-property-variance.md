@@ -50,7 +50,7 @@ and `Segment`, and the `DescribeUpdate` log line. Each action keeps its own copy
 
 - [x] Update Content Property: derive culture and segment from the property type, with specs in `UpdateContentPropertyActionTests` (invariant property on a culture-variant type with Culture blank and with Culture set; Segment on a property that doesn't vary by segment; variant property still gets the requested and fallback culture)
 - [x] Update Media Property: same change and specs in `UpdateMediaPropertyActionTests`
-- [ ] Update Element Property: same change and specs in `UpdateElementPropertyActionTests`
+- [x] Update Element Property: same change and specs in `UpdateElementPropertyActionTests`
 
 ## Out of scope
 
@@ -76,3 +76,4 @@ Demo site: none during tasks; a copy of the main checkout's `demos/v18` SQLite d
 
 - Task 1: `c9b82df8`. UpdateContentPropertyActionTests: 6 new/changed specs red before the fix (invariant property on culture-variant type with blank and set Culture, Segment on non-segment property, segment-variant property), 21/21 green after; reviewer PASS in 1 round (culture trim removed); no demo site during tasks, end-to-end Repro runs at Finish
 - Task 2: `102c15cd`. UpdateMediaPropertyActionTests: 7 specs red before the fix, 22/22 green after; reviewer PASS in 1 round; no demo site during tasks, smoke is the specs red-before/green-after, end-to-end Repro runs at Finish
+- Task 3: `199d54c9`. UpdateElementPropertyActionTests: 7 specs red before the fix, 57/57 green after across Element and Content suites; one extra spec added to UpdateContentPropertyActionTests (RequestedCulture_OutputsNoCulture) so all three suites match; reviewer PASS in 1 round; no demo site during tasks, smoke is the specs red-before/green-after, end-to-end Repro runs at Finish
