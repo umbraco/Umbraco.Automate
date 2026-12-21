@@ -58,8 +58,9 @@ public static class Constants
 
         /// <summary>
         /// Editor for a field holding document type keys: the CMS document type picker, but one that
-        /// enforces a required field. Honours the <c>validationLimit</c> and
-        /// <c>onlyPickElementTypes</c> config. Must match the manifest alias in
+        /// enforces a required field. Honours the <c>validationLimit</c>, <c>onlyPickElementTypes</c>
+        /// and <c>onlyPickDocumentTypes</c> config; when both pick flags are set, element types win.
+        /// Must match the manifest alias in
         /// core/components/document-type-picker/manifests.ts.
         /// </summary>
         public const string DocumentTypePicker = "Umb.Automate.DocumentTypePicker";
