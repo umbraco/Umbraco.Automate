@@ -96,10 +96,12 @@ Choices made during the build that this file left open. Dated, with who decided.
 ## Log
 
 PR: https://github.com/umbraco/Umbraco.Automate/pull/705 (draft)
-Demo site: none during tasks; started once at Finish for the combined smoke of every family (`demos/v18/Umbraco.Automate.DemoSite`, port from `git config --worktree --get wdp.port`)
+Demo site: none during tasks; started once at Finish for the combined smoke of every family (`demos/v18/Umbraco.Automate.DemoSite`, `dotnet run --launch-profile DemoSite`, port from `git wdp-port`)
 
 - Task 1: `4a09f29b`. BuiltInActionHelpers specs 73/73 pass; reviewer (opus) PASS, round 1; demo smoke deferred to Finish
 - Task 2: `08f692aa`. Get family specs 150/150 pass (full unit suite 3052/3052 in review); reviewer (opus) PASS, round 1; demo smoke deferred to Finish
 - Task 3: `58ec2742`. 239 filtered unit tests green (Create/Move Content/Media, Create Element, BuiltInActionHelpers), full unit suite 3052/3052 per reviewer; review PASS round 1; demo smoke deferred to Finish
 - Task 4: `2eb798db`. 155 filtered unit tests green (Update Content/Media/Element Property, BuiltInActionHelpers), full unit suite 3052/3052 per reviewer; review PASS round 2 (round 1: Media cref needed its Models using); demo smoke deferred to Finish
 - Task 5: `c67bb55e`. 118 filtered unit tests green (Publish/Unpublish Content and Element, BuiltInActionHelpers); reviewer (opus) PASS, round 1; demo smoke deferred to Finish
+- Finish: full unit suite 3054/3054. Whole-feature review (opus) PASS, no findings. Copies after: every shared helper 0 private copies left; two mappers stay on purpose (Create Element's editing-status mapper, Unpublish Element's two extra variance statuses, which then delegate to the shared mapper).
+- Finish smoke (v18 demo site, SQLite, `DisableUnpublishWhenReferenced=true`, runs via the manual-trigger endpoint): Create Content completed; Update Content Property on an invariant property of a culture-variant type, Culture blank, completed with "Updated 'invText' on 'Target' (...), saved as a draft" and no culture note; on the variant property, Culture blank, logged "...; no culture was given, so en-US was used"; Publish Content (en-US, da) completed; Unpublish Content on a referenced page failed with CannotUnpublishWhenReferenced, category Validation, 1 attempt, still published; Update Element Property, Get Element and Publish Element completed; Get Content with Culture blank returned en-US.
