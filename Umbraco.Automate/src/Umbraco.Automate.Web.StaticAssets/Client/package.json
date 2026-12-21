@@ -3,8 +3,10 @@
     "version": "1.0.0",
     "type": "module",
     "scripts": {
-        "watch": "tsc && vite build --watch",
-        "build": "tsc && vite build",
+        "watch": "tsc -p tsconfig.app.json && vite build --watch",
+        "build": "tsc -p tsconfig.app.json && vite build",
+        "test": "web-test-runner",
+        "test:watch": "web-test-runner --watch",
         "generate-client": "node scripts/generate-openapi.js automate-management"
     },
     "dependencies": {
@@ -15,10 +17,17 @@
     },
     "devDependencies": {
         "@hey-api/openapi-ts": "^0.96.0",
+        "@open-wc/testing": "^4.0.0",
+        "@types/mocha": "^10.0.10",
         "@types/react": "^19.2.14",
         "@types/react-dom": "^19.2.3",
         "@vitejs/plugin-react": "^5.1.4",
+        "@web/dev-server-esbuild": "^1.0.5",
+        "@web/test-runner": "^0.20.2",
+        "@web/test-runner-junit-reporter": "^0.8.0",
+        "@web/test-runner-playwright": "^0.11.1",
         "chalk": "^5.4.1",
+        "esbuild": "^0.27.7",
         "typescript": "^5.9.2",
         "vite": "^8.0.16",
         "worktree-dev-port": "^0.3.0"
