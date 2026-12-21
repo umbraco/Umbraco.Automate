@@ -1,0 +1,95 @@
+# Connection filters inside a loop body see the loop context
+
+Branch `v18/feature/loop-filter-context`, cut from `v18/dev`. Source: tracker issue #638.
+
+## Problem
+
+Inside a For Each (or While, or Parallel) body, a filter on the connection between two body
+steps can't see `loop.item`, `loop.index`, or the outputs of earlier steps in the same
+iteration. They resolve to an empty string, so the filter gives the wrong answer, the next
+step is skipped, and the run still reports Completed. If and Switch conditions inside a loop
+body have the same gap.
+
+## Repro
+
+1. Manual automation: a step that returns a collection, then a For Each over it.
+2. In the body: Step A, then Step B. On the A → B connection, add the filter
+   `${ loop.item.status }` Equals `Meets` (or anything that reads `loop.*`, or
+   `${ steps.a.someOutput }`).
+3. Run it with an item whose status is `Meets`.
+4. Expected: Step B runs. Actual: Step B is skipped, because `loop.item.status` resolved to `""`.
+
+The guard is an engine test that drives a real WorkflowCore host through `WorkflowCompiler`
+and asserts that Step B runs for matching items and not for the others.
+
+## Cause
+
+- `Umbraco.Automate.Core/Execution/WorkflowCompiler.cs:367-370` (`WireTransitions`): a
+  filtered connection becomes a `ValueOutcome` whose lambda calls
+  `BindingDataBuilder.Build(data, null, null, hydrationCache)`. WorkflowCore only gives that
+  lambda the workflow data, not the execution pointer, so it has no `ForEachIterationContext`.
+  Without one, `BindingDataBuilder` adds no `loop` key and skips the iteration-scoped step
+  outputs (layer 2), so both `loop.*` and `steps.<body step>.*` are missing.
+- Same cause: `Execution/ControlFlow/IfStepBody.cs:40` and `SwitchStepBody.cs:41` build the
+  binding data without `context.Item`. Fixed here.
+- Not affected: filters on edges leaving a container (`ContainerBranchEdge`, evaluated by the
+  container body with the iteration context) and `ActionStepBody`'s own bindings.
+
+## Approach
+
+The step that a filtered connection leaves evaluates the filter itself, right after its body
+runs, where `context.Item` holds the iteration context. `WorkflowCore` calls
+`ExecutionResultProcessor.ProcessExecutionResult` with the step's `ExecutionResult` straight
+after the body runs, and each outcome's `IStepOutcome.Matches(result, data)` sees only that
+result. So:
+
+- In `WireTransitions`, a step with at least one filtered outgoing connection gets a small
+  internal `IStepOutcome` (one per connection) in place of `ValueOutcome`, and its workflow
+  step (`ActionWorkflowStep` / `ControlFlowWorkflowStep`) wraps its body so that, when the
+  body proceeds, it evaluates each filter with
+  `BindingDataBuilder.Build(data, context.Item as ForEachIterationContext, collectionCache, hydrationCache, ct)`
+  and sets `OutcomeValue` to a record holding the body's outcome plus the connections that
+  passed. Each outcome then matches on that, with the same outcome-value rules as
+  `ValueOutcome` (null matches any outcome).
+- The step's `AfterExecute` puts the plain outcome back on `pointer.Outcome`, so nothing new
+  is persisted and an older patch can still read the run.
+- Outside a loop `context.Item` is null, so filters there behave exactly as today.
+- `IfStepBody` and `SwitchStepBody` pass `context.Item as ForEachIterationContext` and the
+  collection cache to `BindingDataBuilder.Build`.
+
+A WorkflowCore step middleware could do the same evaluation, but it runs for every step and
+test harnesses that build the engine without it would silently fall back to the bug; keeping
+it on Automate's own workflow step classes makes it part of the compiled definition.
+
+## Tasks
+
+- [ ] Evaluate filtered connections with the step's iteration context: the outcome type, the
+  body wrapper and `AfterExecute` unwrap on `ActionWorkflowStep` and `ControlFlowWorkflowStep`,
+  wired from `WireTransitions`. Update the `WorkflowCompilerTests` filter tests and add an
+  engine test: a For Each body edge filtered on `loop.item`, `loop.index` and an
+  iteration-scoped step output runs the downstream step only for matching items.
+- [ ] Pass the iteration context and collection cache in `IfStepBody` and `SwitchStepBody`
+  (compiler passes `_collectionCache`). Engine tests: an If and a Switch inside a For Each
+  whose conditions read `loop.item` route each iteration correctly.
+
+## Out of scope
+
+- Warning when a binding path in a condition doesn't resolve.
+- Showing filtered-out steps as skipped in the run panel.
+- Filters on a container's Done edge (see Follow-ups).
+- Any public API change: everything touched is internal.
+
+## Decisions
+
+Choices made during the build that this file left open. Dated, with who decided.
+
+- 21-12-2026: Filters are evaluated by a wrapper around the step body, set up by Automate's own
+  workflow step classes, not inside each step body or a global step middleware, so every step
+  type gets it from one place (change-build, plan, agent)
+- 21-12-2026: The wrapped outcome carries the set of connections that passed, not a single
+  outcome value, because two connections can share an outcome with different filters
+  (change-build, plan, agent)
+
+## Follow-ups
+
+## Log
