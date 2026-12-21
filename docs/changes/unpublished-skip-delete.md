@@ -66,7 +66,7 @@ The batch trigger drops deleted items from `items`, and queues nothing if none a
 
 ## Tasks
 
-- [ ] Content: skip deleted entities in `ContentUnpublishedTrigger.MapEvent` and
+- [x] Content: skip deleted entities in `ContentUnpublishedTrigger.MapEvent` and
       `ContentBatchUnpublishedTrigger.MapEvent`, with unit tests: a deleted item maps to no
       event; a mix maps only the surviving items (and the batch's `Count` and idempotency
       key cover only those); an all-deleted batch maps to no event; a trashed, undeleted
@@ -99,3 +99,11 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 ## Log
 
+PR: https://github.com/umbraco/Umbraco.Automate/pull/694
+
+Demo site: not running yet. Worktree copy at `demos/v18/Umbraco.Automate.DemoSite` (SQLite,
+`Cache=Shared` dropped). Start with `dotnet run --launch-profile DemoSite --urls
+https://localhost:44391` from that folder, after `scripts/build-frontend.ps1`; check the
+listener on 44391 is this worktree's process. Login admin@example.com / password1234.
+
+- Task 1: `e3e1e4d1`. unit tests only: ContentUnpublishedTriggerTests + ContentBatchUnpublishedTriggerTests 25 passed (5 red before fix), reviewer PASS round 1; no demo smoke (task 2)
