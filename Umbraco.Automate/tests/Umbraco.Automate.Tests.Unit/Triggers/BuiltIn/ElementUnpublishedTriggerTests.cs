@@ -322,7 +322,7 @@ public class ElementUnpublishedTriggerTests
     [Fact]
     public void MapEvent_TrashedUndeletedElement_StillProducesEvent()
     {
-        // Moving to the recycle bin unpublishes without deleting, so DeleteDate stays null.
+        // Unpublishing an item in or restored from the recycle bin has no DeleteDate, so it still fires.
         var key = Guid.NewGuid();
 
         MapSingle(CreateElement(key, trashed: true)).Output.ElementKey.ShouldBe(key);
