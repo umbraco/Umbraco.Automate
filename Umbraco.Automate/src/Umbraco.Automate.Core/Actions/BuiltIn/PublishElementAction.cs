@@ -2,10 +2,8 @@ using Microsoft.Extensions.Logging;
 using Umbraco.Automate.Core.Security;
 using UmbracoConstants = Umbraco.Cms.Core.Constants;
 using Umbraco.Cms.Core.Actions;
-using Umbraco.Cms.Core.Models.ContentPublishing;
 using Umbraco.Cms.Core.Security;
 using Umbraco.Cms.Core.Services;
-using Umbraco.Cms.Core.Services.OperationStatus;
 using Umbraco.Cms.Core.Web;
 
 namespace Umbraco.Automate.Core.Actions.BuiltIn;
@@ -76,16 +74,14 @@ public sealed class PublishElementAction : ActionBase<PublishElementSettings, Pu
                 StepRunErrorCategory.Validation);
         }
 
-        var culturesToPublish = ParseCultures(settings.Cultures);
+        var culturesToPublish = BuiltInActionHelpers.ParsePublishCultures(settings.Cultures);
 
         _logger.LogDebug(
             "Automation {AutomationId} / Run {RunId}: Publishing Library element {ElementKey} for cultures [{Cultures}]",
             context.AutomationId, context.RunId, elementKey,
             culturesToPublish.Count == 0 ? "invariant" : string.Join(", ", culturesToPublish.Select(c => c.Culture ?? "*")));
 
-        var userKey = _backOfficeSecurityAccessor.BackOfficeSecurity?.CurrentUser?.Key
-            ?? context.ExecutionContext?.ServiceAccountKey
-            ?? throw new InvalidOperationException("No backoffice identity available. Ensure the automation is running within a workspace with a valid service account.");
+        var userKey = BuiltInActionHelpers.GetActingUserKey(_backOfficeSecurityAccessor, context);
 
         // Required when running from the outbox dispatcher, which has no HTTP request scope.
         using var contextRef = _umbracoContextFactory.EnsureUmbracoContext();
@@ -117,35 +113,6 @@ public sealed class PublishElementAction : ActionBase<PublishElementSettings, Pu
 
         return ActionResult.Failed(
             new InvalidOperationException($"Failed to publish Library element '{elementKey}': {status}"),
-            MapErrorCategory(status));
+            BuiltInActionHelpers.MapPublishErrorCategory(status));
     }
-
-    private static List<CulturePublishScheduleModel> ParseCultures(string? cultures)
-    {
-        if (string.IsNullOrWhiteSpace(cultures))
-        {
-            // Invariant element — publish with null culture, no schedule.
-            return [new CulturePublishScheduleModel { Culture = null, Schedule = null }];
-        }
-
-        return cultures
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(culture => new CulturePublishScheduleModel { Culture = culture, Schedule = null })
-            .ToList();
-    }
-
-    private static StepRunErrorCategory MapErrorCategory(ContentPublishingOperationStatus status) => status switch
-    {
-        ContentPublishingOperationStatus.ContentNotFound => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.ContentInvalid => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.InvalidCulture => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.CultureMissing => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.MandatoryCultureMissing => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.PathNotPublished => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.InTrash => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.NothingToPublish => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.CancelledByEvent => StepRunErrorCategory.Cancelled,
-        ContentPublishingOperationStatus.ConcurrencyViolation => StepRunErrorCategory.ServiceUnavailable,
-        _ => StepRunErrorCategory.Unknown,
-    };
 }
