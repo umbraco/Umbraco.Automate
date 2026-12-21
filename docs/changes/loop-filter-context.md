@@ -93,3 +93,7 @@ Choices made during the build that this file left open. Dated, with who decided.
 ## Follow-ups
 
 ## Log
+
+PR: https://github.com/umbraco/Umbraco.Automate/pull/687
+
+Demo site: none started. The change has no screen or API surface; the real entry point is the WorkflowCore engine driven through `WorkflowCompiler` in the integration tests (`Umbraco.Automate/tests/Umbraco.Automate.Tests.Integration`).
