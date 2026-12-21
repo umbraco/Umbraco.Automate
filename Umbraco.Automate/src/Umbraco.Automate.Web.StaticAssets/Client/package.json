@@ -5,7 +5,7 @@
     "scripts": {
         "watch": "tsc -p tsconfig.app.json && vite build --watch",
         "build": "tsc -p tsconfig.app.json && vite build",
-        "test": "web-test-runner",
+        "test": "tsc -p tsconfig.json && web-test-runner",
         "test:watch": "web-test-runner --watch",
         "generate-client": "node scripts/generate-openapi.js automate-management"
     },
