@@ -285,6 +285,14 @@ public class UpdateContentPropertyActionTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_RequestedCulture_OutputsNoCulture()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: "en-US");
+
+        ((UpdateContentPropertyOutput)result.OutputData!).Culture.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task ExecuteAsync_SegmentOnPropertyThatDoesNotVaryBySegment_SetsValueWithNoSegment()
     {
         var (content, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: null, segment: "mobile");
