@@ -37,7 +37,7 @@ A demo Umbraco site is available at `demos/vN/Umbraco.Automate.DemoSite/` (N = m
 - **If `demos/vN/` doesn't exist**, generate it with `scripts/install-demo-site.{sh,ps1}` (auto-detects the version from your branch) or run `/repo-setup`. Do not create demo files by hand.
 - One `DemoSite` profile for everyone — each worktree gets its own stable port, assigned once by the `Umbraco.Community.WorktreeDevPort` NuGet package and saved in a `wdp-port` file in that worktree's own git dir. The main checkout gets the familiar `44380` when free; other worktrees get the next free port from the pool
 - Port lookup: `git wdp-port` (no output means the site hasn't started in this worktree yet; before the alias exists, use `cat "$(git rev-parse --git-path wdp-port)" 2>/dev/null`)
-- **Demo generated on WorktreeDevPort 0.3.0?** Run `dotnet add package Umbraco.Community.WorktreeDevPort --version 0.4.1` in `demos/vN/Umbraco.Automate.DemoSite` (or regenerate with the install script). Each checkout then picks a new port on its next start, as the old `wdp.port` git config is ignored; remove it with `git config --worktree --unset wdp.port`.
+- **Demo generated on WorktreeDevPort 0.3.0?** Run `dotnet add package Umbraco.Community.WorktreeDevPort --version 0.4.1` in each checkout's `demos/vN/Umbraco.Automate.DemoSite` (or regenerate with the install script). Each checkout then picks a new port on its next start, as the old `wdp.port` git config is ignored; remove it with `git config --worktree --unset wdp.port`.
 
 ## Build Commands
 
