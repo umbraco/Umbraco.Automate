@@ -80,6 +80,8 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 ## Follow-ups
 
+- Pull the shared required-check code in Automate's picker wrappers (document type, media type, media key, element key) into one mixin; the new media type picker repeats about 45 lines of the document type picker (drafted as an issue, not filed)
+
 ## Log
 
 PR: https://github.com/umbraco/Umbraco.Automate/pull/686
@@ -89,3 +91,4 @@ Demo site: https://localhost:44396 (`dotnet run --launch-profile DemoSite --urls
 - Task 1: `55adfae8`. Review PASS round 1; unit CreateContent+CreateElement 104 passed (reviewer full suite 2947 passed); client npm test 19 passed incl. 4 new document-type-picker WTR specs against real CMS input; tsc clean; component-test smoke (acceptance is task 3)
 - Task 2: `c84f2973`. Review PASS round 1; unit CreateMediaActionTests 25 passed; client npm test 24 passed incl. 5 new media-type-picker WTR specs against real CMS input; tsc clean; alias spec red-first; component-test smoke (acceptance is task 3)
 - Task 3: `a7d0b6a0`. Acceptance spec automation.type-required.spec.ts (3 tests) against demo :44396. Pre-fix site (old PID 38392, pre-fix server+bundle): (a) Create Content Content Type empty FAILED (layout not invalid, step saved), (c) Create Media Media Type empty FAILED (same), (b) element types not selectable PASSED (CMS input already excluded them; regression guard). Rebuilt frontend (bundle has ua-media-type-picker), restarted site on fixed code (new PID 53148, worktree exe): all 3 PASS (also 3x repeat by reviewer), existing Create Element 'reports Element Type as required when saved empty' PASS; tsc clean; review FAIL round 1 (tolerant element-type assertion) fixed to unconditional disabled check, re-run 4 passed
+- Whole-feature review: PASS (no findings above Suggestion; build 0 errors, unit 2948 passed, client 24 passed, tsc clean; confirmed editor UI alias comes from the C# attribute at schema build time, so existing steps switch without a migration; task 3's round-1 fix re-checked and holds). Demo site stopped.
