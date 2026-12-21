@@ -74,5 +74,7 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 ## Log
 
+PR: https://github.com/umbraco/Umbraco.Automate/pull/680 (draft)
+
 Demo site: not needed. The change adds tests and CI only, with no runtime change. The check
 through the real entry point is `npm test` in the client, and the CI stage on the draft PR.

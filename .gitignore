@@ -109,3 +109,6 @@ Umbraco.Automate/tests/Umbraco.Automate.Tests.CmsIntegration/umbraco-package-sch
 
 # Local before/after screenshots
 .screenshots/
+
+# Web Test Runner JUnit output
+TESTS-junit.xml
