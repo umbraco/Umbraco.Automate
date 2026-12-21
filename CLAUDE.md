@@ -67,6 +67,8 @@ Logic and component behaviour that doesn't need the server (placement, layout, c
 
 React and `react-dom` ship only as CommonJS, so `web-test-runner.config.mjs` bundles them (and React Flow's CommonJS dependency `use-sync-external-store`) before the run. List each import path a test uses from a new CommonJS dependency, subpaths included, exactly as written, in `reactPackages` there.
 
+CI runs them in their own `ClientUnitTests` stage (`devops/ci/client-unit-tests.yml`, through `additional_tests`), not Umbraco.Build's `test_frontend`, which installs no browser.
+
 ## Architecture Overview
 
 ### Standard Project Structure
