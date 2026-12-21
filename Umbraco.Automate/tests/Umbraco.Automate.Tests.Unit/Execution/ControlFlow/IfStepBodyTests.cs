@@ -16,11 +16,15 @@ public class IfStepBodyTests
 {
     private readonly ConditionEvaluator _conditionEvaluator;
     private readonly Mock<IAutomationRunRepository> _runRepo = new();
+    private readonly ForEachCollectionCache _collectionCache;
+    private readonly StepOutputHydrationCache _hydrationCache;
 
     public IfStepBodyTests()
     {
         var evaluator = new BindingEvaluator(new BindingFilterCollection(Array.Empty<IBindingFilter>));
         _conditionEvaluator = new ConditionEvaluator(evaluator);
+        _hydrationCache = new StepOutputHydrationCache(_runRepo.Object);
+        _collectionCache = new ForEachCollectionCache(evaluator, _hydrationCache);
     }
 
     [Fact]
@@ -110,7 +114,7 @@ public class IfStepBodyTests
     {
         StepConfiguration stepConfig = new StepConfigurationBuilder()
             .WithActionAlias("umbracoAutomate.if").WithName("If");
-        return new IfStepBody(stepConfig, settings, _conditionEvaluator, new StepOutputHydrationCache(_runRepo.Object), _runRepo.Object);
+        return new IfStepBody(stepConfig, settings, _conditionEvaluator, _collectionCache, _hydrationCache, _runRepo.Object);
     }
 
     private static IStepExecutionContext CreateContext()
