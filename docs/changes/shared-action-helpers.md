@@ -67,7 +67,7 @@ Verified end to end by running one action from each family on the demo site.
 ## Tasks
 
 - [x] Add `BuiltInActionHelpers` with every helper above, copied from the actions' current code, and specs for each in `BuiltInActionHelpersTests` (no callers yet)
-- [ ] Get family: move Get Content/Media/Element and Get Content/Media/Element Property onto `NormaliseCulture`, deleting their copies
+- [x] Get family: move Get Content/Media/Element and Get Content/Media/Element Property onto `NormaliseCulture`, deleting their copies
 - [ ] Create and Move family: move Create Content/Media/Element onto `MapSaveErrorCategory` and `GetActingUserKey`, and Move Content/Media onto `MapMoveErrorCategory` and `GetActingUserKey`, deleting their copies (Create Element's own `ContentEditingOperationStatus` mapper stays: it's unique)
 - [ ] Update Property family: move Update Content/Media/Element Property onto `MapSaveErrorCategory`, `DescribeUpdate`, `ResolvePropertyCulture`, `ResolvePropertySegment` and `GetActingUserKey`, deleting their copies
 - [ ] Publish family: move Publish/Unpublish Content and Publish/Unpublish Element onto `ParsePublishCultures`/`ParseUnpublishCultures`, `MapPublishErrorCategory`/`MapUnpublishErrorCategory` and `GetActingUserKey`, deleting their copies
@@ -99,3 +99,4 @@ PR: https://github.com/umbraco/Umbraco.Automate/pull/705 (draft)
 Demo site: none during tasks; started once at Finish for the combined smoke of every family (`demos/v18/Umbraco.Automate.DemoSite`, port from `git config --worktree --get wdp.port`)
 
 - Task 1: `4a09f29b`. BuiltInActionHelpers specs 73/73 pass; reviewer (opus) PASS, round 1; demo smoke deferred to Finish
+- Task 2: `08f692aa`. Get family specs 150/150 pass (full unit suite 3052/3052 in review); reviewer (opus) PASS, round 1; demo smoke deferred to Finish
