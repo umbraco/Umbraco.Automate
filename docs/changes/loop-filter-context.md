@@ -68,7 +68,7 @@ it on Automate's own workflow step classes makes it part of the compiled definit
   wired from `WireTransitions`. Update the `WorkflowCompilerTests` filter tests and add an
   engine test: a For Each body edge filtered on `loop.item`, `loop.index` and an
   iteration-scoped step output runs the downstream step only for matching items.
-- [ ] Pass the iteration context and collection cache in `IfStepBody` and `SwitchStepBody`
+- [x] Pass the iteration context and collection cache in `IfStepBody` and `SwitchStepBody`
   (compiler passes `_collectionCache`). Engine tests: an If and a Switch inside a For Each
   whose conditions read `loop.item` route each iteration correctly.
 
@@ -92,6 +92,7 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 - 21-12-2026: 21-12-2026: A filter that throws now fails inside the step body (step error behaviour applies; under Retry the completed action re-runs) instead of silently ending the run Completed from the outcome lambda (change-build, task 1, agent)
 - 21-12-2026: 21-12-2026: Filter evaluation uses context.CancellationToken (was None) (change-build, task 1, agent)
+- 21-12-2026: Tests for If and Switch live in a new class LoopControlFlowConditionTests that repeats the host setup of LoopConnectionFilterTests rather than sharing a harness (change-build, task 2, agent)
 
 ## Follow-ups
 
@@ -102,3 +103,4 @@ PR: https://github.com/umbraco/Umbraco.Automate/pull/687
 Demo site: none started. The change has no screen or API surface; the real entry point is the WorkflowCore engine driven through `WorkflowCompiler` in the integration tests (`Umbraco.Automate/tests/Umbraco.Automate.Tests.Integration`).
 
 - Task 1: `d49d233b`. New engine test LoopConnectionFilterTests (WorkflowCompiler + real WorkflowCore host, the real entry point; no demo site) red on old code (item:beta and index:2 never ran), green after; WorkflowCompilerTests + FilteredOutcomeStepBodyTests 15/15; Execution unit tests 370/370; ForEach/ApprovalOutcome/ActionRouting/Parallel integration 28-42 green; slnx build OK; reviewer PASS round 2
+- Task 2: `ea956d1c`. New engine tests LoopControlFlowConditionTests (WorkflowCompiler + real WorkflowCore host, the real entry point; no demo site, coordinator checks separately) red on old code (If routed all items false, Switch all default), green after; with LoopConnectionFilterTests, SequentialForEachOrdering, UnknownBindingFilterControlFlow integration 9/9; If/Switch/WorkflowCompiler unit 21/21; slnx build OK 0 errors; reviewer PASS round 1
