@@ -151,6 +151,13 @@ export class ConstantHelper {
     elementType: 'elementType'
   };
 
+  /* Settings keys of the Content Type and Media Type fields: the camelCase of
+   * CreateContentSettings.ContentType and CreateMediaSettings.MediaType. */
+  public static readonly typeSettings = {
+    contentType: 'contentType',
+    mediaType: 'mediaType'
+  };
+
   /* The step picker's group headlines. The action attributes set them in code (`Group = "Library"`),
    * so they are not translations. Groups sort by name, which puts Library between Content and Media. */
   public static readonly pickerGroups = { content: 'Content', library: 'Library', media: 'Media' };
