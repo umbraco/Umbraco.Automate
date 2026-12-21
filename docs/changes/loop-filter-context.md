@@ -89,18 +89,24 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 21-12-2026: The wrapped outcome carries the set of connections that passed, not a single
   outcome value, because two connections can share an outcome with different filters
   (change-build, plan, agent)
-
-- 21-12-2026: 21-12-2026: A filter that throws now fails inside the step body (step error behaviour applies; under Retry the completed action re-runs) instead of silently ending the run Completed from the outcome lambda (change-build, task 1, agent)
-- 21-12-2026: 21-12-2026: Filter evaluation uses context.CancellationToken (was None) (change-build, task 1, agent)
+- 21-12-2026: A filter that throws now fails inside the step body (step error behaviour applies; under Retry the completed action re-runs) instead of silently ending the run Completed from the outcome lambda (change-build, task 1, agent)
+- 21-12-2026: Filter evaluation uses context.CancellationToken (was None) (change-build, task 1, agent)
 - 21-12-2026: Tests for If and Switch live in a new class LoopControlFlowConditionTests that repeats the host setup of LoopConnectionFilterTests rather than sharing a harness (change-build, task 2, agent)
 
 ## Follow-ups
+
+- Filters on a container's Done edge look ignored: `WireTransitions` skips container sources and `WireContainerChildren` adds an unfiltered convergence outcome. Not verified by a run; a different cause from this fix.
+- Warn when a binding path in a condition doesn't resolve, and show filtered-out steps as skipped in the run panel (the optional extras from #638).
+- Name the connection when its filter throws, so the run's error says which filter broke (whole-feature review suggestion).
+- A shared engine-host harness for the integration tests that each build their own WorkflowCore host (12 classes now).
 
 ## Log
 
 PR: https://github.com/umbraco/Umbraco.Automate/pull/687
 
-Demo site: none started. The change has no screen or API surface; the real entry point is the WorkflowCore engine driven through `WorkflowCompiler` in the integration tests (`Umbraco.Automate/tests/Umbraco.Automate.Tests.Integration`).
+Demo site: per-task smokes used the engine tests (WorkflowCompiler + real WorkflowCore host). The repro was then run on the demo site (`demos/v18/Umbraco.Automate.DemoSite`, `dotnet run --launch-profile DemoSite --urls https://localhost:44397`), now stopped.
 
 - Task 1: `d49d233b`. New engine test LoopConnectionFilterTests (WorkflowCompiler + real WorkflowCore host, the real entry point; no demo site) red on old code (item:beta and index:2 never ran), green after; WorkflowCompilerTests + FilteredOutcomeStepBodyTests 15/15; Execution unit tests 370/370; ForEach/ApprovalOutcome/ActionRouting/Parallel integration 28-42 green; slnx build OK; reviewer PASS round 2
 - Task 2: `ea956d1c`. New engine tests LoopControlFlowConditionTests (WorkflowCompiler + real WorkflowCore host, the real entry point; no demo site, coordinator checks separately) red on old code (If routed all items false, Switch all default), green after; with LoopConnectionFilterTests, SequentialForEachOrdering, UnknownBindingFilterControlFlow integration 9/9; If/Switch/WorkflowCompiler unit 21/21; slnx build OK 0 errors; reviewer PASS round 1
+- Repro on the demo site: an imported automation (Manual → Run Script returning items a/Meets, b/Fails, c/Meets → For Each → Log A → Log B, filter `${ loop.item.status }` Equals `Meets` on A → B, plus an If on the same condition), published and run with Run now. Before the fix (dce70f14): run Completed, Log B ran 0 times, If false for all three. After (d8fa89b3): Log B ran for a and c only, If true for a and c, false for b.
+- Whole-feature review: PASS, no findings above Suggestion. Doc line added to `docs/control-flow-architecture.md`.
