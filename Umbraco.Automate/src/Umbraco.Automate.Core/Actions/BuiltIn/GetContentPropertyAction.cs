@@ -8,7 +8,6 @@ using Umbraco.Cms.Core.Actions;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.PublishedCache;
 using Umbraco.Cms.Core.Web;
-using Umbraco.Extensions;
 
 namespace Umbraco.Automate.Core.Actions.BuiltIn;
 
@@ -136,7 +135,7 @@ public sealed class GetContentPropertyAction : ActionBase<GetContentPropertySett
             });
         }
 
-        var culture = NormaliseCulture(settings.Culture, content);
+        var culture = BuiltInActionHelpers.NormaliseCulture(settings.Culture, content);
 
         if (content.GetProperty(settings.PropertyAlias) is null)
         {
@@ -169,17 +168,5 @@ public sealed class GetContentPropertyAction : ActionBase<GetContentPropertySett
             Value = value,
             HasValue = value is not null,
         });
-    }
-
-    private static string? NormaliseCulture(string? requested, IPublishedContent content)
-    {
-        if (!content.ContentType.VariesByCulture())
-        {
-            return null;
-        }
-
-        return !string.IsNullOrWhiteSpace(requested)
-            ? requested
-            : content.Cultures.Keys.FirstOrDefault();
     }
 }
