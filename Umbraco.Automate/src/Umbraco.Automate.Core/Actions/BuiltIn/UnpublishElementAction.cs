@@ -140,6 +140,7 @@ public sealed class UnpublishElementAction : ActionBase<UnpublishElementSettings
         ContentPublishingOperationStatus.CannotPublishInvariantWhenVariant => StepRunErrorCategory.Validation,
         ContentPublishingOperationStatus.CannotPublishVariantWhenNotVariant => StepRunErrorCategory.Validation,
         ContentPublishingOperationStatus.InTrash => StepRunErrorCategory.Validation,
+        ContentPublishingOperationStatus.CannotUnpublishWhenReferenced => StepRunErrorCategory.Validation,
         ContentPublishingOperationStatus.CancelledByEvent => StepRunErrorCategory.Cancelled,
         ContentPublishingOperationStatus.ConcurrencyViolation => StepRunErrorCategory.ServiceUnavailable,
         _ => StepRunErrorCategory.Unknown,
