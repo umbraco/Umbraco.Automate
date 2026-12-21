@@ -4,6 +4,7 @@ Playwright end-to-end tests that drive a **running** demo site
 (`demos/vN/Umbraco.Automate.DemoSite`) through the backoffice, using
 `@umbraco-cms/acceptance-test-helpers`. Specs live under `tests/DefaultConfig/`; auth is
 bootstrapped by `tests/auth.setup.ts`. Commands are in [README.md](README.md).
+Logic that doesn't need the running site (placement, layout, conversions) belongs in the client's unit tests instead: `npm test` in the Client folder, see the root CLAUDE.md.
 
 Runs locally and in CI. The `AcceptanceTests` stage (Umbraco.Build's shared monorepo stage,
 inserted by `azure-pipelines.yml`) runs alongside `Build` and gates pull requests too — see "How the CI stage works" below.
