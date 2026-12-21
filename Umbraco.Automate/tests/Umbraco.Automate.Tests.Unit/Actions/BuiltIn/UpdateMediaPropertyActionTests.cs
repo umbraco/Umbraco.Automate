@@ -260,6 +260,87 @@ public class UpdateMediaPropertyActionTests
         result.ErrorCategory.ShouldBe(StepRunErrorCategory.Cancelled);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_BlankCulture_SetsValueWithNoCulture()
+    {
+        var (media, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: null);
+
+        media.Verify(x => x.SetValue("prop", "Hello", null, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_BlankCulture_OutputsNoCulture()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: null);
+
+        ((UpdateMediaPropertyOutput)result.OutputData!).Culture.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_RequestedCulture_SetsValueWithNoCulture()
+    {
+        var (media, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: "en-US");
+
+        media.Verify(x => x.SetValue("prop", "Hello", null, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_RequestedCulture_OutputsNoCulture()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: "en-US");
+
+        ((UpdateMediaPropertyOutput)result.OutputData!).Culture.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SegmentOnPropertyThatDoesNotVaryBySegment_SetsValueWithNoSegment()
+    {
+        var (media, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: null, segment: "mobile");
+
+        media.Verify(x => x.SetValue("prop", "Hello", null, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SegmentOnPropertyThatDoesNotVaryBySegment_OutputsNoSegment()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: null, segment: "mobile");
+
+        ((UpdateMediaPropertyOutput)result.OutputData!).Segment.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CultureVariantProperty_RequestedCulture_SetsValueWithThatCulture()
+    {
+        var (media, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Culture, culture: "en-US");
+
+        media.Verify(x => x.SetValue("prop", "Hello", "en-US", null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CultureVariantProperty_BlankCulture_SetsValueWithFirstAvailableCulture()
+    {
+        var (media, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Culture, culture: " ");
+
+        media.Verify(x => x.SetValue("prop", "Hello", "da-DK", null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SegmentVariantProperty_SetsValueWithSegment()
+    {
+        var (media, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Segment, culture: null, segment: "mobile", typeVariation: ContentVariation.Segment);
+
+        media.Verify(x => x.SetValue("prop", "Hello", null, "mobile"), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_CultureAndSegmentRequested_ReadsPreviousValueWithNoCultureOrSegment()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(
+            ContentVariation.Nothing, culture: "en-US", segment: "mobile", previousValue: "Previous");
+
+        ((UpdateMediaPropertyOutput)result.OutputData!).PreviousValue.ShouldBe("Previous");
+    }
+
     private Guid SetupTrashedMedia()
     {
         var mediaKey = Guid.NewGuid();
@@ -269,18 +350,26 @@ public class UpdateMediaPropertyActionTests
         return mediaKey;
     }
 
-    private static Mock<IMedia> MockMedia(Guid key, string[] propertyAliases)
+    private static Mock<IMedia> MockMedia(
+        Guid key,
+        string[] propertyAliases,
+        ContentVariation contentTypeVariations = ContentVariation.Nothing,
+        IReadOnlyDictionary<string, ContentVariation>? propertyVariations = null,
+        string[]? availableCultures = null)
     {
         var contentType = new Mock<ISimpleContentType>();
         contentType.SetupGet(x => x.Alias).Returns("Image");
-        contentType.SetupGet(x => x.Variations).Returns(ContentVariation.Nothing);
+        contentType.SetupGet(x => x.Variations).Returns(contentTypeVariations);
 
         var properties = new PropertyCollection(
             propertyAliases.Select(alias =>
             {
                 var propertyType = new Mock<IPropertyType>();
                 propertyType.SetupGet(x => x.Alias).Returns(alias);
-                propertyType.SetupGet(x => x.Variations).Returns(ContentVariation.Nothing);
+                propertyType.SetupGet(x => x.Variations).Returns(
+                    propertyVariations is not null && propertyVariations.TryGetValue(alias, out var variations)
+                        ? variations
+                        : ContentVariation.Nothing);
                 return new Property(propertyType.Object);
             }));
 
@@ -288,8 +377,45 @@ public class UpdateMediaPropertyActionTests
         media.SetupGet(x => x.Key).Returns(key);
         media.SetupGet(x => x.ContentType).Returns(contentType.Object);
         media.SetupGet(x => x.Properties).Returns(properties);
-        media.SetupGet(x => x.AvailableCultures).Returns([]);
+        media.SetupGet(x => x.AvailableCultures).Returns(availableCultures ?? []);
         return media;
+    }
+
+    private async Task<(Mock<IMedia> Media, ActionResult Result)> ExecuteOnCultureVariantTypeAsync(
+        ContentVariation propertyVariation,
+        string? culture,
+        string? segment = null,
+        ContentVariation typeVariation = ContentVariation.Culture,
+        string? previousValue = null)
+    {
+        var mediaKey = Guid.NewGuid();
+        var media = MockMedia(
+            mediaKey,
+            propertyAliases: ["prop"],
+            contentTypeVariations: typeVariation,
+            propertyVariations: new Dictionary<string, ContentVariation> { ["prop"] = propertyVariation },
+            availableCultures: ["da-DK", "en-US"]);
+        media.Setup(x => x.GetValue("prop", null, null, false)).Returns(previousValue);
+
+        _mediaService.Setup(x => x.GetById(mediaKey)).Returns(media.Object);
+        _mediaService
+            .Setup(x => x.Save(media.Object, It.IsAny<int>()))
+            .Returns(Attempt<OperationResult?>.Succeed(new OperationResult(OperationResultType.Success, new EventMessages())));
+
+        var result = await _action.ExecuteAsync(
+            CreateContext(
+                new UpdateMediaPropertySettings
+                {
+                    MediaKey = mediaKey.ToString(),
+                    PropertyAlias = "prop",
+                    Value = "Hello",
+                    Culture = culture,
+                    Segment = segment,
+                },
+                Guid.NewGuid()),
+            CancellationToken.None);
+
+        return (media, result);
     }
 
     private static ActionContext CreateContext(UpdateMediaPropertySettings settings, Guid? serviceAccountKey = null)
