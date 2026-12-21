@@ -71,7 +71,7 @@ The batch trigger drops deleted items from `items`, and queues nothing if none a
       event; a mix maps only the surviving items (and the batch's `Count` and idempotency
       key cover only those); an all-deleted batch maps to no event; a trashed, undeleted
       item still maps.
-- [ ] Element: skip deleted entities in `ElementUnpublishedTrigger.MapEvent`, with the same
+- [x] Element: skip deleted entities in `ElementUnpublishedTrigger.MapEvent`, with the same
       unit tests for elements. Then smoke the Repro on the demo site: deleting a published
       page and a published element queues no event and logs no "not found" skip; a real
       unpublish of each still starts a run.
@@ -95,6 +95,8 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 21-12-2026: Include `ContentBatchUnpublishedTrigger`, which shares the cause (issue-resolve
   runner, agent).
 
+- 21-12-2026: Kept the DeleteDate check inline in each trigger rather than a shared helper, so the v17 port (no element trigger) stays a clean cherry-pick (change-build, task 2, agent)
+
 ## Follow-ups
 
 ## Log
@@ -107,3 +109,4 @@ https://localhost:44391` from that folder, after `scripts/build-frontend.ps1`; c
 listener on 44391 is this worktree's process. Login admin@example.com / password1234.
 
 - Task 1: `e3e1e4d1`. unit tests only: ContentUnpublishedTriggerTests + ContentBatchUnpublishedTriggerTests 25 passed (5 red before fix), reviewer PASS round 1; no demo smoke (task 2)
+- Task 2: `4c47bbdc`. unit tests only: ElementUnpublishedTriggerTests 42 passed (2 red before fix), reviewer PASS round 1; demo smoke done by the dispatching session
