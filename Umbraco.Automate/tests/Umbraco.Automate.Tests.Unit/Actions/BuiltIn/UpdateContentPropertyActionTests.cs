@@ -327,9 +327,18 @@ public class UpdateContentPropertyActionTests
     [Fact]
     public async Task ExecuteAsync_SegmentVariantProperty_SetsValueWithSegment()
     {
-        var (content, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Segment, culture: null, segment: "mobile");
+        var (content, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Segment, culture: null, segment: "mobile", typeVariation: ContentVariation.Segment);
 
         content.Verify(x => x.SetValue("prop", "Hello", null, "mobile"), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_CultureAndSegmentRequested_ReadsPreviousValueWithNoCultureOrSegment()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(
+            ContentVariation.Nothing, culture: "en-US", segment: "mobile", previousValue: "Previous");
+
+        ((UpdateContentPropertyOutput)result.OutputData!).PreviousValue.ShouldBe("Previous");
     }
 
     private Guid SetupTrashedContent()
@@ -375,15 +384,18 @@ public class UpdateContentPropertyActionTests
     private async Task<(Mock<IContent> Content, ActionResult Result)> ExecuteOnCultureVariantTypeAsync(
         ContentVariation propertyVariation,
         string? culture,
-        string? segment = null)
+        string? segment = null,
+        ContentVariation typeVariation = ContentVariation.Culture,
+        string? previousValue = null)
     {
         var contentKey = Guid.NewGuid();
         var content = MockContent(
             contentKey,
             propertyAliases: ["prop"],
-            contentTypeVariations: ContentVariation.Culture,
+            contentTypeVariations: typeVariation,
             propertyVariations: new Dictionary<string, ContentVariation> { ["prop"] = propertyVariation },
             availableCultures: ["da-DK", "en-US"]);
+        content.Setup(x => x.GetValue("prop", null, null, false)).Returns(previousValue);
 
         _contentService.Setup(x => x.GetById(contentKey)).Returns(content.Object);
         _contentService

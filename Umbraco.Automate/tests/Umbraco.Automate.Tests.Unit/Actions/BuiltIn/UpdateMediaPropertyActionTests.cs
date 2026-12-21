@@ -327,9 +327,18 @@ public class UpdateMediaPropertyActionTests
     [Fact]
     public async Task ExecuteAsync_SegmentVariantProperty_SetsValueWithSegment()
     {
-        var (media, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Segment, culture: null, segment: "mobile");
+        var (media, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Segment, culture: null, segment: "mobile", typeVariation: ContentVariation.Segment);
 
         media.Verify(x => x.SetValue("prop", "Hello", null, "mobile"), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_CultureAndSegmentRequested_ReadsPreviousValueWithNoCultureOrSegment()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(
+            ContentVariation.Nothing, culture: "en-US", segment: "mobile", previousValue: "Previous");
+
+        ((UpdateMediaPropertyOutput)result.OutputData!).PreviousValue.ShouldBe("Previous");
     }
 
     private Guid SetupTrashedMedia()
@@ -375,15 +384,18 @@ public class UpdateMediaPropertyActionTests
     private async Task<(Mock<IMedia> Media, ActionResult Result)> ExecuteOnCultureVariantTypeAsync(
         ContentVariation propertyVariation,
         string? culture,
-        string? segment = null)
+        string? segment = null,
+        ContentVariation typeVariation = ContentVariation.Culture,
+        string? previousValue = null)
     {
         var mediaKey = Guid.NewGuid();
         var media = MockMedia(
             mediaKey,
             propertyAliases: ["prop"],
-            contentTypeVariations: ContentVariation.Culture,
+            contentTypeVariations: typeVariation,
             propertyVariations: new Dictionary<string, ContentVariation> { ["prop"] = propertyVariation },
             availableCultures: ["da-DK", "en-US"]);
+        media.Setup(x => x.GetValue("prop", null, null, false)).Returns(previousValue);
 
         _mediaService.Setup(x => x.GetById(mediaKey)).Returns(media.Object);
         _mediaService
