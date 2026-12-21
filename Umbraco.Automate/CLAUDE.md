@@ -30,6 +30,8 @@ dotnet build Umbraco.Automate.slnx
 dotnet test Umbraco.Automate.slnx
 ```
 
+The backoffice client's tests (Web Test Runner) are covered in the root `CLAUDE.md`, under "Backoffice client".
+
 ## Key Concepts
 
 This package implements a provider-driven automation system built on WorkflowCore.
