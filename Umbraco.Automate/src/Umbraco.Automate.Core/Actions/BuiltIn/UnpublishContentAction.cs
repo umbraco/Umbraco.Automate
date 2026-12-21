@@ -121,6 +121,7 @@ public sealed class UnpublishContentAction : ActionBase<UnpublishContentActionSe
         ContentPublishingOperationStatus.CultureMissing => StepRunErrorCategory.Validation,
         ContentPublishingOperationStatus.MandatoryCultureMissing => StepRunErrorCategory.Validation,
         ContentPublishingOperationStatus.InTrash => StepRunErrorCategory.Validation,
+        ContentPublishingOperationStatus.CannotUnpublishWhenReferenced => StepRunErrorCategory.Validation,
         ContentPublishingOperationStatus.CancelledByEvent => StepRunErrorCategory.Cancelled,
         ContentPublishingOperationStatus.ConcurrencyViolation => StepRunErrorCategory.ServiceUnavailable,
         _ => StepRunErrorCategory.Unknown,
