@@ -4,7 +4,6 @@ using UmbracoConstants = Umbraco.Cms.Core.Constants;
 using Umbraco.Cms.Core.Actions;
 using Umbraco.Cms.Core.Security;
 using Umbraco.Cms.Core.Services;
-using Umbraco.Cms.Core.Services.OperationStatus;
 using Umbraco.Cms.Core.Web;
 using Umbraco.Extensions;
 
@@ -113,14 +112,6 @@ public sealed class UnpublishElementAction : ActionBase<UnpublishElementSettings
 
         return ActionResult.Failed(
             new InvalidOperationException($"Failed to unpublish Library element '{elementKey}': {status}"),
-            MapErrorCategory(status));
+            BuiltInActionHelpers.MapUnpublishErrorCategory(status));
     }
-
-    // Unpublish Content maps these two to Unknown; the difference is kept on purpose (see #578).
-    private static StepRunErrorCategory MapErrorCategory(ContentPublishingOperationStatus status) => status switch
-    {
-        ContentPublishingOperationStatus.CannotPublishInvariantWhenVariant => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.CannotPublishVariantWhenNotVariant => StepRunErrorCategory.Validation,
-        _ => BuiltInActionHelpers.MapUnpublishErrorCategory(status),
-    };
 }
