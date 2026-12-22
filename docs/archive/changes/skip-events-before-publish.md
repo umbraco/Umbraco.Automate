@@ -1,5 +1,7 @@
 # Don't start an automation for events from before it was published
 
+> **Status:** Shipped in #772 into `v18/dev`. The v19 and v17 ports are #775 and #776.
+
 Branch `v18/feature/skip-events-before-publish`, on top of
 `v18/feature/sqlite-write-lock` (#743). Source: tracker issue #742.
 
