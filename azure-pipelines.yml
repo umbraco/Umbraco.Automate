@@ -193,6 +193,7 @@ extends:
                   test_paths:
                       - "Umbraco.Automate/tests/Umbraco.Automate.Tests.Unit/*"
                       - "Umbraco.Automate/tests/Umbraco.Automate.Tests.Integration/*"
+                      - "Umbraco.Automate/tests/Umbraco.Automate.Tests.CmsIntegration/*"
                       - "Umbraco.Automate/tests/Umbraco.Automate.Tests.Common/*"
                       - "Umbraco.Automate/tests/Directory.*"
                       - "Umbraco.Automate.OpenIddict/tests/*"
