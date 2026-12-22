@@ -14,10 +14,18 @@ public sealed class SlackComposer : IComposer
 {
     /// <inheritdoc />
     public void Compose(IUmbracoBuilder builder)
-    {
-        builder.Services.AddSingleton<ISlackScopeConfiguration, ConfigurationSlackScopeConfiguration>();
+        => AddSlackOpenIddictClient(builder.Services);
 
-        builder.Services.AddOpenIddict()
+    /// <summary>
+    /// Registers the Slack scope configuration and the Slack provider on the OpenIddict client. Split out of
+    /// <see cref="Compose"/> so the Slack OAuth integration tests host this exact registration instead of a
+    /// hand-kept copy of it.
+    /// </summary>
+    internal static IServiceCollection AddSlackOpenIddictClient(IServiceCollection services)
+    {
+        services.AddSingleton<ISlackScopeConfiguration, ConfigurationSlackScopeConfiguration>();
+
+        services.AddOpenIddict()
             .AddClient(options =>
             {
                 options.UseWebProviders().AddSlack(_ => { });
@@ -28,5 +36,7 @@ public sealed class SlackComposer : IComposer
                     options.AddEventHandler(descriptor);
                 }
             });
+
+        return services;
     }
 }
