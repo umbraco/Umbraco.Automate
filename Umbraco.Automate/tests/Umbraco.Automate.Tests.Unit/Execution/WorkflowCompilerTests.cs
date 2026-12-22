@@ -502,6 +502,29 @@ public class WorkflowCompilerTests
         return data;
     }
 
+    [Theory]
+    [InlineData("sendMail", "'Send mail' (sendMail)")]
+    [InlineData("", "'Send mail'")]
+    public void Compile_ConnectionWithFilter_DescribesItsTargetForErrors(string alias, string expected)
+    {
+        StepConfiguration source = new StepConfigurationBuilder()
+            .WithActionAlias("testAction").WithName("Step A");
+        StepConfiguration target = new StepConfigurationBuilder()
+            .WithActionAlias("testAction").WithName("Send mail").WithAlias(alias);
+
+        var automation = new AutomationBuilder()
+            .AddStep(source)
+            .AddStep(target)
+            .WithTriggerConnection(source.Id)
+            .WithConnection(source.Id, target.Id, filter: MakeFilter("a", ConditionOperator.Equals, "a"))
+            .Build();
+
+        var definition = _compiler.Compile(automation, "test-wf");
+
+        definition.Steps.FindById(0).Outcomes.Single()
+            .ShouldBeOfType<FilteredConnectionOutcome>().Target.ShouldBe(expected);
+    }
+
     [Fact]
     public void Compile_DisconnectedSteps_AreExcludedFromWorkflow()
     {

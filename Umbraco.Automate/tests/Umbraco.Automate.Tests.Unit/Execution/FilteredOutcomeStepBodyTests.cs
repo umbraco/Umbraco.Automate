@@ -15,7 +15,10 @@ public class FilteredOutcomeStepBodyTests
     public FilteredOutcomeStepBodyTests()
     {
         var hydrationCache = new StepOutputHydrationCache(Mock.Of<IAutomationRunRepository>());
-        var bindingEvaluator = new BindingEvaluator(new BindingFilterCollection(Array.Empty<IBindingFilter>));
+        var cancel = new Mock<IBindingFilter>();
+        cancel.Setup(f => f.Alias).Returns("cancel");
+        cancel.Setup(f => f.Apply(It.IsAny<object?>(), It.IsAny<string[]>())).Throws(new OperationCanceledException());
+        var bindingEvaluator = new BindingEvaluator(new BindingFilterCollection(() => [cancel.Object]));
         _evaluator = new ConnectionFilterEvaluator(
             new ConditionEvaluator(bindingEvaluator),
             new ForEachCollectionCache(bindingEvaluator, hydrationCache),
@@ -51,8 +54,18 @@ public class FilteredOutcomeStepBodyTests
         value.Passed.ShouldBe([passing, unfiltered], ignoreOrder: true);
     }
 
+    [Fact]
+    public async Task RunAsync_FilterEvaluationIsCancelled_LetsTheCancellationThroughUnwrapped()
+    {
+        var body = new FilteredOutcomeStepBody(
+            InnerReturning(ExecutionResult.Next()),
+            [Outcome(filter: Filter("DK", "${ trigger.country | cancel }"))]);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => body.RunAsync(Context(country: "DK")));
+    }
+
     private FilteredConnectionOutcome Outcome(ConditionSet? filter)
-        => new(nextStep: 1, value: null, filter, _evaluator);
+        => new(nextStep: 1, value: null, filter, _evaluator, "'next' (next)");
 
     private static IStepBody InnerReturning(ExecutionResult result)
     {
@@ -61,7 +74,7 @@ public class FilteredOutcomeStepBodyTests
         return inner.Object;
     }
 
-    private static ConditionSet Filter(string country) => new()
+    private static ConditionSet Filter(string country, string left = "${ trigger.country }") => new()
     {
         Groups =
         [
@@ -69,7 +82,7 @@ public class FilteredOutcomeStepBodyTests
             {
                 Conditions =
                 [
-                    new Condition { LeftOperand = "${ trigger.country }", Operator = ConditionOperator.Equals, RightOperand = country },
+                    new Condition { LeftOperand = left, Operator = ConditionOperator.Equals, RightOperand = country },
                 ],
             },
         ],

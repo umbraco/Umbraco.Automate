@@ -73,6 +73,24 @@ public class AutomateRetryHandlerTests
         workflow.Status.ShouldBe(WorkflowStatus.Runnable);
     }
 
+    [Fact]
+    public void UnknownBindingFilterInAConnectionFilter_TerminatesTheWorkflow()
+    {
+        var error = new UnknownBindingFilterException("uppercse", "trigger.name");
+
+        var (workflow, _) = Handle(new ConnectionFilterException("'next' (next)", error));
+
+        workflow.Status.ShouldBe(WorkflowStatus.Terminated);
+    }
+
+    [Fact]
+    public void OtherFailureInAConnectionFilter_SchedulesARetry()
+    {
+        var (_, pointer) = Handle(new ConnectionFilterException("'next' (next)", new HttpRequestException("unavailable")));
+
+        pointer.RetryCount.ShouldBe(1);
+    }
+
     // --- Registration ---
 
     [Fact]
