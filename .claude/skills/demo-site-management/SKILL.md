@@ -1,13 +1,13 @@
 ---
 name: demo-site-management
-description: Manages the Umbraco.Automate demo site for development. Handles starting with the DemoSite profile, per-worktree port lookup via git config, and stopping. Use when starting, stopping, or checking the demo site.
+description: Manages the Umbraco.Automate demo site for development. Handles starting with the DemoSite profile, per-worktree port lookup via the wdp-port file, and stopping. Use when starting, stopping, or checking the demo site.
 argument-hint: [start|stop|status|restart|open]
 allowed-tools: Bash, PowerShell, Read, TaskOutput, TaskStop
 ---
 
 # Demo Site Management
 
-Manage the Umbraco.Automate demo site. Each worktree gets its own stable dev port, assigned once by [Umbraco.Community.WorktreeDevPort](https://github.com/mattbrailsford/Umbraco.Community.WorktreeDevPort) and stored in that worktree's own git config — no named pipe, socket, or discovery endpoint to query.
+Manage the Umbraco.Automate demo site. Each worktree gets its own stable dev port, assigned once by [Umbraco.Community.WorktreeDevPort](https://github.com/mattbrailsford/Umbraco.Community.WorktreeDevPort) and saved in a `wdp-port` file in that worktree's own git dir — no named pipe, socket, or discovery endpoint to query.
 
 ## Command: $ARGUMENTS
 
@@ -74,7 +74,7 @@ Execute the requested demo site operation.
 5. Report results:
     - Success: "Demo site stopped (task ID: {id})"
     - Failure: "Could not find running demo site"
-    - Note: the assigned port is remembered in git config and reused on the next start — nothing to clean up
+    - Note: the assigned port is remembered in the worktree's `wdp-port` file and reused on the next start — nothing to clean up
 
 ### For "status"
 
@@ -91,7 +91,7 @@ Use multi-method detection to determine site status:
 3. **Report comprehensive status**:
     - Running: yes/no
     - Task ID: if background task found
-    - Port: from git config (if set)
+    - Port: from the `wdp-port` file (if set)
     - Git context: branch name, worktree name, or "not in git repo"
     - Suggestion: How to start if not running, or how to connect if running
 
@@ -115,17 +115,23 @@ Execute stop operation, wait 3 seconds, then execute start operation.
 
 ## Get the Worktree's Dev Port
 
-The demo site's port is assigned once (by `Umbraco.Community.WorktreeDevPort` on first run) and stored in this worktree's own git config — a plain read, no server round-trip needed to discover it:
+The demo site's port is assigned once (by `Umbraco.Community.WorktreeDevPort` on first run) and saved in a `wdp-port` file in this worktree's own git dir (`.git/wdp-port` for the main checkout, `.git/worktrees/<name>/wdp-port` for a linked worktree) — a plain read, no server round-trip needed to discover it:
 
 ```bash
-git config --worktree --get wdp.port 2>/dev/null
+git wdp-port
 ```
 
-Empty/no output means the site has never been started in this worktree yet. (Before the first assignment in a clone, git also complains that `extensions.worktreeConfig` isn't enabled — the package turns that on when it assigns the first port, hence the `2>/dev/null`.) A value means that's the port to use — probe `https://127.0.0.1:<port>` to confirm the site is actually up right now (the config value persists across restarts, so its presence alone doesn't mean the process is currently running).
+`wdp-port` is a git alias the package adds to the repo's shared config on first run (`!cat "$(git rev-parse --git-path wdp-port)" 2>/dev/null`). Before a site has run under WorktreeDevPort 0.4.x in the clone the alias may not exist (git says "is not a git command"); read the file directly instead:
+
+```bash
+cat "$(git rev-parse --git-path wdp-port)" 2>/dev/null
+```
+
+Empty/no output means the site has never been started in this worktree yet (`git worktree add` doesn't copy the file). A value means that's the port to use — probe `https://127.0.0.1:<port>` to confirm the site is actually up right now (the file persists across restarts, so its presence alone doesn't mean the process is currently running).
 
 The main checkout (not a linked worktree) gets `44380` when it's free, so a human working normally always finds the site at the familiar address. Linked worktrees skip straight to the auto-assigned pool (`44300` upward) and never take `44380`. That main-checkout port is set by `install-demo-site` as `WorktreeDevPort:MainWorktreePort` in the demo site's `appsettings.Development.json`.
 
-This works identically whether you're in the main checkout or a linked worktree — git scopes `--worktree` config to whichever one you're currently in.
+This works identically whether you're in the main checkout or a linked worktree — git resolves `--git-path` to whichever one you're currently in.
 
 ## Common Issues
 
@@ -141,8 +147,14 @@ This works identically whether you're in the main checkout or a linked worktree 
 
 ### Multiple worktrees
 
-- Each worktree gets its own port automatically, with no collisions (a free port is verified before being assigned)
+- Each worktree gets its own port automatically, with no collisions (a free port is verified before being assigned, and ports other worktrees have saved are skipped)
 - Removing a worktree (`git worktree remove`) removes its saved port with it — nothing to clean up by hand
+
+### Demo still on WorktreeDevPort 0.3.0
+
+- The demo was generated before 0.4.x, so `git wdp-port` stays empty (or isn't a git command yet) and the old `wdp.port` git config is ignored
+- Solution: run `dotnet add package Umbraco.Community.WorktreeDevPort --version 0.4.1` in each checkout's `demos/vN/Umbraco.Automate.DemoSite` (or regenerate with the install script); each checkout then picks a new port on its next start
+- Remove the old value with `git config --worktree --unset wdp.port`
 
 ## Success Criteria
 
