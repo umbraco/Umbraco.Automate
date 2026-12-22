@@ -196,6 +196,9 @@ public sealed class CreateElementAction : ActionBase<CreateElementSettings, Crea
         // into it, and nothing is committed (or its notifications published) unless both succeed.
         using var scope = _scopeProvider.CreateCoreScope();
 
+        // Both calls read before they write, which SQLite can only survive with the write lock held.
+        scope.AcquireSqliteWriteLock();
+
         // The name goes in alone so the CMS still applies its Library and folder filters. Property
         // values are applied afterwards in the same JSON format as Create Content: passing them to
         // CreateAsync would run them through each editor's backoffice-format conversion.

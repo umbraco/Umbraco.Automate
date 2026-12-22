@@ -4,6 +4,8 @@ using Microsoft.Extensions.Configuration;
 using StackExchange.Profiling;
 using StackExchange.Profiling.Data;
 using Umbraco.Automate.Core.Persistence.Scoping;
+using Umbraco.Automate.Extensions;
+using Umbraco.Cms.Infrastructure.Scoping;
 
 namespace Umbraco.Automate.Tests.Integration;
 
@@ -58,6 +60,18 @@ public sealed class AmbientSqliteWriteLockTests : IDisposable
         CreateSut(transaction: null).Acquire();
 
         _database.TryCommitRivalChange().ShouldBeTrue();
+    }
+
+    [Fact]
+    public void AcquireSqliteWriteLock_OnSqlServer_NeverOpensTheScopesTransaction()
+    {
+        // Reading Database is what opens it.
+        var scope = new Mock<IScope>();
+        scope.Setup(s => s.SqlContext.SqlSyntax.ProviderName).Returns(Cms.Core.Constants.ProviderNames.SQLServer);
+
+        scope.Object.AcquireSqliteWriteLock();
+
+        scope.VerifyGet(s => s.Database, Times.Never);
     }
 
     public void Dispose() => _database.Dispose();
