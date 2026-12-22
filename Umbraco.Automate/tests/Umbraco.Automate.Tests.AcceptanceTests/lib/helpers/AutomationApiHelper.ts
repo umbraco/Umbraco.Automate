@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { ApiHelpers } from '@umbraco-cms/acceptance-test-helpers';
-import { ensureOk } from './ApiResponse';
+import { ensureDeleted, ensureOk } from './ApiResponse';
+import { runAllSteps } from './CleanUp';
 import { ConstantHelper } from './ConstantHelper';
 import { toAlias } from './TestData';
 
@@ -323,7 +324,7 @@ export class AutomationApiHelper {
 
   async deleteById(id: string) {
     const requestUrl = this.api.baseUrl + this.basePath + 'automations/' + id;
-    return await this.api.delete(requestUrl);
+    await ensureDeleted(await this.api.delete(requestUrl), `Deleting automation ${id}`);
   }
 
   async ensureNameNotExists(name: string) {
@@ -333,12 +334,11 @@ export class AutomationApiHelper {
     }
   }
 
-  /* Used by workspace teardown, because it is not confirmed that deleting a workspace cascades
-   * to its automations. */
+  /* Used by workspace teardown, because the server refuses (409) to delete a workspace that still
+   * has automations. */
   async deleteAllInWorkspace(workspaceId: string) {
     const items = await this.getAll();
-    for (const item of items.filter((i: any) => i.workspaceId === workspaceId)) {
-      await this.deleteById(item.id);
-    }
+    const own = items.filter((i: any) => i.workspaceId === workspaceId);
+    await runAllSteps(...own.map((item: any) => () => this.deleteById(item.id)));
   }
 }
