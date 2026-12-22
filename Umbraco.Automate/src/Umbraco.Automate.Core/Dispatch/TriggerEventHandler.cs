@@ -19,6 +19,12 @@ namespace Umbraco.Automate.Core.Dispatch;
 /// </summary>
 internal sealed class TriggerEventHandler : IMessageHandler
 {
+    /// <summary>
+    /// How long after the publish marker was set an event can have been created and still count as
+    /// raised before it. Allows for clocks that differ between servers.
+    /// </summary>
+    private static readonly TimeSpan PublishMarkerClockTolerance = TimeSpan.FromMinutes(10);
+
     private readonly IAutomationService _automationService;
     private readonly IEntityVersionService _versionService;
     private readonly IAutomationExecutor _executor;
@@ -58,7 +64,14 @@ internal sealed class TriggerEventHandler : IMessageHandler
 
     public bool CanProcessNow() => _nodeEligibility.CanExecuteWorkflows();
 
-    public async Task HandleAsync(string body, CancellationToken cancellationToken)
+    public Task HandleAsync(OutboxMessage message, CancellationToken cancellationToken)
+        => HandleEventAsync(message.Body, message, cancellationToken);
+
+    // Without the message there is no ID to compare, so no automation is skipped as published too late.
+    public Task HandleAsync(string body, CancellationToken cancellationToken)
+        => HandleEventAsync(body, null, cancellationToken);
+
+    private async Task HandleEventAsync(string body, OutboxMessage? outboxMessage, CancellationToken cancellationToken)
     {
         // Defensive: if eligibility flipped between the dispatcher's pre-claim check and
         // now, throw so the dispatcher retries on backoff (rather than silently completing
@@ -104,6 +117,17 @@ internal sealed class TriggerEventHandler : IMessageHandler
                 "No published automations matched trigger {TriggerAlias} — event dropped",
                 message.TriggerAlias);
             return;
+        }
+
+        // Done before `matching.Count` is used below: a skipped automation starts nothing, so it
+        // mustn't stop a rate-limited event from being retried.
+        if (outboxMessage is not null)
+        {
+            matching.RemoveAll(a => SkipAsRaisedBeforePublish(a, outboxMessage, message.TriggerAlias));
+            if (matching.Count == 0)
+            {
+                return;
+            }
         }
 
         // Deserialize trigger output data for the run context.
@@ -342,6 +366,36 @@ internal sealed class TriggerEventHandler : IMessageHandler
                     executionAutomation.Alias, executionAutomation.Id, message.TriggerAlias, ex.Message);
             }
         }
+    }
+
+    /// <summary>
+    /// Decides whether the event was raised before the automation was published, and logs the skip.
+    /// </summary>
+    /// <param name="automation">The live automation: a published version snapshot has no marker.</param>
+    /// <param name="message">The outbox message carrying the event.</param>
+    /// <param name="triggerAlias">The alias of the trigger that raised the event.</param>
+    private bool SkipAsRaisedBeforePublish(Automation automation, OutboxMessage message, string triggerAlias)
+    {
+        if (automation.PublishedAfterMessageId is not { } marker || message.Id > marker)
+        {
+            return false;
+        }
+
+        // If the outbox's numbering ever starts again from 1 (the table is truncated, or the
+        // automations are copied to another database), new events sit below the marker too. An
+        // event created well after the marker was set can't be from before it, so it runs.
+        // DateModified can't stand in for that time: every save moves it. With no time to check
+        // against, run.
+        if (automation.PublishMarkerSetUtc is not { } markerSetUtc
+            || message.CreatedUtc > markerSetUtc + PublishMarkerClockTolerance)
+        {
+            return false;
+        }
+
+        _logger.LogInformation(
+            "Automation {AutomationAlias} ({AutomationId}) skipped for trigger {TriggerAlias} — the event (message {MessageId}) was raised before the automation was published",
+            automation.Alias, automation.Id, triggerAlias, message.Id);
+        return true;
     }
 
     private async Task<AuthorizerEvaluation> EvaluateAuthorizersAsync(
