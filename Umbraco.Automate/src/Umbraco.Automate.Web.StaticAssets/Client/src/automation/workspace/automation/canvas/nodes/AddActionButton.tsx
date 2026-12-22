@@ -12,6 +12,7 @@ import {
     findFreePosition,
     type Rect,
 } from "../utils/placement.js";
+import { COLUMN_GAP } from "../utils/layout.js";
 
 interface AddActionButtonProps {
     nodeId: string;
@@ -54,7 +55,7 @@ export default function AddActionButton({ nodeId, sourceHandle }: AddActionButto
 
             const size = { width: source.width, height: NEW_NODE_HEIGHT };
             const candidate: XYPosition = {
-                x: source.x + source.width + NEW_NODE_GAP * 2,
+                x: source.x + source.width + COLUMN_GAP,
                 // A named exit row centres the new node on the row; a single output stays level with the source.
                 y: handle ? source.y + exitRowCentreY(handle) - size.height / 2 : source.y,
             };

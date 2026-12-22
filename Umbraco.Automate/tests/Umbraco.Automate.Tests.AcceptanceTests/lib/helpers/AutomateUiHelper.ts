@@ -22,9 +22,6 @@ export type FlowRect = { x: number; y: number; width: number; height: number };
 /** Which edge of its node a handle sits on. */
 export type HandleSide = 'left' | 'right' | 'top' | 'bottom';
 
-/* A spot on a line: a fraction of its length, flow px from an end, or the middle of its riser. */
-export type EdgeSpot = { fraction: number } | { fromStart: number } | { fromEnd: number } | { riser: true };
-
 export class AutomateUiHelper {
   page: Page;
 
@@ -1185,7 +1182,7 @@ export class AutomateUiHelper {
    * bounding box (its centre is usually empty space), and tries a few points until xyflow reports
    * the edge selected, as another line or a node can cover any one point.
    */
-  async selectEdge(sourceStepId: string, targetStepId: string) {
+  private async selectEdge(sourceStepId: string, targetStepId: string) {
     const edge = this.canvasEdge(sourceStepId, targetStepId);
     for (const fraction of [0.25, 0.75, 0.4, 0.6]) {
       const point = await this.pointOnEdge(sourceStepId, targetStepId, fraction);
@@ -1202,42 +1199,16 @@ export class AutomateUiHelper {
 
   /* A point on a line, in page coordinates, `fraction` of the way along it. */
   private async pointOnEdge(sourceStepId: string, targetStepId: string, fraction: number) {
-    return await this.pointOnEdgeAt(sourceStepId, targetStepId, { fraction });
-  }
-
-  /**
-   * A point on a line, in page coordinates: a fraction of the way along it, a distance in flow px
-   * from either end, or the middle of its longest vertical run (the riser of a stepped line).
-   */
-  async pointOnEdgeAt(sourceStepId: string, targetStepId: string, where: EdgeSpot) {
     return await this.canvasEdge(sourceStepId, targetStepId)
       .locator('path.react-flow__edge-interaction')
-      .evaluate((path: SVGPathElement, spot: EdgeSpot) => {
-        const total = path.getTotalLength();
-        let at = total / 2;
-        if ('fraction' in spot) at = total * spot.fraction;
-        else if ('fromStart' in spot) at = spot.fromStart;
-        else if ('fromEnd' in spot) at = total - spot.fromEnd;
-        else {
-          let runStart = 0;
-          let best = { length: 0, mid: total / 2 };
-          for (let length = 1; length <= total + 1; length++) {
-            const here = path.getPointAtLength(Math.min(length, total));
-            const was = path.getPointAtLength(length - 1);
-            if (Math.abs(here.x - was.x) > 0.5 || length > total) {
-              if (length - 1 - runStart > best.length) best = { length: length - 1 - runStart, mid: (length - 1 + runStart) / 2 };
-              runStart = length;
-            }
-          }
-          at = best.mid;
-        }
-        const onPath = path.getPointAtLength(at);
+      .evaluate((path: SVGPathElement, along: number) => {
+        const onPath = path.getPointAtLength(path.getTotalLength() * along);
         const matrix = path.getScreenCTM()!;
         return {
           x: matrix.a * onPath.x + matrix.c * onPath.y + matrix.e,
           y: matrix.b * onPath.x + matrix.d * onPath.y + matrix.f
         };
-      }, where);
+      }, fraction);
   }
 
   /* Resolves once the toolbar's position has been the same for about 300 ms of animation frames. */
@@ -1261,11 +1232,11 @@ export class AutomateUiHelper {
   }
 
   /**
-   * Hovers a spot on a line and clicks it once, with no retry, so a toolbar opening under the
+   * Hovers a point on a line, `fraction` of the way along it, and clicks it once, with no retry, so a toolbar opening under the
    * pointer (and taking the click) shows up as the line not being selected.
    */
-  async clickEdgeOnce(sourceStepId: string, targetStepId: string, where: EdgeSpot) {
-    const point = await this.pointOnEdgeAt(sourceStepId, targetStepId, where);
+  async clickEdgeOnce(sourceStepId: string, targetStepId: string, fraction: number) {
+    const point = await this.pointOnEdge(sourceStepId, targetStepId, fraction);
     await this.page.mouse.move(point.x, point.y);
     const toolbar = this.page.locator('.ua-edge__actions--visible');
     await expect(toolbar).toHaveCount(1);

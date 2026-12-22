@@ -693,18 +693,14 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         );
         if (!existing) return undefined;
 
-        const target = this._model.steps.find((s) => s.id === existing.targetStepId);
-        if (!target) return undefined;
-
-        return {
-            insertBetween: {
-                sourceStepId: connectFrom.sourceStepId,
-                sourceHandle,
-                targetStepId: existing.targetStepId,
-                targetHandle: existing.targetHandle ?? null,
-            },
-            targetPosition: { x: target.position.x, y: target.position.y },
+        const insertBetween = {
+            sourceStepId: connectFrom.sourceStepId,
+            sourceHandle,
+            targetStepId: existing.targetStepId,
+            targetHandle: existing.targetHandle ?? null,
         };
+        const targetPosition = this.#targetSlot(insertBetween);
+        return targetPosition ? { insertBetween, targetPosition } : undefined;
     }
 
     /**

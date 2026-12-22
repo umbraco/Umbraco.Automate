@@ -225,7 +225,7 @@ test.describe('Feature: new steps land along the flow', () => {
       lineIds = [ids.a, ids.b];
       await openCanvas(umbracoUi, umbracoAutomateUi, id);
       // One click, no retry: the toolbar that opens on hover must not sit under the pointer.
-      await umbracoAutomateUi.automate.clickEdgeOnce(ids.a, ids.b, { fraction: 0.5 });
+      await umbracoAutomateUi.automate.clickEdgeOnce(ids.a, ids.b, 0.5);
     });
 
     test('the line is selected', async ({ umbracoAutomateUi }) => {
