@@ -18,13 +18,14 @@ internal sealed class SharedSqliteDatabase : IDisposable
     private readonly string _databasePath =
         Path.Combine(Path.GetTempPath(), $"automate_write_lock_{Guid.NewGuid():N}.sqlite");
 
-    public SharedSqliteDatabase()
+    /// <param name="busyTimeoutSeconds">How long a connection waits for another's write lock before it fails.</param>
+    public SharedSqliteDatabase(int busyTimeoutSeconds = 1)
     {
         ConnectionString = new SqliteConnectionStringBuilder
         {
             DataSource = _databasePath,
             Pooling = false,
-            DefaultTimeout = 1,
+            DefaultTimeout = busyTimeoutSeconds,
         }.ToString();
 
         using UmbracoAutomateDbContext context = CreateContext();

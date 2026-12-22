@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 using Umbraco.Automate.Persistence.Workflows;
 using Umbraco.Automate.Tests.Common.Fixtures;
 
@@ -29,7 +30,8 @@ public class EFCoreWorkflowLockStoreTests : IDisposable
         var now = DateTime.UtcNow;
         var expiresUtc = now.AddSeconds(30);
 
-        var winnerStore = new EFCoreWorkflowLockStore(new TestDbContextFactory(_fixture.CreateContext));
+        var winnerStore = new EFCoreWorkflowLockStore(
+            new TestDbContextFactory(_fixture.CreateContext), NullLogger<EFCoreWorkflowLockStore>.Instance);
 
         // Deterministically reproduce the race window the conditional insert guards: right before the
         // "loser" call's INSERT executes, a different writer commits the same never-seen lock id first.
@@ -39,7 +41,7 @@ public class EFCoreWorkflowLockStoreTests : IDisposable
             winnerStore.TryAcquireAsync(lockId, winnerToken, now, expiresUtc, CancellationToken.None)
                 .GetAwaiter().GetResult());
         var racingFactory = new TestDbContextFactory(() => _fixture.CreateContext(b => b.AddInterceptors(interceptor)));
-        var loserStore = new EFCoreWorkflowLockStore(racingFactory);
+        var loserStore = new EFCoreWorkflowLockStore(racingFactory, NullLogger<EFCoreWorkflowLockStore>.Instance);
 
         // Neither call may throw to its own caller: an insert-then-catch implementation would also
         // satisfy that much, by swallowing the loser's DbUpdateException internally. What actually
