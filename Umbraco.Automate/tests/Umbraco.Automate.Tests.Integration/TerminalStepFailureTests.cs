@@ -1,32 +1,15 @@
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Umbraco.Automate.Core;
 using Umbraco.Automate.Core.Actions;
 using Umbraco.Automate.Core.Actions.BuiltIn;
-using Umbraco.Automate.Core.Actions.Middleware;
 using Umbraco.Automate.Core.Automations;
-using Umbraco.Automate.Core.Bindings;
-using Umbraco.Automate.Core.Conditions;
-using Umbraco.Automate.Core.Configuration;
-using Umbraco.Automate.Core.Connections;
-using Umbraco.Automate.Core.ControlFlow;
 using Umbraco.Automate.Core.ControlFlow.BuiltIn;
-using Umbraco.Automate.Core.Diagnostics;
 using Umbraco.Automate.Core.Dispatch;
-using Umbraco.Automate.Core.Dispatch.Authorization;
 using Umbraco.Automate.Core.Execution;
-using Umbraco.Automate.Core.Execution.ControlFlow;
 using Umbraco.Automate.Core.Runs;
-using Umbraco.Automate.Core.Security;
-using Umbraco.Automate.Core.Settings;
-using Umbraco.Automate.Core.Triggers;
-using Umbraco.Automate.Core.Triggers.BuiltIn;
-using Umbraco.Automate.Core.Versioning;
-using Umbraco.Automate.Core.Workspaces;
 using Umbraco.Automate.Extensions;
 using Umbraco.Automate.Persistence.Runs;
 using Umbraco.Automate.Persistence.Workflows;
@@ -34,7 +17,6 @@ using Umbraco.Automate.Testing.Builders;
 using Umbraco.Automate.Tests.Common;
 using Umbraco.Automate.Tests.Common.Fixtures;
 using Umbraco.Cms.Core.Events;
-using Umbraco.Cms.Core.Models.Membership;
 using Umbraco.Cms.Core.Scoping;
 using Umbraco.Cms.Core.Sync;
 using WorkflowCore.Interface;
@@ -53,52 +35,39 @@ namespace Umbraco.Automate.Tests.Integration;
 [Collection("WorkflowHost")]
 public class TerminalStepFailureTests : IAsyncLifetime
 {
-    private ServiceProvider _provider = null!;
+    private WorkflowEngineHost _host = null!;
     private IWorkflowHost _workflowHost = null!;
-    private EfCoreTestFixture _fixture = null!;
-    private TriggerEventHandler _handler = null!;
     private IAutomationRunRepository _runRepository = null!;
     private IAutomationRunService _runService = null!;
     private IPersistenceProvider _persistence = null!;
-    private Mock<IAutomationService> _automationServiceMock = null!;
 
     public async Task InitializeAsync()
     {
-        _fixture = new EfCoreTestFixture();
-        var dbContextFactory = new TestDbContextFactory(_fixture.CreateContext);
-        var configuration = new ConfigurationBuilder().Build();
-
-        var modelResolver = new EditableModelResolver(new ConfigurationReferenceResolver(configuration));
-
-        var actions = new ActionCollection(() =>
-        {
-            var deps = new ActionInfrastructure(modelResolver);
-            return new IAction[]
-            {
-                new LogMessageAction(deps, LoggerFactory.Create(b => b.AddDebug()).CreateLogger<LogMessageAction>()),
+        _host = await WorkflowEngineHost.StartAsync(
+            deps =>
+            [
+                WorkflowEngineHost.LogMessage(deps),
                 new TerminalFailureAction(deps),
                 new TransientFailureAction(deps),
                 new RequestApprovalAction(deps),
-            };
-        });
+            ],
+            deps => [new ForEachControlFlow(deps), new ParallelControlFlow(deps)],
+            configureWorkflow: o => o.UsePollInterval(TestTimeouts.EventPollInterval),
+            configureServices: ConfigureServices);
+        _workflowHost = _host.WorkflowHost;
+        _runRepository = _host.RunRepository;
+        _persistence = _host.Persistence;
 
-        var triggers = new TriggerCollection(() =>
-        {
-            var deps = new TriggerInfrastructure(modelResolver);
-            return new ITrigger[] { new ManualTrigger(deps) };
-        });
+        _runService = new AutomationRunService(
+            _runRepository,
+            Mock.Of<IRunDataSanitizer>(),
+            _workflowHost,
+            _host.Services.GetRequiredService<IEventAggregator>(),
+            _host.Services.GetRequiredService<ILogger<AutomationRunService>>());
+    }
 
-        var controlFlow = new ControlFlowCollection(() =>
-        {
-            var deps = new ControlFlowInfrastructure(modelResolver);
-            return new IControlFlow[] { new ForEachControlFlow(deps), new ParallelControlFlow(deps) };
-        });
-
-        var middlewareCollection = new ActionMiddlewareCollection(Array.Empty<IActionMiddleware>);
-
-        var services = new ServiceCollection();
-        services.AddLogging(b => b.AddDebug());
-        services.AddWorkflow(o => o.UsePollInterval(TestTimeouts.EventPollInterval));
+    private static void ConfigureServices(IServiceCollection services, TestDbContextFactory dbContextFactory)
+    {
         services.AddSingleton<IGreyList, NoGreyList>();
         services.ReplaceWorkflowRetryHandler();
 
@@ -118,81 +87,10 @@ public class TerminalStepFailureTests : IAsyncLifetime
         services.AddMemoryCache();
         services.AddWorkflowStepMiddleware<RunCancellationStepMiddleware>();
 
-        _runRepository = new EFCoreAutomationRunRepository(dbContextFactory);
-        services.AddSingleton(_runRepository);
-
         var scopeProvider = new Mock<ICoreScopeProvider> { DefaultValue = DefaultValue.Mock };
         services.AddSingleton(scopeProvider.Object);
         services.AddSingleton(Mock.Of<IEventMessagesFactory>(f => f.Get() == new EventMessages()));
         services.AddSingleton<RunFinalizer>();
-
-        services.AddSingleton(actions);
-        services.AddSingleton(triggers);
-        services.AddSingleton(controlFlow);
-        services.AddSingleton(middlewareCollection);
-        services.AddSingleton(new BindingEvaluator(new BindingFilterCollection(Array.Empty<IBindingFilter>)));
-        services.AddSingleton<ForEachCollectionCache>();
-        services.AddSingleton<StepOutputHydrationCache>();
-        services.AddSingleton<SettingsBindingResolver>();
-        services.AddSingleton<ConditionEvaluator>();
-        services.AddSingleton<ActionMiddlewarePipeline>();
-        services.AddMetrics();
-        services.AddSingleton<AutomateMetrics>();
-
-        var workspace = new WorkspaceBuilder().WithName("Terminal Failure Workspace").Build();
-        var workspaceService = new Mock<IWorkspaceService>();
-        workspaceService.Setup(w => w.GetWorkspaceAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(workspace);
-        services.AddSingleton(workspaceService.Object);
-
-        var serviceAccountResolver = new Mock<IWorkspaceServiceAccountResolver>();
-        serviceAccountResolver.Setup(r => r.GetServiceAccountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Mock.Of<IUser>(u => u.AllowedSections == new[] { "content", "media", "members", "users" }));
-        services.AddSingleton(serviceAccountResolver.Object);
-        services.AddSingleton<ISectionAccessChecker, SectionAccessChecker>();
-
-        services.AddSingleton(new TriggerDispatchAuthorizerCollection(Array.Empty<ITriggerDispatchAuthorizer>));
-        services.AddSingleton(Mock.Of<IConnectionService>());
-
-        services.Configure<RateLimitingOptions>(o => o.Enabled = false);
-        services.AddSingleton<IRateLimitService, RateLimitService>();
-
-        services.AddSingleton<IStepErrorClassifier, DefaultStepErrorClassifier>();
-        services.AddSingleton<IWorkflowCompiler, WorkflowCompiler>();
-        services.AddSingleton<ICircuitBreakerService, StubCircuitBreakerService>();
-        services.AddSingleton<IEventAggregator>(Mock.Of<IEventAggregator>());
-        services.AddSingleton<AutomateReadinessSignal>();
-        services.AddSingleton<IAutomationExecutor, AutomationExecutor>();
-
-        _provider = services.BuildServiceProvider();
-
-        _workflowHost = _provider.GetRequiredService<IWorkflowHost>();
-        _persistence = _provider.GetRequiredService<IPersistenceProvider>();
-        await _workflowHost.StartAsync(CancellationToken.None);
-
-        _runService = new AutomationRunService(
-            _runRepository,
-            Mock.Of<IRunDataSanitizer>(),
-            _workflowHost,
-            _provider.GetRequiredService<IEventAggregator>(),
-            _provider.GetRequiredService<ILogger<AutomationRunService>>());
-
-        _automationServiceMock = new Mock<IAutomationService>();
-
-        var nodeEligibility = new Mock<IExecutionNodeEligibility>();
-        nodeEligibility.Setup(e => e.CanExecuteWorkflows()).Returns(true);
-
-        _handler = new TriggerEventHandler(
-            _automationServiceMock.Object,
-            Mock.Of<IEntityVersionService>(),
-            _provider.GetRequiredService<IAutomationExecutor>(),
-            nodeEligibility.Object,
-            triggers,
-            _provider.GetRequiredService<IWorkspaceServiceAccountResolver>(),
-            _provider.GetRequiredService<ISectionAccessChecker>(),
-            _provider.GetRequiredService<TriggerDispatchAuthorizerCollection>(),
-            _provider.GetRequiredService<IOptionsMonitor<ExecutionOptions>>(),
-            _provider.GetRequiredService<ILogger<TriggerEventHandler>>());
     }
 
     // --- Terminal category under Retry ---
@@ -848,7 +746,7 @@ public class TerminalStepFailureTests : IAsyncLifetime
         var serverRoleAccessor = new Mock<IServerRoleAccessor>();
         serverRoleAccessor.Setup(r => r.CurrentServerRole).Returns(ServerRole.Single);
         var recovery = new EFCoreStuckRunRecovery(
-            new TestDbContextFactory(_fixture.CreateContext),
+            _host.DbContextFactory,
             serverRoleAccessor.Object,
             Options.Create(new WorkflowLockOptions()),
             TimeProvider.System,
@@ -910,16 +808,7 @@ public class TerminalStepFailureTests : IAsyncLifetime
 
     private async Task<Guid> TriggerAsync(Automation automation)
     {
-        _automationServiceMock
-            .Setup(s => s.GetAllAutomationsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { automation });
-
-        var triggerMessage = new TriggerEventMessage
-        {
-            TriggerAlias = "umbracoAutomate.manual",
-            InitiatorType = "system",
-        };
-        await _handler.HandleAsync(JsonSerializer.Serialize(triggerMessage, JsonOptions.Default), CancellationToken.None);
+        await _host.TriggerAsync(automation);
 
         return await WaitForRunIdAsync(automation.Id, TestTimeouts.WorkflowWait);
     }
@@ -1013,12 +902,7 @@ public class TerminalStepFailureTests : IAsyncLifetime
         throw new TimeoutException($"Workflow for run {run.Id} did not reach {status} within {timeout}.");
     }
 
-    public async Task DisposeAsync()
-    {
-        await _workflowHost.StopAsync(CancellationToken.None);
-        await _provider.DisposeAsync();
-        _fixture.Dispose();
-    }
+    public async Task DisposeAsync() => await _host.DisposeAsync();
 }
 
 /// <summary>Test action that always fails with a terminal (Validation) category.</summary>
