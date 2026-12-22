@@ -60,6 +60,12 @@ namespace Umbraco.Automate.Persistence.SqlServer.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<DateTime?>("PublishMarkerSetUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("PublishedAfterMessageId")
+                        .HasColumnType("bigint");
+
                     b.Property<int?>("PublishedVersion")
                         .HasColumnType("int");
 

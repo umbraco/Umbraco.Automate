@@ -1,5 +1,6 @@
 using System.Data;
 using Umbraco.Automate.Core.Automations;
+using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Workspaces;
 using Umbraco.Automate.Testing.Builders;
 using Umbraco.Cms.Core.Events;
@@ -41,6 +42,7 @@ public class WorkspaceGroupServiceTests
             _automationRepo.Object,
             _workspaceService.Object,
             _scopeProvider.Object,
+            Mock.Of<IAmbientWriteLock>(),
             Mock.Of<IEventMessagesFactory>());
     }
 

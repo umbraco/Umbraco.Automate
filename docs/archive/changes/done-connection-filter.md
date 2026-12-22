@@ -1,5 +1,7 @@
 # A filter on a container's Done connection decides whether the next step runs
 
+> **Status:** Shipped in #748 into `v18/dev`. One follow-up still open (below); the test for a filter that throws once came with #753. The v19 and v17 ports are #750 and #751.
+
 Branch `v18/feature/done-connection-filter`, cut from `v18/dev`. Source: tracker issue #731.
 
 ## Problem

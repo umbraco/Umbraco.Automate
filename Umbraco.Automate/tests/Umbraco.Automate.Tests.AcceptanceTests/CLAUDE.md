@@ -122,13 +122,14 @@ Inject one of two fixtures rather than building a workspace by hand:
 | Fixture | Gives you | Use when |
 | --- | --- | --- |
 | `automateWorkspace` | A workspace with **no** service account (empty Guid key) | The default. Sidebar, tree, automation CRUD |
-| `automateServiceAccountWorkspace` | A workspace plus a real `UserKind.Api` user in Administrators, and user groups | The spec **runs** an automation, or **saves the workspace from the UI** |
+| `automateServiceAccountWorkspace` | A workspace with the shared `UserKind.Api` service account (Administrators) and user groups | The spec **runs** an automation, or **saves the workspace from the UI** |
 
 The second case is easy to miss: the workspace settings view marks Service Account Key and User
 Groups as required, so a tier-1 workspace cannot be saved from the UI at all even though the API
 created it happily.
 
-Both create a uniquely-named workspace and tear it down afterwards. Playwright only sets up a
+Both create a uniquely-named workspace and tear it down afterwards. The service account is not
+torn down. Playwright only sets up a
 fixture a test injects, so specs that need neither pay nothing.
 
 Why two tiers: `serviceAccountKey` is marked `[Required]` but is a non-nullable `Guid`, so
@@ -142,6 +143,12 @@ Automate's — `ServiceAccountApiHelper` wraps `umbracoApi.user.createDefaultUse
 The user group it lands in decides what the automation may do; tests use Administrators so
 permissions are never the reason a spec fails.
 
+Specs share **one** account, from `serviceAccounts.getShared()`. It is found by email or created,
+and never deleted, so one account stays on the site. The reason is a CMS limitation: a user that
+`umbracoLog` or `umbracoContentVersion` refers to cannot be deleted (500, foreign key error), and
+any automation that saves or publishes content gets its account referred to. Create a separate
+account only when the spec needs different permissions, as `LibraryApiHelper.workspaceFor` does.
+
 ### Things that bite
 
 - **Create and delete both require an admin backoffice user** (`RequireAdmin`). The test user is
@@ -151,8 +158,10 @@ permissions are never the reason a spec fails.
 - **Workspaces have no alias uniqueness check** on the server (only workspace *groups* validate
   unique names), so a fixed alias quietly piles up duplicates whenever a run dies before
   teardown. `createForTest` adds a random suffix for exactly this reason — do not remove it.
-- **Teardown deletes automations before the workspace.** It is not confirmed that deleting a
-  workspace cascades to its automations. Verify that, then simplify `WorkspaceApiHelper.cleanUp`.
+- **Teardown deletes automations before the workspace.** The server refuses (409) to delete a
+  workspace that still has automations.
+- **Run clean-up through `runAllSteps()`** (`CleanUp.ts`). It runs every step even when one fails,
+  then throws one error listing the failures.
 
 ## Route Automate UI interaction through `AutomateUiHelper`
 
@@ -219,9 +228,13 @@ any helper you add. A helper that ignores a failed response hides the real error
 rejected `create` showed up one step later as "Unexpected end of JSON input" from `getById`, and
 the spec failed the same way on every CI attempt.
 
-Two deliberate exceptions. `postRunLifecycle` returns the raw response, because a refusal (409)
-is behaviour a spec asserts on. `deleteById` returns it too, so teardown doesn't fail on something
-that is already gone.
+Deletes are checked too. Automate's own (`deleteById`) use `ensureDeleted()`: a 404 passes, any
+other failure throws, so a leftover fails its own test and not a later one. CMS items use
+`deleteCmsItem()`, which only warns, because the suite cannot fix CMS delete failures. A CMS
+delete that hangs (30 s on SQLite) can still use up the teardown time and fail the test.
+
+One deliberate exception: `postRunLifecycle` returns the raw response, because a refusal (409) is
+behaviour a spec asserts on.
 
 ## Connection types come from installed packages
 
