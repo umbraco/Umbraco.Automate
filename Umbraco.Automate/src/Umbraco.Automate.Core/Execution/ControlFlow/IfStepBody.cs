@@ -17,6 +17,7 @@ internal sealed class IfStepBody : StepBody
     private readonly StepConfiguration _stepConfig;
     private readonly IfControlFlowSettings _settings;
     private readonly ConditionEvaluator _conditionEvaluator;
+    private readonly ForEachCollectionCache _collectionCache;
     private readonly StepOutputHydrationCache _hydrationCache;
     private readonly IAutomationRunRepository _runRepository;
 
@@ -24,12 +25,14 @@ internal sealed class IfStepBody : StepBody
         StepConfiguration stepConfig,
         IfControlFlowSettings settings,
         ConditionEvaluator conditionEvaluator,
+        ForEachCollectionCache collectionCache,
         StepOutputHydrationCache hydrationCache,
         IAutomationRunRepository runRepository)
     {
         _stepConfig = stepConfig;
         _settings = settings;
         _conditionEvaluator = conditionEvaluator;
+        _collectionCache = collectionCache;
         _hydrationCache = hydrationCache;
         _runRepository = runRepository;
     }
@@ -37,7 +40,12 @@ internal sealed class IfStepBody : StepBody
     public override ExecutionResult Run(IStepExecutionContext context)
     {
         var data = (AutomationWorkflowData)context.Workflow.Data;
-        var bindingData = BindingDataBuilder.Build(data, hydrationCache: _hydrationCache, cancellationToken: context.CancellationToken);
+        var bindingData = BindingDataBuilder.Build(
+            data,
+            context.Item as ForEachIterationContext,
+            _collectionCache,
+            _hydrationCache,
+            context.CancellationToken);
         var result = _conditionEvaluator.Evaluate(_settings.Conditions, bindingData);
         var outcome = result ? "true" : "false";
 
