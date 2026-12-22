@@ -68,6 +68,11 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 ## Follow-ups
 
+- Test a Done filter that throws once and then passes: the body isn't run again and the Done step runs once. Fits #734.
+- Each retry after a throwing filter adds another Completed row to the run for a While (and for a For Each with nothing to loop over), as If and Switch already do.
+
 ## Log
+
+Demo site: https://localhost:44303, `dotnet run --launch-profile DemoSite` in `demos/v18/Umbraco.Automate.DemoSite`, now stopped.
 
 - Task 1: `a750ff51`. New engine tests ContainerDoneFilterTests: 5 failed / 4 passed on the old code (the Done step ran although its filter wasn't met), 9/9 after. Full suites after: unit 3077/3077, integration 313/313. Demo site, through the Management API with a real login, before: the step after the For Each ran with an unmet filter, and a nested For Each's Done step ran for all three outer items; after: it didn't run, and the nested one ran for beta only; every run Completed. Review (task and whole change): PASS, round 1.
