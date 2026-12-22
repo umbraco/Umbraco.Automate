@@ -12,6 +12,7 @@ namespace Umbraco.Automate.Core.Execution;
 /// The rationale: retrying a misconfigured step cannot make it succeed — the settings,
 /// credentials, or cancellation decision won't change between attempts. Transient
 /// categories (Timeout, ServiceUnavailable, RateLimiting, Unknown) may succeed on retry.
+/// A <see cref="ConnectionFilterException"/> takes the category of the filter's own exception.
 /// </remarks>
 internal sealed class DefaultStepErrorClassifier : IStepErrorClassifier
 {
@@ -23,7 +24,7 @@ internal sealed class DefaultStepErrorClassifier : IStepErrorClassifier
             or StepRunErrorCategory.Cancelled;
 
     /// <inheritdoc />
-    public StepRunErrorCategory Classify(Exception exception) => exception switch
+    public StepRunErrorCategory Classify(Exception exception) => ConnectionFilterException.Unwrap(exception) switch
     {
         ValidationException => StepRunErrorCategory.Validation,
         ArgumentException => StepRunErrorCategory.ConfigurationError,

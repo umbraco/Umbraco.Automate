@@ -72,6 +72,19 @@ public class DefaultStepErrorClassifierTests
         => _classifier.Classify(new UnauthorizedAccessException())
             .ShouldBe(StepRunErrorCategory.Authentication);
 
+    [Theory]
+    [InlineData(typeof(ArgumentException))]
+    [InlineData(typeof(TimeoutException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(NotImplementedException))]
+    public void Classify_ConnectionFilterException_ReturnsTheFilterErrorsCategory(Type errorType)
+    {
+        var error = (Exception)Activator.CreateInstance(errorType)!;
+
+        _classifier.Classify(new ConnectionFilterException("'next' (next)", error))
+            .ShouldBe(_classifier.Classify(error));
+    }
+
     [Fact]
     public void Classify_UnknownException_ReturnsUnknown()
         => _classifier.Classify(new NotImplementedException())
