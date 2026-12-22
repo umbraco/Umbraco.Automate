@@ -123,7 +123,7 @@ public class ForEachContainerStepBodyTests
 
         var body = CreateBody(
             new ForEachControlFlowSettings { Collection = "${trigger.items}", RunParallel = true },
-            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), filter)]);
+            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), filter, "'next' (next)")]);
 
         var result = body.Run(CreateContext(data));
 
@@ -150,7 +150,7 @@ public class ForEachContainerStepBodyTests
 
         var body = CreateBody(
             new ForEachControlFlowSettings { Collection = "${trigger.items}", RunParallel = true },
-            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), filter)]);
+            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), filter, "'next' (next)")]);
 
         var result = body.Run(CreateContext(data));
 
@@ -165,7 +165,7 @@ public class ForEachContainerStepBodyTests
 
         var body = CreateBody(
             new ForEachControlFlowSettings { Collection = "a, b, c", RunParallel = false },
-            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), filter)]);
+            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), filter, "'next' (next)")]);
 
         var result = body.Run(CreateContext());
 
@@ -186,7 +186,7 @@ public class ForEachContainerStepBodyTests
 
         var body = CreateBody(
             new ForEachControlFlowSettings { Collection = "a, b, c", RunParallel = false },
-            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), filter)]);
+            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), filter, "'next' (next)")]);
 
         var result = body.Run(CreateContext());
 
@@ -210,7 +210,7 @@ public class ForEachContainerStepBodyTests
 
         var body = CreateBody(
             new ForEachControlFlowSettings { Collection = "a, b, c", RunParallel = false },
-            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), filter)]);
+            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), filter, "'next' (next)")]);
 
         var persistence = new IteratorPersistenceData { ChildrenActive = true, Index = 0 };
         var result = body.Run(CreateContext(persistenceData: persistence));
@@ -238,7 +238,7 @@ public class ForEachContainerStepBodyTests
 
         var body = CreateBody(
             new ForEachControlFlowSettings { Collection = "${trigger.records}", RunParallel = true },
-            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), filter)]);
+            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), filter, "'next' (next)")]);
 
         var result = body.Run(CreateContext(data));
 

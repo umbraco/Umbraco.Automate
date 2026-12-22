@@ -23,13 +23,22 @@ internal sealed class FilteredConnectionOutcome : IStepOutcome
 {
     private readonly ConnectionFilterEvaluator _evaluator;
 
-    public FilteredConnectionOutcome(int nextStep, object? value, ConditionSet? filter, ConnectionFilterEvaluator evaluator)
+    public FilteredConnectionOutcome(
+        int nextStep,
+        object? value,
+        ConditionSet? filter,
+        ConnectionFilterEvaluator evaluator,
+        string target)
     {
         NextStep = nextStep;
         Value = value;
         Filter = filter;
         _evaluator = evaluator;
+        Target = target;
     }
+
+    /// <summary>The step this connection goes to, as an error message names it.</summary>
+    public string Target { get; }
 
     /// <summary>The branch outcome this connection leaves on, or null to leave on any outcome.</summary>
     public object? Value { get; }
@@ -43,7 +52,9 @@ internal sealed class FilteredConnectionOutcome : IStepOutcome
     public string Label { get; set; } = string.Empty;
 
     public bool Passes(AutomationWorkflowData data, ForEachIterationContext? iterationContext, CancellationToken cancellationToken)
-        => Filter is null || _evaluator.Passes(Filter, data, iterationContext, cancellationToken);
+        => Filter is null || ConnectionFilterException.Evaluate(
+            Target,
+            () => _evaluator.Passes(Filter, data, iterationContext, cancellationToken));
 
     public bool Matches(ExecutionResult executionResult, object data)
         => executionResult.OutcomeValue is FilteredOutcomeValue filtered
