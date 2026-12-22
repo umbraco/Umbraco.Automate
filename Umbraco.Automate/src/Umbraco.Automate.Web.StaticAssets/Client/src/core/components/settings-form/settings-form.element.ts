@@ -181,12 +181,15 @@ export class UaSettingsFormElement extends UmbLitElement {
             | (Element & { focusFirstInvalidElement?: () => void })
             | null
             | undefined;
-        if (editor?.focusFirstInvalidElement) {
-            editor.focusFirstInvalidElement();
-            return;
-        }
+        editor?.focusFirstInvalidElement?.();
 
-        property.scrollIntoView({ block: "center" });
+        // An editor can have the method and nothing in it to focus: the pickers and the code editor.
+        // Others focus after a render, so look a frame later.
+        requestAnimationFrame(() => {
+            if (!property.matches(":focus-within")) {
+                property.scrollIntoView({ block: "center" });
+            }
+        });
     }
 
     #populatePropertyValues() {
