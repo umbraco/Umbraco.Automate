@@ -118,3 +118,9 @@ None so far.
 - Task 1: `bc615190`. Its tests fail without the storage code (8 of 11) and pass with it.
 - Task 2: `62f8c289`. The six skip tests fail without the handler change and pass with it. The
   restarted-numbering test failed against the first version of the check.
+- Review of tasks 1 and 2: passed, after one finding (the check for restarted numbering) was fixed.
+- Acceptance specs `automation.library-element-triggers.spec.ts` :330 and :366 carry no workaround on
+  v18 or v19, so there is nothing to remove. v17 doesn't have the file.
+- Task 3 waits for `v18/feature/sqlite-write-lock` (#743), which changes `AutomationService`. When it is
+  built: set both marker values together, only when the status wasn't published; clear both when the
+  outbox is empty; leave both alone on a republish; cover the export through `ExportAutomationAsync`.
