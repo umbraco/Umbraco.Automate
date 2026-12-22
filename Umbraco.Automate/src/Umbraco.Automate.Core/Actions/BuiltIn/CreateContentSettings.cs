@@ -24,14 +24,15 @@ public sealed class CreateContentSettings
 
     /// <summary>
     /// Gets or sets the content type to create, as a content-type GUID produced by the
-    /// <c>DocumentTypePicker</c> property editor. Capped at a single selection, and element
-    /// types are excluded because content cannot be created from one.
+    /// <c>ua-document-type-picker</c> editor UI (<see cref="Constants.EditorUiAliases.DocumentTypePicker"/>),
+    /// which enforces the field as required. Capped at a single selection, and element types are
+    /// excluded because content cannot be created from one.
     /// </summary>
     [Field(
         Label = "Content Type",
         Description = "The content type to create.",
         SortOrder = 1,
-        EditorUiAlias = "Umb.PropertyEditorUi.DocumentTypePicker",
+        EditorUiAlias = Constants.EditorUiAliases.DocumentTypePicker,
         EditorConfig = """
             [
                 { "alias": "validationLimit", "value": { "min": 1, "max": 1 } },

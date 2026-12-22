@@ -31,4 +31,8 @@
   <Folder Name="/Umbraco.Automate.Slack/">
     <Project Path="Umbraco.Automate.Slack/src/Umbraco.Automate.Slack/Umbraco.Automate.Slack.csproj" />
   </Folder>
+  <Folder Name="/Umbraco.Automate.Slack/tests/">
+    <Project Path="Umbraco.Automate.Slack/tests/Umbraco.Automate.Slack.Tests.Unit/Umbraco.Automate.Slack.Tests.Unit.csproj" />
+    <Project Path="Umbraco.Automate.Slack/tests/Umbraco.Automate.Slack.Tests.Integration/Umbraco.Automate.Slack.Tests.Integration.csproj" />
+  </Folder>
 </Solution>
