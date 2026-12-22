@@ -1,40 +1,17 @@
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Umbraco.Automate.Core;
 using Umbraco.Automate.Core.Actions;
 using Umbraco.Automate.Core.Actions.BuiltIn;
-using Umbraco.Automate.Core.Actions.Middleware;
 using Umbraco.Automate.Core.Automations;
-using Umbraco.Automate.Core.Bindings;
-using Umbraco.Automate.Core.Conditions;
 using Umbraco.Automate.Core.Configuration;
-using Umbraco.Automate.Core.Connections;
 using Umbraco.Automate.Core.ControlFlow;
 using Umbraco.Automate.Core.ControlFlow.BuiltIn;
-using Umbraco.Automate.Core.Diagnostics;
-using Umbraco.Automate.Core.Dispatch;
-using Umbraco.Automate.Core.Dispatch.Authorization;
 using Umbraco.Automate.Core.Execution;
-using Umbraco.Automate.Core.Execution.ControlFlow;
-using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Scripting;
-using Umbraco.Automate.Core.Security;
-using Umbraco.Automate.Core.Settings;
-using Umbraco.Automate.Core.Triggers;
-using Umbraco.Automate.Core.Triggers.BuiltIn;
-using Umbraco.Automate.Core.Versioning;
-using Umbraco.Automate.Core.Workspaces;
-using Umbraco.Automate.Persistence.Runs;
 using Umbraco.Automate.Testing.Builders;
 using Umbraco.Automate.Tests.Common;
-using Umbraco.Automate.Tests.Common.Fixtures;
-using Umbraco.Cms.Core.Events;
-using Umbraco.Cms.Core.Models.Membership;
-using Umbraco.Cms.Core.Services;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -58,126 +35,19 @@ public class StepOutputOffloadTests : IAsyncLifetime
 
     private const string PayloadSentinel = "OFFLOAD-SENTINEL-";
 
-    private ServiceProvider _provider = null!;
-    private IWorkflowHost _workflowHost = null!;
-    private EfCoreTestFixture _fixture = null!;
-    private TriggerEventHandler _handler = null!;
+    private WorkflowEngineHost _host = null!;
     private IAutomationRunRepository _runRepository = null!;
     private IPersistenceProvider _persistence = null!;
-    private Mock<IAutomationService> _automationServiceMock = null!;
 
     public async Task InitializeAsync()
     {
-        _fixture = new EfCoreTestFixture();
-        var dbContextFactory = new TestDbContextFactory(_fixture.CreateContext);
-        var configuration = new ConfigurationBuilder().Build();
-
-        var modelResolver = new EditableModelResolver(new ConfigurationReferenceResolver(configuration));
-
-        var actions = new ActionCollection(() =>
-        {
-            var deps = new ActionInfrastructure(modelResolver);
-            return new IAction[]
-            {
-                new LogMessageAction(deps, LoggerFactory.Create(b => b.AddDebug()).CreateLogger<LogMessageAction>()),
-                new RequestApprovalAction(deps),
-                new RunScriptAction(
-                    deps,
-                    new ScriptExecutor(Mock.Of<IHttpClientFactory>(), LoggerFactory.Create(b => b.AddDebug()).CreateLogger<ScriptExecutor>()),
-                    new ScriptValidator(),
-                    Options.Create(new ScriptingOptions()),
-                    Options.Create(new ExecutionOptions()),
-                    LoggerFactory.Create(b => b.AddDebug()).CreateLogger<RunScriptAction>()),
-            };
-        });
-
-        var triggers = new TriggerCollection(() =>
-        {
-            var deps = new TriggerInfrastructure(modelResolver);
-            return new ITrigger[] { new ManualTrigger(deps) };
-        });
-
-        var controlFlow = new ControlFlowCollection(() =>
-        {
-            var deps = new ControlFlowInfrastructure(modelResolver);
-            return new IControlFlow[] { new ForEachControlFlow(deps) };
-        });
-
-        var middlewareCollection = new ActionMiddlewareCollection(Array.Empty<IActionMiddleware>);
-
-        var services = new ServiceCollection();
-        services.AddLogging(b => b.AddDebug());
-        services.AddWorkflow();
-
-        _runRepository = new EFCoreAutomationRunRepository(dbContextFactory);
-        services.AddSingleton(_runRepository);
-
-        services.AddSingleton(actions);
-        services.AddSingleton(triggers);
-        services.AddSingleton(controlFlow);
-        services.AddSingleton(middlewareCollection);
-        services.AddSingleton(new BindingEvaluator(new BindingFilterCollection(Array.Empty<IBindingFilter>)));
-        services.AddSingleton<ForEachCollectionCache>();
-        services.AddSingleton<StepOutputHydrationCache>();
-        services.AddSingleton<SettingsBindingResolver>();
-        services.AddSingleton<ConditionEvaluator>();
-        services.AddSingleton<ActionMiddlewarePipeline>();
-        services.AddMetrics();
-        services.AddSingleton<AutomateMetrics>();
-
-        // The threshold under test: anything above this many UTF-8 bytes is offloaded.
-        services.Configure<ExecutionOptions>(o => o.MaxInlineOutputBytes = MaxInlineBytes);
-
-        var workspace = new WorkspaceBuilder().WithName("Step Output Offload Workspace").Build();
-        var workspaceService = new Mock<IWorkspaceService>();
-        workspaceService.Setup(w => w.GetWorkspaceAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(workspace);
-        services.AddSingleton(workspaceService.Object);
-
-        var serviceAccountResolver = new Mock<IWorkspaceServiceAccountResolver>();
-        serviceAccountResolver.Setup(r => r.GetServiceAccountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Mock.Of<IUser>(u => u.AllowedSections == new[] { "content", "media", "members", "users" }));
-        services.AddSingleton(serviceAccountResolver.Object);
-        services.AddSingleton<ISectionAccessChecker, SectionAccessChecker>();
-
-        services.AddSingleton(new TriggerDispatchAuthorizerCollection(Array.Empty<ITriggerDispatchAuthorizer>));
-
-        services.AddSingleton(Mock.Of<IConnectionService>());
-
-        services.Configure<RateLimitingOptions>(o => o.Enabled = false);
-        services.AddSingleton<IRateLimitService, RateLimitService>();
-
-        services.AddSingleton<IStepErrorClassifier, DefaultStepErrorClassifier>();
-        services.AddSingleton<IWorkflowCompiler, WorkflowCompiler>();
-        services.AddSingleton<ICircuitBreakerService, StubCircuitBreakerService>();
-        services.AddSingleton<IEventAggregator>(Mock.Of<IEventAggregator>());
-        services.AddSingleton<AutomateReadinessSignal>();
-        services.AddSingleton<IAutomationExecutor, AutomationExecutor>();
-
-        _provider = services.BuildServiceProvider();
-
-        _workflowHost = _provider.GetRequiredService<IWorkflowHost>();
-        _persistence = _provider.GetRequiredService<IPersistenceProvider>();
-        await _workflowHost.StartAsync(CancellationToken.None);
-
-        _automationServiceMock = new Mock<IAutomationService>();
-
-        var versionService = new Mock<IEntityVersionService>();
-
-        var nodeEligibility = new Mock<IExecutionNodeEligibility>();
-        nodeEligibility.Setup(e => e.CanExecuteWorkflows()).Returns(true);
-
-        _handler = new TriggerEventHandler(
-            _automationServiceMock.Object,
-            versionService.Object,
-            _provider.GetRequiredService<IAutomationExecutor>(),
-            nodeEligibility.Object,
-            triggers,
-            _provider.GetRequiredService<IWorkspaceServiceAccountResolver>(),
-            _provider.GetRequiredService<ISectionAccessChecker>(),
-            _provider.GetRequiredService<TriggerDispatchAuthorizerCollection>(),
-            _provider.GetRequiredService<IOptionsMonitor<ExecutionOptions>>(),
-            _provider.GetRequiredService<ILogger<TriggerEventHandler>>());
+        _host = await WorkflowEngineHost.StartAsync(
+            deps => [WorkflowEngineHost.LogMessage(deps), new RequestApprovalAction(deps), WorkflowEngineHost.RunScript(deps)],
+            deps => [new ForEachControlFlow(deps)],
+            // The threshold under test: anything above this many UTF-8 bytes is offloaded.
+            configureServices: (services, _) => services.Configure<ExecutionOptions>(o => o.MaxInlineOutputBytes = MaxInlineBytes));
+        _runRepository = _host.RunRepository;
+        _persistence = _host.Persistence;
     }
 
     [Fact]
@@ -188,7 +58,7 @@ public class StepOutputOffloadTests : IAsyncLifetime
         var readerStep = LogStep("readerLog", "saw:${ steps.bigLog.message }");
 
         var automation = BuildAutomation("test-offload-large-output", bigStep, readerStep);
-        await TriggerAsync(automation);
+        await _host.TriggerAsync(automation);
 
         var run = await WaitForRunAsync(automation.Id, TestTimeouts.WorkflowWait);
         var instance = await WaitForWorkflowStatusAsync(run, WorkflowStatus.Complete, TestTimeouts.WorkflowWait);
@@ -217,7 +87,7 @@ public class StepOutputOffloadTests : IAsyncLifetime
         var readerStep = LogStep("readerLog", "saw:${ steps.smallLog.message }");
 
         var automation = BuildAutomation("test-offload-small-output", smallStep, readerStep);
-        await TriggerAsync(automation);
+        await _host.TriggerAsync(automation);
 
         var run = await WaitForRunAsync(automation.Id, TestTimeouts.WorkflowWait);
         var instance = await WaitForWorkflowStatusAsync(run, WorkflowStatus.Complete, TestTimeouts.WorkflowWait);
@@ -265,7 +135,7 @@ public class StepOutputOffloadTests : IAsyncLifetime
             .WithConnection(forEachStep.Id, bigStep.Id)
             .WithConnection(bigStep.Id, readerStep.Id)
             .Build();
-        await TriggerAsync(automation);
+        await _host.TriggerAsync(automation);
 
         var run = await WaitForRunAsync(automation.Id, TestTimeouts.WorkflowWait);
         var instance = await WaitForWorkflowStatusAsync(run, WorkflowStatus.Complete, TestTimeouts.WorkflowWait);
@@ -301,7 +171,7 @@ public class StepOutputOffloadTests : IAsyncLifetime
         };
 
         var automation = BuildAutomation("test-offload-approval-prompt", bigStep, approvalStep);
-        await TriggerAsync(automation);
+        await _host.TriggerAsync(automation);
 
         var run = await WaitForRunAsync(automation.Id, TestTimeouts.WorkflowWait);
 
@@ -330,7 +200,7 @@ public class StepOutputOffloadTests : IAsyncLifetime
         var tailStep = LogStep("tailLog", "done");
 
         var automation = BuildAutomation("test-offload-trigger-output", readerStep, tailStep);
-        await TriggerAsync(automation, new Dictionary<string, object?> { ["recordFieldsJson"] = payload });
+        await _host.TriggerAsync(automation, new Dictionary<string, object?> { ["recordFieldsJson"] = payload });
 
         var run = await WaitForRunAsync(automation.Id, TestTimeouts.WorkflowWait);
         var instance = await WaitForWorkflowStatusAsync(run, WorkflowStatus.Complete, TestTimeouts.WorkflowWait);
@@ -363,7 +233,7 @@ public class StepOutputOffloadTests : IAsyncLifetime
         var tailStep = LogStep("tailLog", "done");
 
         var automation = BuildAutomation("test-offload-small-trigger-output", readerStep, tailStep);
-        await TriggerAsync(automation, new Dictionary<string, object?> { ["country"] = country });
+        await _host.TriggerAsync(automation, new Dictionary<string, object?> { ["country"] = country });
 
         var run = await WaitForRunAsync(automation.Id, TestTimeouts.WorkflowWait);
         var instance = await WaitForWorkflowStatusAsync(run, WorkflowStatus.Complete, TestTimeouts.WorkflowWait);
@@ -402,7 +272,7 @@ public class StepOutputOffloadTests : IAsyncLifetime
         };
 
         var automation = BuildAutomation("test-offload-run-script", bigStep, scriptStep);
-        await TriggerAsync(automation, new Dictionary<string, object?> { ["payload"] = triggerPayload });
+        await _host.TriggerAsync(automation, new Dictionary<string, object?> { ["payload"] = triggerPayload });
 
         var run = await WaitForRunAsync(automation.Id, TestTimeouts.WorkflowWait);
         var instance = await WaitForWorkflowStatusAsync(run, WorkflowStatus.Complete, TestTimeouts.WorkflowWait);
@@ -429,7 +299,7 @@ public class StepOutputOffloadTests : IAsyncLifetime
         var tailStep = LogStep("tailLog", "done");
 
         var automation = BuildAutomation("test-offload-step-run-data", bigStep, tailStep);
-        await TriggerAsync(automation, new Dictionary<string, object?> { ["country"] = "dk" });
+        await _host.TriggerAsync(automation, new Dictionary<string, object?> { ["country"] = "dk" });
 
         var run = await WaitForRunAsync(automation.Id, TestTimeouts.WorkflowWait);
         var instance = await WaitForWorkflowStatusAsync(run, WorkflowStatus.Complete, TestTimeouts.WorkflowWait);
@@ -448,9 +318,9 @@ public class StepOutputOffloadTests : IAsyncLifetime
 
         // Sanitized for display, the offloaded output comes back whole (it is under the cap).
         var sanitizer = new RunDataSanitizer(
-            _provider.GetRequiredService<ActionCollection>(),
-            _provider.GetRequiredService<ControlFlowCollection>(),
-            _provider.GetRequiredService<ILogger<RunDataSanitizer>>());
+            _host.Services.GetRequiredService<ActionCollection>(),
+            _host.Services.GetRequiredService<ControlFlowCollection>(),
+            _host.Services.GetRequiredService<ILogger<RunDataSanitizer>>());
         var output = sanitizer.SanitizeStepOutput(stepRunData.ActionAlias, stepRunData.OutputData);
         output.Truncated.ShouldBeFalse();
         ReadMessage(output.Value!).ShouldBe(payload);
@@ -476,7 +346,7 @@ public class StepOutputOffloadTests : IAsyncLifetime
         var tailStep = LogStep("tailLog", "done");
 
         var automation = BuildAutomation("test-step-input-masked", secretStep, tailStep);
-        await TriggerAsync(automation);
+        await _host.TriggerAsync(automation);
 
         var run = await WaitForRunAsync(automation.Id, TestTimeouts.WorkflowWait);
         await WaitForWorkflowStatusAsync(run, WorkflowStatus.Complete, TestTimeouts.WorkflowWait);
@@ -490,9 +360,9 @@ public class StepOutputOffloadTests : IAsyncLifetime
         secretRun.OutputData.ShouldContain(secret);
 
         var sanitizer = new RunDataSanitizer(
-            _provider.GetRequiredService<ActionCollection>(),
-            _provider.GetRequiredService<ControlFlowCollection>(),
-            _provider.GetRequiredService<ILogger<RunDataSanitizer>>());
+            _host.Services.GetRequiredService<ActionCollection>(),
+            _host.Services.GetRequiredService<ControlFlowCollection>(),
+            _host.Services.GetRequiredService<ILogger<RunDataSanitizer>>());
         sanitizer.SanitizeStepOutput(secretRun.ActionAlias, secretRun.OutputData).Value.ShouldNotContain(secret);
     }
 
@@ -519,23 +389,6 @@ public class StepOutputOffloadTests : IAsyncLifetime
             .WithTriggerConnection(first.Id)
             .WithConnection(first.Id, second.Id)
             .Build();
-
-    private async Task TriggerAsync(Automation automation, Dictionary<string, object?>? triggerOutput = null)
-    {
-        _automationServiceMock
-            .Setup(s => s.GetAllAutomationsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { automation });
-
-        var triggerMessage = new TriggerEventMessage
-        {
-            TriggerAlias = "umbracoAutomate.manual",
-            InitiatorType = "system",
-            OutputData = triggerOutput is null
-                ? null
-                : JsonSerializer.Serialize(triggerOutput, JsonOptions.Default),
-        };
-        await _handler.HandleAsync(JsonSerializer.Serialize(triggerMessage, JsonOptions.Default), CancellationToken.None);
-    }
 
     private static string ReadMessage(string outputData)
     {
@@ -613,10 +466,5 @@ public class StepOutputOffloadTests : IAsyncLifetime
         throw new TimeoutException($"Workflow for run {run.Id} did not reach {status} within {timeout}.");
     }
 
-    public async Task DisposeAsync()
-    {
-        await _workflowHost.StopAsync(CancellationToken.None);
-        await _provider.DisposeAsync();
-        _fixture.Dispose();
-    }
+    public async Task DisposeAsync() => await _host.DisposeAsync();
 }
