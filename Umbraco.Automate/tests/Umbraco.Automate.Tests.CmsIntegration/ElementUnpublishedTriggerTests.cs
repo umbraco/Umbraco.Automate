@@ -4,6 +4,7 @@ using Umbraco.Automate.Tests.CmsIntegration.Harness;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Services;
+using Umbraco.Cms.Core.Services.OperationStatus;
 using Umbraco.Cms.Tests.Common.Builders;
 
 namespace Umbraco.Automate.Tests.CmsIntegration;
@@ -23,7 +24,7 @@ public class ElementUnpublishedTriggerTests : TriggerIntegrationTest
     [Test]
     public async Task Unpublishing_a_published_element_queues_one_unpublished_event()
     {
-        var element = await CreatePublishedElementAsync();
+        var element = CreatePublishedElement(await CreateElementTypeAsync(), "Snippet");
 
         ElementService.Unpublish(element).Success.ShouldBeTrue();
 
@@ -35,7 +36,7 @@ public class ElementUnpublishedTriggerTests : TriggerIntegrationTest
     [Test]
     public async Task Deleting_a_published_element_queues_no_unpublished_event()
     {
-        var element = await CreatePublishedElementAsync();
+        var element = CreatePublishedElement(await CreateElementTypeAsync(), "Snippet");
 
         ElementService.Delete(element).Success.ShouldBeTrue();
 
@@ -43,16 +44,35 @@ public class ElementUnpublishedTriggerTests : TriggerIntegrationTest
         Dispatcher.EventsFor(Unpublished).ShouldBeEmpty();
     }
 
-    /// <summary>
-    /// Publishes a new element, checking the publish was recorded so a later "no event" can't pass on dead wiring.
-    /// </summary>
-    private async Task<IElement> CreatePublishedElementAsync()
+    [Test]
+    public async Task Deleting_an_element_type_with_published_elements_queues_no_unpublished_event()
+    {
+        var elementType = await CreateElementTypeAsync();
+        var first = CreatePublishedElement(elementType, "First");
+        var second = CreatePublishedElement(elementType, "Second");
+
+        var result = await ContentTypeService.DeleteAsync(elementType.Key, Constants.Security.SuperUserKey);
+
+        result.ShouldBe(ContentTypeOperationStatus.Success);
+        ElementService.GetById(first.Key).ShouldBeNull();
+        ElementService.GetById(second.Key).ShouldBeNull();
+        Dispatcher.EventsFor(Unpublished).ShouldBeEmpty();
+    }
+
+    private async Task<IContentType> CreateElementTypeAsync()
     {
         var elementType = ContentTypeBuilder.CreateSimpleElementType();
         var result = await ContentTypeService.CreateAsync(elementType, Constants.Security.SuperUserKey);
         result.Success.ShouldBeTrue();
+        return elementType;
+    }
 
-        var element = new Element("Snippet", Constants.System.Root, elementType);
+    /// <summary>
+    /// Publishes a new element, checking the publish was recorded so a later "no event" can't pass on dead wiring.
+    /// </summary>
+    private IElement CreatePublishedElement(IContentType elementType, string name)
+    {
+        var element = new Element(name, Constants.System.Root, elementType);
         ElementService.Save(element);
 
         Dispatcher.Clear();
