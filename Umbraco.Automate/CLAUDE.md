@@ -16,7 +16,8 @@ Umbraco.Automate/
 │   ├── Umbraco.Automate.Persistence/        # EF Core DbContext, repositories
 │   ├── Umbraco.Automate.Persistence.SqlServer/  # SQL Server migrations
 │   ├── Umbraco.Automate.Persistence.Sqlite/     # SQLite migrations
-│   └── Umbraco.Automate.Startup/            # Umbraco Composer, DI registration
+│   ├── Umbraco.Automate.Startup/            # Umbraco Composer, DI registration
+│   └── Umbraco.Automate.Testing/            # Test harness and builders for unit testing actions and triggers
 └── tests/
     ├── Umbraco.Automate.Tests.Common/       # Shared test utilities
     ├── Umbraco.Automate.Tests.Unit/         # Unit tests (xUnit + Shouldly + Moq)
