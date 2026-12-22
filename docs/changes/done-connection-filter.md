@@ -46,7 +46,7 @@ connection wins" rule in a second place.
 
 ## Tasks
 
-- [ ] Evaluate the filter on the Done connection. Engine tests: For Each, While and Parallel,
+- [x] Evaluate the filter on the Done connection. Engine tests: For Each, While and Parallel,
   each with the filter met and not met, and a container nested in a For Each whose Done filter
   reads the outer `loop.item`. Compiler and graph tests: only the picked Done connection's filter
   counts, and a container with no Done connection keeps its plain outcome. Update
@@ -63,6 +63,11 @@ connection wins" rule in a second place.
 
 Choices made during the build that this file left open. Dated, with who decided.
 
+- 22-12-2026: The engine tests reuse ActionRoutingHarness, which now also registers For Each, While and Parallel, instead of copying another host setup (change-build, task 1, agent)
+- 22-12-2026: A Done filter that throws makes the container retry, as a throwing filter already does on an If or Switch step; before, it was ignored (change-build, task 1, agent)
+
 ## Follow-ups
 
 ## Log
+
+- Task 1: `a750ff51`. New engine tests ContainerDoneFilterTests: 5 failed / 4 passed on the old code (the Done step ran although its filter wasn't met), 9/9 after. Full suites after: unit 3077/3077, integration 313/313. Demo site, through the Management API with a real login, before: the step after the For Each ran with an unmet filter, and a nested For Each's Done step ran for all three outer items; after: it didn't run, and the nested one ran for beta only; every run Completed. Review (task and whole change): PASS, round 1.
