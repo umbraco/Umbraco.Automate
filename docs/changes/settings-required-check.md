@@ -42,7 +42,7 @@ Undefined, null and "" count as empty. `false`, `0` and an empty list don't.
 
 ## Tasks
 
-- [ ] Add `UaRequiredFieldValidator` and use it in the settings form, with component tests for: an empty required field, an optional field, a field hidden by `visibleWhen`, an editor that already enforces `mandatory`, an empty list, `false` and `0`, a binding, and the message clearing once the field is filled
+- [x] Add `UaRequiredFieldValidator` and use it in the settings form, with component tests for: an empty required field, an optional field, a field hidden by `visibleWhen`, an editor that already enforces `mandatory`, an empty list, `false` and `0`, a binding, and the message clearing once the field is filled
 
 ## Out of scope
 
@@ -65,3 +65,4 @@ Undefined, null and "" count as empty. `false`, `0` and an empty list don't.
 
 ## Log
 
+- Task 1: `30c8d5bc`. 10 of the first 18 component tests failed on the unfixed form; 26/26 pass now, and all 50 client tests. Reviewer: FAIL (focus), FAIL (tab switch), PASS. Demo site on 18.1, with a throwaway step and connection type: an empty required CMS picker saved before and is refused now, for a step, an existing step and a connection; a bound value, 0, an empty list and a hidden field still save; no double message; the marker clears once the field is filled. Existing acceptance specs for required types, the settings form and connections: 8/8
