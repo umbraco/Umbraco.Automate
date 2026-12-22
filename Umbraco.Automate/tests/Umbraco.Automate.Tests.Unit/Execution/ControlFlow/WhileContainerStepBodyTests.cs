@@ -101,7 +101,7 @@ public class WhileContainerStepBodyTests
 
         var body = CreateBody(
             AlwaysTrueSettings(),
-            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), alwaysFalse)]);
+            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), alwaysFalse, "'next' (next)")]);
 
         var result = body.Run(CreateContext());
 
@@ -122,7 +122,7 @@ public class WhileContainerStepBodyTests
 
         var body = CreateBody(
             AlwaysTrueSettings(),
-            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), alwaysTrue)]);
+            branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), alwaysTrue, "'next' (next)")]);
 
         var result = body.Run(CreateContext());
 
