@@ -1,5 +1,7 @@
 # Refresh Slack user tokens when token rotation is on
 
+> **Status:** Shipped in #695 into `v18/dev` on 21-12-2026, ported in #699 (v19) and #700 (v17). One follow-up still open (below).
+
 Branch `v18/feature/slack-user-token-refresh`, cut from `v18/dev`. Source: tracker issue #652.
 
 ## Problem
