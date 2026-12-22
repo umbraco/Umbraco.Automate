@@ -1,37 +1,13 @@
-using System.Text.Json;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Umbraco.Automate.Core;
 using Umbraco.Automate.Core.Actions;
-using Umbraco.Automate.Core.Actions.Middleware;
 using Umbraco.Automate.Core.Automations;
-using Umbraco.Automate.Core.Bindings;
-using Umbraco.Automate.Core.Conditions;
-using Umbraco.Automate.Core.Configuration;
-using Umbraco.Automate.Core.Connections;
-using Umbraco.Automate.Core.ControlFlow;
 using Umbraco.Automate.Core.ControlFlow.BuiltIn;
-using Umbraco.Automate.Core.Diagnostics;
-using Umbraco.Automate.Core.Dispatch;
-using Umbraco.Automate.Core.Dispatch.Authorization;
 using Umbraco.Automate.Core.Execution;
-using Umbraco.Automate.Core.Execution.ControlFlow;
 using Umbraco.Automate.Core.Runs;
-using Umbraco.Automate.Core.Security;
-using Umbraco.Automate.Core.Settings;
-using Umbraco.Automate.Core.Triggers;
-using Umbraco.Automate.Core.Triggers.BuiltIn;
-using Umbraco.Automate.Core.Versioning;
-using Umbraco.Automate.Core.Workspaces;
-using Umbraco.Automate.Persistence.Runs;
 using Umbraco.Automate.Testing.Builders;
 using Umbraco.Automate.Tests.Common;
-using Umbraco.Automate.Tests.Common.Fixtures;
 using Umbraco.Cms.Core.Events;
-using Umbraco.Cms.Core.Models.Membership;
-using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
 namespace Umbraco.Automate.Tests.Integration;
@@ -49,103 +25,30 @@ public class RunCancellationTests : IAsyncLifetime
 {
     private const int CollectionSize = 150;
 
-    private ServiceProvider _provider = null!;
-    private IWorkflowHost _workflowHost = null!;
-    private EfCoreTestFixture _fixture = null!;
-    private TriggerEventHandler _handler = null!;
+    private WorkflowEngineHost _host = null!;
     private IAutomationRunRepository _runRepository = null!;
     private IAutomationRunService _runService = null!;
     private Automation _automation = null!;
-    private Workspace _workspace = null!;
 
     public async Task InitializeAsync()
     {
-        _fixture = new EfCoreTestFixture();
-        var dbContextFactory = new TestDbContextFactory(_fixture.CreateContext);
-        var configuration = new ConfigurationBuilder().Build();
-
-        var modelResolver = new EditableModelResolver(new ConfigurationReferenceResolver(configuration));
-
-        var actions = new ActionCollection(() =>
-        {
-            var deps = new ActionInfrastructure(modelResolver);
-            return new IAction[] { new SlowStepAction(deps) };
-        });
-
-        var triggers = new TriggerCollection(() =>
-        {
-            var deps = new TriggerInfrastructure(modelResolver);
-            return new ITrigger[] { new ManualTrigger(deps) };
-        });
-
-        var controlFlow = new ControlFlowCollection(() =>
-        {
-            var deps = new ControlFlowInfrastructure(modelResolver);
-            return new IControlFlow[] { new ForEachControlFlow(deps) };
-        });
-
-        var middlewareCollection = new ActionMiddlewareCollection(Array.Empty<IActionMiddleware>);
-
-        var services = new ServiceCollection();
-        services.AddLogging(b => b.AddDebug());
-        services.AddWorkflow();
-        // Backs RunCancellationStepMiddleware's short-TTL run-status cache.
-        services.AddMemoryCache();
-        services.AddWorkflowStepMiddleware<RunCancellationStepMiddleware>();
-
-        _runRepository = new EFCoreAutomationRunRepository(dbContextFactory);
-        services.AddSingleton(_runRepository);
-
-        services.AddSingleton(actions);
-        services.AddSingleton(triggers);
-        services.AddSingleton(controlFlow);
-        services.AddSingleton(middlewareCollection);
-        services.AddSingleton(new BindingEvaluator(new BindingFilterCollection(Array.Empty<IBindingFilter>)));
-        services.AddSingleton<SettingsBindingResolver>();
-        services.AddSingleton<ConditionEvaluator>();
-        services.AddSingleton<ActionMiddlewarePipeline>();
-        services.AddMetrics();
-        services.AddSingleton<AutomateMetrics>();
-
-        _workspace = new WorkspaceBuilder().WithName("Run Cancellation Workspace").Build();
-        var workspaceService = new Mock<IWorkspaceService>();
-        workspaceService.Setup(w => w.GetWorkspaceAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(_workspace);
-        services.AddSingleton(workspaceService.Object);
-
-        var serviceAccountResolver = new Mock<IWorkspaceServiceAccountResolver>();
-        serviceAccountResolver.Setup(r => r.GetServiceAccountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Mock.Of<IUser>(u => u.AllowedSections == new[] { "content", "media", "members", "users" }));
-        services.AddSingleton(serviceAccountResolver.Object);
-        services.AddSingleton<ISectionAccessChecker, SectionAccessChecker>();
-
-        services.AddSingleton(new TriggerDispatchAuthorizerCollection(Array.Empty<ITriggerDispatchAuthorizer>));
-
-        services.AddSingleton(Mock.Of<IConnectionService>());
-
-        services.Configure<RateLimitingOptions>(o => o.Enabled = false);
-        services.AddSingleton<IRateLimitService, RateLimitService>();
-
-        services.AddSingleton<IStepErrorClassifier, DefaultStepErrorClassifier>();
-        services.AddSingleton<ForEachCollectionCache>();
-        services.AddSingleton<StepOutputHydrationCache>();
-        services.AddSingleton<IWorkflowCompiler, WorkflowCompiler>();
-        services.AddSingleton<ICircuitBreakerService, StubCircuitBreakerService>();
-        services.AddSingleton<IEventAggregator>(Mock.Of<IEventAggregator>());
-        services.AddSingleton<AutomateReadinessSignal>();
-        services.AddSingleton<IAutomationExecutor, AutomationExecutor>();
-
-        _provider = services.BuildServiceProvider();
-
-        _workflowHost = _provider.GetRequiredService<IWorkflowHost>();
-        await _workflowHost.StartAsync(CancellationToken.None);
+        _host = await WorkflowEngineHost.StartAsync(
+            deps => [new SlowStepAction(deps)],
+            deps => [new ForEachControlFlow(deps)],
+            configureServices: (services, _) =>
+            {
+                // Backs RunCancellationStepMiddleware's short-TTL run-status cache.
+                services.AddMemoryCache();
+                services.AddWorkflowStepMiddleware<RunCancellationStepMiddleware>();
+            });
+        _runRepository = _host.RunRepository;
 
         _runService = new AutomationRunService(
             _runRepository,
             Mock.Of<IRunDataSanitizer>(),
-            _workflowHost,
-            _provider.GetRequiredService<IEventAggregator>(),
-            _provider.GetRequiredService<ILogger<AutomationRunService>>());
+            _host.WorkflowHost,
+            _host.Services.GetRequiredService<IEventAggregator>(),
+            _host.Services.GetRequiredService<ILogger<AutomationRunService>>());
 
         // Build: ManualTrigger → ForEach(150 items, sequential) → SlowStep
         var collection = string.Join(",", Enumerable.Range(0, CollectionSize).Select(i => $"item{i}"));
@@ -179,39 +82,12 @@ public class RunCancellationTests : IAsyncLifetime
             .WithTriggerConnection(forEachStep.Id)
             .WithConnection(forEachStep.Id, slowStep.Id)
             .Build();
-
-        var automationService = new Mock<IAutomationService>();
-        automationService.Setup(s => s.GetAllAutomationsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { _automation });
-
-        var versionService = new Mock<IEntityVersionService>();
-
-        var nodeEligibility = new Mock<IExecutionNodeEligibility>();
-        nodeEligibility.Setup(e => e.CanExecuteWorkflows()).Returns(true);
-
-        _handler = new TriggerEventHandler(
-            automationService.Object,
-            versionService.Object,
-            _provider.GetRequiredService<IAutomationExecutor>(),
-            nodeEligibility.Object,
-            triggers,
-            _provider.GetRequiredService<IWorkspaceServiceAccountResolver>(),
-            _provider.GetRequiredService<ISectionAccessChecker>(),
-            _provider.GetRequiredService<TriggerDispatchAuthorizerCollection>(),
-            _provider.GetRequiredService<IOptionsMonitor<ExecutionOptions>>(),
-            _provider.GetRequiredService<ILogger<TriggerEventHandler>>());
     }
 
     [Fact]
     public async Task TerminateRun_WhileActivelyExecuting_StopsExecution()
     {
-        var triggerMessage = new TriggerEventMessage
-        {
-            TriggerAlias = "umbracoAutomate.manual",
-            InitiatorType = "system",
-        };
-        var body = JsonSerializer.Serialize(triggerMessage, JsonOptions.Default);
-        await _handler.HandleAsync(body, CancellationToken.None);
+        await _host.TriggerAsync(_automation);
 
         // Wait until the run is actively executing: workflow instance assigned and a few
         // body iterations already recorded, so the terminate lands mid-loop.
@@ -259,7 +135,7 @@ public class RunCancellationTests : IAsyncLifetime
 
     private async Task<WorkflowInstance> WaitForWorkflowToStopAsync(string workflowInstanceId, TimeSpan timeout)
     {
-        var persistence = _provider.GetRequiredService<IPersistenceProvider>();
+        var persistence = _host.Persistence;
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
         {
@@ -275,12 +151,7 @@ public class RunCancellationTests : IAsyncLifetime
         throw new TimeoutException($"Workflow {workflowInstanceId} still runnable after {timeout}.");
     }
 
-    public async Task DisposeAsync()
-    {
-        await _workflowHost.StopAsync(CancellationToken.None);
-        await _provider.DisposeAsync();
-        _fixture.Dispose();
-    }
+    public async Task DisposeAsync() => await _host.DisposeAsync();
 }
 
 /// <summary>
