@@ -1,5 +1,7 @@
 # Refuse an empty required setting, whatever editor it uses
 
+> **Status:** Shipped in #759 into `v18/dev`. The follow-ups below are still open; the v17 port is #764.
+
 Branch `v18/feature/settings-required-check`, cut from `v18/dev`. Source: issue #717.
 
 ## Problem
