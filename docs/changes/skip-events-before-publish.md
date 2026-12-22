@@ -27,8 +27,8 @@ an automation can run for something that happened before it was published.
 ## Approach
 
 When an automation goes from not published to published, `AutomationService.PublishAutomationAsync`
-stores the outbox's newest message ID on it, in a new nullable column `PublishedAfterMessageId`.
-`TriggerEventHandler` leaves out automations whose marker is at or above the message's ID.
+stores the outbox's newest message ID on it, in a new nullable column `PublishedAfterMessageId`,
+and when it did so, in `PublishMarkerSetUtc`. `TriggerEventHandler` leaves out automations whose marker is at or above the message's ID.
 
 - Publishing an automation that is already published leaves the marker alone, or events still
   waiting when someone publishes an edit would be lost. Unpublishing and publishing again moves it.
@@ -39,9 +39,9 @@ stores the outbox's newest message ID on it, in a new nullable column `Published
 - The skipped automations are taken out before the matches are counted, because a rate-limited
   event is only retried when it matched a single automation.
 - If the outbox's numbering ever starts again from 1 (see "What was checked", 1), every new event
-  would sit below the marker and be dropped without a word. So an event is only skipped when it
-  also wasn't created well after the automation's last change (`CreatedUtc` more than an hour past
-  `DateModified`). Both values are already loaded.
+  would sit below the marker and be dropped without a word. So an event created more than 10 minutes
+  after the marker was set runs whatever its ID is. The 10 minutes allow for clocks that differ
+  between servers. Both times are already loaded.
 
 ## What was checked
 
@@ -50,7 +50,8 @@ stores the outbox's newest message ID on it, in a new nullable column `Published
    table. SQL Server: `IDENTITY` never goes back; it can leave gaps after a restart, which is
    harmless. Clean-up uses `DELETE`, which doesn't reset either. What does restart it: someone
    running `TRUNCATE TABLE` (SQL Server), deleting from `sqlite_sequence`, or copying the
-   automations to a new database without the outbox. The created-time check above covers those.
+   automations to a new database without the outbox. The created-time check above covers those: at
+   worst, events from the first 10 minutes after a publish are lost if the restart falls in them.
    An empty outbox gives no marker: nothing is waiting, so there is nothing to skip.
 2. **Transactions.** An ID is handed out when the event is written, so an ID at or below the marker
    was written before the marker was read. An event whose transaction is still open at publish time
@@ -74,11 +75,11 @@ stores the outbox's newest message ID on it, in a new nullable column `Published
 
 ## Tasks
 
-- [ ] Store the marker: `Automation.PublishedAfterMessageId`, the column, migrations for SQL Server
+- [x] Store the marker: `Automation.PublishedAfterMessageId` and `PublishMarkerSetUtc`, the columns, migrations for SQL Server
       and SQLite, written only by `SaveMetadataAsync`, and `IOutboxStore.GetNewestMessageIdAsync`.
       Tests for what writes it, what doesn't carry it, the numbering after a clean-up, and an
       upgrade of an existing database.
-- [ ] Give the handler the message and skip automations published after it. Tests for an event below,
+- [x] Give the handler the message and skip automations published after it. Tests for an event below,
       at and above the marker, no marker, a shared event, a rate limit, and restarted numbering.
 - [ ] Set the marker in `PublishAutomationAsync` when the automation wasn't published. Tests through
       the real outbox store, dispatcher and handler: an event waiting at publish, a republish with
@@ -97,7 +98,10 @@ stores the outbox's newest message ID on it, in a new nullable column `Published
 - 22-12-2026: Added an overload to `IMessageHandler` instead of changing its method (change-build,
   agent). About 20 tests call the body-only method, and three open PRs rewrite those tests.
 - 22-12-2026: Added the created-time check for restarted numbering (change-build, agent). Without it,
-  truncating a flooded outbox (#627) would silently stop every automation published since.
+  truncating a flooded outbox (#627) would silently stop every automation already published.
+- 22-12-2026: That check has its own column, so the migration adds two, not one (change-build, agent,
+  from review). `DateModified` was tried first, but every draft save moves it, so each edit after a
+  restart would have dropped more events.
 
 ## Follow-ups
 
@@ -105,5 +109,12 @@ None so far.
 
 ## Log
 
+- SQL Server, on LocalDB with a throwaway test (22-12-2026): the upgrade keeps the row with a null
+  marker; numbering carries on after every row is deleted and restarts at 1 after `TRUNCATE`; with
+  an insert transaction open, the newest-ID read waits under default locking and returns the older
+  ID with row versioning.
 - Overlap with community PR #628: `IOutboxStore.cs` and `EFCoreOutboxStore.cs` each gain one method here
   (`GetNewestMessageIdAsync`), next to the ones that PR adds. No shared lines are changed.
+- Task 1: `bc615190`. Its tests fail without the storage code (8 of 11) and pass with it.
+- Task 2: `62f8c289`. The six skip tests fail without the handler change and pass with it. The
+  restarted-numbering test failed against the first version of the check.
