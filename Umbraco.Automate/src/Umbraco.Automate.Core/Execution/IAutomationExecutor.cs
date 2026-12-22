@@ -20,7 +20,15 @@ public interface IAutomationExecutor
     /// runs started by a non-automation source; otherwise the chain carried by the trigger
     /// event that caused this run. Does NOT include the current automation.
     /// </param>
-    /// <returns>The ID of the created run.</returns>
+    /// <returns>
+    /// The ID of the created run, or <see cref="Guid.Empty"/> when an open circuit breaker skipped it.
+    /// The run may already have failed: an error after it was created is recorded on the run, not thrown.
+    /// </returns>
+    /// <remarks>
+    /// Errors before the run is created are thrown, such as a missing workspace, a rate limit or an
+    /// engine that isn't running. So is cancellation of <paramref name="cancellationToken"/>, and the
+    /// error from saving a run as failed.
+    /// </remarks>
     Task<Guid> ExecuteAsync(
         Automation automation,
         string initiatorType,
