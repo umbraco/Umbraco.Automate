@@ -15,19 +15,21 @@ says Running for ever, one more for each retry.
 
 ## Repro
 
-1. Publish two automations on Content Published. Make the second one fail to start: break its stored
-   published version in the database, so reading it throws.
+1. Publish three automations on Content Published: a good one, one that can't start, and another good
+   one. To keep the second from starting, make the database refuse to save its runs (a SQL trigger on
+   the run table).
 2. Publish a content item once.
-3. Expected: the first automation runs once. Only the second is retried and then given up on.
-   Actual: the first runs three times, and the event is dead-lettered for both.
+3. Expected: both good ones run once. Only the second is retried and then given up on.
+   Actual: the first runs three times, the third never runs, and the event is dead-lettered for all.
 
-Two more, through the same code:
+More, through the same code:
 
-- Give the second automation a While step whose settings use a configuration key that doesn't exist.
-  Expected: one Failed run that says so. Actual: three runs left Running, and the first automation
-  runs three times.
+- Give the second automation a For Each step whose collection is a configuration key that doesn't
+  exist. Expected: one Failed run that says so. Actual: three runs left Running, and the good ones as above.
 - Call a webhook, or choose Run now, when the trigger's settings use a configuration key that doesn't
   exist. Expected: a clean answer. Actual: a 500.
+- Delete an automation's workspace in the database (the backoffice refuses to), then choose Run now or
+  replay one of its runs. Expected: a clean answer. Actual: a 500.
 
 ## Cause
 
@@ -51,7 +53,7 @@ dead-lettered on its own.
 
 - One match, or a message that is already aimed at one automation: the error is thrown on, so the
   message itself is retried, as today.
-- Cancellation, a node that may not run automations and an engine that isn't running aren't one
+- Cancellation, a node that may not run automations, a database that isn't ready and an engine that isn't running aren't one
   automation's error. They still stop the whole message.
 - The new message has everything the first one had: payload, initiator and the chain of automations
   that caused the event. It also carries the first message's ID and created time, and the check for
@@ -65,12 +67,12 @@ dead-lettered on its own.
 - If it can't be written, the error is thrown on and the whole message is retried, so the event isn't lost.
 
 **End the run.** Any error after the run record is made ends the run as Failed through
-`FailRunBeforeStartAsync`, and the executor returns the run. It isn't retried: these errors come from
-how the automation is set up, so a retry would only add a Failed run and an alert each time. The run
+`FailRunBeforeStartAsync`, and the executor returns the run. It isn't retried: most of these errors come
+from how the automation is set up, so a retry would only add a Failed run and an alert each time. The run
 shows the error and can be replayed. Two cases in which the workflow does exist:
 
 - The queue is full (`OutboxBackpressureException`): the workflow is saved and the engine's poller
-  picks it up later, so the run goes on.
+  picks it up once the queue has room, so the run goes on.
 - Storing the workflow's ID on the run fails: the workflow is already running, so it is only logged.
 
 **Endpoints.** The webhook answers 503 with a fixed text and logs the reason. A sender retries a 503,
@@ -82,12 +84,12 @@ automation on every event to cover a rare error.
 
 ## Tasks
 
-- [ ] End the run as Failed when anything throws after the run record is made, and don't retry it.
-- [ ] Retry only the automation that failed when an event matched several. Tests for one failing first,
+- [x] End the run as Failed when anything throws after the run record is made, and don't retry it.
+- [x] Retry only the automation that failed when an event matched several. Tests for one failing first,
   in the middle and last; two failing; unpublished, deleted or published again before the retry; the
   same message handled twice; a failed write; a retry that reaches the dead-letter state; what still
   stops the whole message. Add the rule to `docs/engineering-spec.md`.
-- [ ] Answer 503 from the webhook and 400 from Run now when the trigger's settings don't resolve, and
+- [x] Answer 503 from the webhook and 400 from Run now when the trigger's settings don't resolve, and
   409 from Run now and replay when the workspace is missing.
 
 ## Out of scope
@@ -108,7 +110,28 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 22-12-2026: The retry is due at once and gets the full number of attempts, so with the first try that is one more than for a single automation (change-build, plan, agent)
 - 22-12-2026: A rate limit still skips the automation when the event matched others, because the issue leaves it out and a burst would double the outbox (change-build, plan, agent)
 - 22-12-2026: Cancelling the start itself leaves the run Running, as today. Startup recovery ends it (change-build, plan, agent)
+- 22-12-2026: Not retrying an error after the run record is made includes a short database failure while the workflow is being started. Such an event was retried before; now it ends as one Failed run that can be replayed. Retrying it would mean a Failed run for each attempt (change-build, task 1, agent)
+- 22-12-2026: A Start Automation step reports the other automation as started when that one can't be compiled or started, as it already does for a filter error; the Failed run shows the error (change-build, task 1, agent)
+
+- 22-12-2026: Whether an automation already has a retry is looked up for every event that isn't aimed at one automation, one indexed query each, because a second delivery can't be told from a first (change-build, task 2, agent)
+- 22-12-2026: Accepted: two servers that handle the same message at the same moment can both write a retry for the failed automation, because the key's index isn't unique. It takes a delivery longer than the 5 minutes after which a claim counts as abandoned (change-build, task 2, agent)
+- 22-12-2026: The webhook's 503 is logged as an error, and an unauthenticated caller can tell from it that a webhook automation has that ID, as it could from the 500 (change-build, task 3, agent)
 
 ## Follow-ups
 
+- Run now and replay answer 500 when the automation is over its rate limit. Not new.
+- A run whose workflow was saved while the queue was full never gets its workflow instance ID, so it can't be suspended, resumed or terminated from the backoffice. Not new.
+
 ## Log
+
+Demo site: https://127.0.0.1:44306, `dotnet run --launch-profile DemoSite` in `demos/v18/Umbraco.Automate.DemoSite`.
+
+- Before the fix, on the demo site (SQLite), one publish with three automations on Content Published and the
+  second one broken: the first ran 3 times, the third never ran, and the one message was dead-lettered after 3
+  attempts. With the For Each step, the second also had 3 runs left Running. The webhook and Run now with
+  unresolved settings, and Run now and replay with a missing workspace, answered 500.
+- Task 1: `5ba2905b`. 7 unit tests and the integration test failed before the fix. Review: FAIL on a run left Running when the caller had already cancelled, then PASS.
+- Task 2: `0ef2a030`. 16 unit and 7 integration tests failed before the fix. The integration tests also pass on SQL Server (LocalDB), run by hand. Review: PASS.
+- Task 3: `90ef1a23`. 5 controller tests and 1 integration test failed before the fix. Review: PASS.
+- After the fix, on the demo site, the same steps: both good automations ran once, and the broken one's own message was dead-lettered after 3 attempts. With the For Each step there is one Failed run that names the missing key, and no retry. The webhook answers 503 without the reason, Run now 400 with it, and Run now and replay 409 for the missing workspace.
+- Final source: unit 3192 and integration 396 pass
