@@ -8,6 +8,7 @@ using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Automations.Transfer;
 using Umbraco.Automate.Core.Connections;
 using Umbraco.Automate.Core.ControlFlow;
+using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Notifications.Channels;
@@ -80,6 +81,7 @@ public class PublishValidationTests
             serviceAccountResolver.Object,
             _scopeProvider.Object,
             Mock.Of<IAmbientWriteLock>(),
+            Mock.Of<IOutboxStore>(),
             Mock.Of<IEventMessagesFactory>(),
             actions,
             triggers,
