@@ -12,6 +12,7 @@ using Umbraco.Automate.Core.Execution;
 using Umbraco.Automate.Core.Execution.ControlFlow;
 using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Bindings.Filters;
+using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Notifications;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Workspaces;
@@ -321,6 +322,130 @@ public class AutomationExecutorTests
 
         await Should.ThrowAsync<InvalidOperationException>(
             () => _executor.ExecuteAsync(automation, "user", null, null, CancellationToken.None));
+
+        _runRepo.Verify(r => r.SaveAsync(It.IsAny<AutomationRun>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_FailsTheRun_WhenTheWorkflowCannotBeRegistered()
+    {
+        var saves = CaptureSaves();
+        _workflowRegistry.Setup(r => r.RegisterWorkflow(It.IsAny<WorkflowDefinition>()))
+            .Throws(new InvalidOperationException("cannot compile"));
+
+        var runId = await _executor.ExecuteAsync(CreateAutomation("testAction"), "user", null, null, CancellationToken.None);
+
+        AssertFailedRun(saves, runId, "cannot compile");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_FailsTheRun_WhenTheWorkflowCannotBeStarted()
+    {
+        var saves = CaptureSaves();
+        StartWorkflowThrows(new InvalidOperationException("cannot start"));
+
+        var runId = await _executor.ExecuteAsync(CreateAutomation("testAction"), "user", null, null, CancellationToken.None);
+
+        AssertFailedRun(saves, runId, "cannot start");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_FailsTheRun_WhenSomethingElseWasCancelled()
+    {
+        var saves = CaptureSaves();
+        StartWorkflowThrows(new TaskCanceledException("timed out"));
+
+        var runId = await _executor.ExecuteAsync(CreateAutomation("testAction"), "user", null, null, CancellationToken.None);
+
+        AssertFailedRun(saves, runId, "timed out");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LeavesTheRunRunning_WhenTheQueueIsFull()
+    {
+        var saved = CaptureSavedRuns();
+        StartWorkflowThrows(new OutboxBackpressureException(10, 10));
+
+        var runId = await _executor.ExecuteAsync(CreateAutomation("testAction"), "user", null, null, CancellationToken.None);
+
+        var run = saved.ShouldHaveSingleItem();
+        run.Id.ShouldBe(runId);
+        run.Status.ShouldBe(AutomationRunStatus.Running);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LeavesTheRunRunning_WhenTheInstanceIdCannotBeStored()
+    {
+        var saved = CaptureSavedRuns();
+        _runRepo.Setup(r => r.SetWorkflowInstanceIdAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database down"));
+
+        var runId = await _executor.ExecuteAsync(CreateAutomation("testAction"), "user", null, null, CancellationToken.None);
+
+        var run = saved.ShouldHaveSingleItem();
+        run.Id.ShouldBe(runId);
+        run.Status.ShouldBe(AutomationRunStatus.Running);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_StoresTheInstanceId_WhenTheCallerHasCancelledSinceTheStart()
+    {
+        using var cts = new CancellationTokenSource();
+        _workflowHost.Setup(h => h.StartWorkflow(It.IsAny<string>(), It.IsAny<AutomationWorkflowData>(), It.IsAny<string>()))
+            .Callback(cts.Cancel)
+            .ReturnsAsync("instance-1");
+
+        await _executor.ExecuteAsync(CreateAutomation("testAction"), "user", null, null, cts.Token);
+
+        _runRepo.Verify(
+            r => r.SetWorkflowInstanceIdAsync(It.IsAny<Guid>(), "instance-1", CancellationToken.None),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ReturnsTheFailedRun_WhenANotificationHandlerThrows()
+    {
+        var saves = CaptureSaves();
+        StartWorkflowThrows(new InvalidOperationException("cannot start"));
+        _eventAggregator.Setup(e => e.PublishAsync(It.IsAny<AutomationRunCompletedNotification>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("handler broke"));
+
+        var runId = await _executor.ExecuteAsync(CreateAutomation("testAction"), "user", null, null, CancellationToken.None);
+
+        AssertFailedRun(saves, runId, "cannot start");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_FailsTheRun_WhenTheStartFailsAfterTheCallerCancelled()
+    {
+        var saves = CaptureSaves();
+        using var cts = new CancellationTokenSource();
+        _workflowHost.Setup(h => h.StartWorkflow(It.IsAny<string>(), It.IsAny<AutomationWorkflowData>(), It.IsAny<string>()))
+            .Callback(cts.Cancel)
+            .ThrowsAsync(new InvalidOperationException("cannot start"));
+
+        var runId = await _executor.ExecuteAsync(CreateAutomation("testAction"), "user", null, null, cts.Token);
+
+        AssertFailedRun(saves, runId, "cannot start");
+        saves[^1].Token.ShouldBe(CancellationToken.None);
+        _eventAggregator.Verify(
+            e => e.PublishAsync(It.IsAny<AutomationRunCompletedNotification>(), CancellationToken.None),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_Throws_WhenTheCallerCancels()
+    {
+        var saved = CaptureSavedRuns();
+        using var cts = new CancellationTokenSource();
+        _workflowHost.Setup(h => h.StartWorkflow(It.IsAny<string>(), It.IsAny<AutomationWorkflowData>(), It.IsAny<string>()))
+            .Callback(cts.Cancel)
+            .ThrowsAsync(new OperationCanceledException());
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => _executor.ExecuteAsync(CreateAutomation("testAction"), "user", null, null, cts.Token));
+
+        saved.ShouldHaveSingleItem().Status.ShouldBe(AutomationRunStatus.Running);
     }
 
     [Fact]
@@ -927,6 +1052,39 @@ public class AutomationExecutorTests
             .Callback<AutomationRun, CancellationToken>((run, _) => saved.Add(run))
             .ReturnsAsync((AutomationRun run, CancellationToken _) => run);
         return saved;
+    }
+
+    private void StartWorkflowThrows(Exception exception)
+        => _workflowHost.Setup(h => h.StartWorkflow(It.IsAny<string>(), It.IsAny<AutomationWorkflowData>(), It.IsAny<string>()))
+            .ThrowsAsync(exception);
+
+    /// <summary>
+    /// Each save with the status the run had then, because every save gets the same run object.
+    /// </summary>
+    private List<(AutomationRun Run, AutomationRunStatus Status, CancellationToken Token)> CaptureSaves()
+    {
+        var saves = new List<(AutomationRun Run, AutomationRunStatus Status, CancellationToken Token)>();
+        _runRepo.Setup(r => r.SaveAsync(It.IsAny<AutomationRun>(), It.IsAny<CancellationToken>()))
+            .Callback<AutomationRun, CancellationToken>((run, token) => saves.Add((run, run.Status, token)))
+            .ReturnsAsync((AutomationRun run, CancellationToken _) => run);
+        return saves;
+    }
+
+    /// <summary>One run, saved as Running and then as Failed with the error, and announced as completed.</summary>
+    private void AssertFailedRun(
+        List<(AutomationRun Run, AutomationRunStatus Status, CancellationToken Token)> saves,
+        Guid runId,
+        string error)
+    {
+        saves.Select(s => s.Status).ShouldBe([AutomationRunStatus.Running, AutomationRunStatus.Failed]);
+        var run = saves[^1].Run;
+        run.Id.ShouldBe(runId);
+        run.Status.ShouldBe(AutomationRunStatus.Failed);
+        run.Error.ShouldBe(error);
+        run.CompletedUtc.ShouldNotBeNull();
+        _eventAggregator.Verify(
+            e => e.PublishAsync(It.IsAny<AutomationRunCompletedNotification>(), It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     private void ExplodeWith(Exception exception)
