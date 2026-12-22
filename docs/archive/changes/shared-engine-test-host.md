@@ -1,5 +1,7 @@
 # The integration tests share one workflow engine host
 
+> **Status:** Shipped in #756 into `v18/dev`. Ported to v19 in #757 and v17 in #758.
+
 Branch `v18/feature/shared-engine-test-host`, cut from `v18/feature/filter-error-names-connection`
 (#753). Source: tracker issue #735. Tests only: no product code changes.
 
