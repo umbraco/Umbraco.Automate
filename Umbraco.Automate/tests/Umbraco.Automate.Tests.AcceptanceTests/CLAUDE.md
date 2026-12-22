@@ -18,12 +18,12 @@ whole `demos/` tree is gitignored and generated per-developer by `scripts/instal
 Consequences for this suite:
 
 - There is **no fixed URL**. `Umbraco.Community.WorktreeDevPort` assigns each worktree its own
-  stable port the first time its demo site starts, and stores it in that worktree's git config
-  under `wdp.port`. The main checkout gets `44380` when free. `config.js` reads it with
-  `git config --worktree --get wdp.port`.
+  stable port the first time its demo site starts, and saves it in a `wdp-port` file in that
+  worktree's git dir. The main checkout gets `44380` when free. `git wdp-port` prints it, and
+  `config.js` reads the same file.
 - A demo site started from a **different worktree** has a different port, so `npm run config`
-  will not find it. Pass `--worktree <path>` or `--port <number>` in that case. If `wdp.port` is
-  unset, the site has never started in this worktree.
+  will not find it. Pass `--worktree <path>` or `--port <number>` in that case. If `git wdp-port`
+  is empty, the site has not started in this worktree under WorktreeDevPort 0.4.x yet.
 - If `demos/vN/` does not exist, generate it with `scripts/install-demo-site.{sh,ps1}` or
   `/repo-setup`. Never create demo files by hand.
 
@@ -429,10 +429,10 @@ macro-expands `$(name)` before bash or pwsh sees the script. PowerShell subexpre
 `$($process.Id)` are safe, because Azure only matches a variable name after `$(`, but bash
 `$(command)` substitution is not. And
 `config.js` is deliberately **not** used in CI: it is interactive and reads the per-worktree
-port from git config, which is a local-development affordance, whereas CI fixes the URL via
-`ASPNETCORE_URLS` and writes `.env` directly. The checkout needs `fetchDepth: 0`, like the
-Build stage: the demo site builds from project references, and Nerdbank.GitVersioning fails
-on a shallow clone.
+port from the `wdp-port` file (what `git wdp-port` prints), which is a local-development
+affordance, whereas CI fixes the URL via `ASPNETCORE_URLS` and writes `.env` directly.
+The checkout needs `fetchDepth: 0`, like the Build stage: the demo site builds from project
+references, and Nerdbank.GitVersioning fails on a shallow clone.
 
 `Pack` waits for this stage. A failed or cancelled run stops packaging; a skipped one (a pull
 request that didn't need the suite) doesn't.
