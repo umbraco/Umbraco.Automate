@@ -13,8 +13,10 @@ hits it at random, and leaves test users and workspaces behind when it does.
 
 1. Run the demo site on SQLite without `Cache=Shared` in the connection string (CMS 19's default).
 2. Delete a workspace while another connection commits between the delete's first read and its
-   first write. A notification handler on `WorkspaceDeletingNotification` that writes on its own
-   connection makes this happen every time.
+   first write. To force it, add a `WorkspaceDeletingNotification` handler that tries once to
+   commit a change on its own connection, with a 1-second timeout, and ignores a "locked" error.
+   With the fix the handler is locked out and the delete succeeds. A handler that lets that error
+   through still fails the delete (see the third Decision).
 3. Expected: the workspace is deleted. Actual: the request hangs for 30 s, then returns a 500.
    The error is `SQLite Error 5`, extended code 517 (`SQLITE_BUSY_SNAPSHOT`).
 
@@ -71,7 +73,7 @@ saves wait for each other on SQL Server, which doesn't have the bug.
 
 ## Log
 
-- 22-12-2026: Task 1 done in edef109e. Verified: 18 forced-race tests, 14 failing with SQLite error 5 (extended 517) without the lock and 4 failing when it is taken after the notification; all pass with it. Unit 3071 and integration 327 pass. Reviewer: PASS after one round of findings.
+- 22-12-2026: Task 1 done in edef109e. Verified: 18 forced-race tests, all passing with the lock. One per operation (14) failed with SQLite error 5, extended 517, without the lock. Four more, for a handler that reads, failed when the lock was taken after the notification. Unit 3071 and integration 327 pass. Reviewer: PASS after one round of findings.
 - 22-12-2026: Forced race through the Management API on the demo site, old and new `Umbraco.Automate.Core.dll`, three times per operation: all 14 operations returned 500 (error 5) every time before, and all succeeded every time after.
 - 22-12-2026: Task 2 done in 081b3b70. Verified with one full run on SQLite without `Cache=Shared`, before and after both tasks (212 tests, CI settings): server 500s 17 to 0, failed tests 7 to 0, retried 4 to 2, users left 11 to 1 (the shared account), workspaces left 5 to 0, 27 minutes to 9. The two retries were UI timing, with no server error. Reviewer: PASS after one round of findings.
 - 22-12-2026: All .NET test projects pass: unit 3071, integration 327, CMS integration 5, OpenIddict 152, Slack 28.
