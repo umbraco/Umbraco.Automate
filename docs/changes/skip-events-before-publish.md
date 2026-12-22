@@ -1,6 +1,7 @@
 # Don't start an automation for events from before it was published
 
-Branch `v18/feature/skip-events-before-publish`, cut from `v18/dev`. Source: tracker issue #742.
+Branch `v18/feature/skip-events-before-publish`, on top of
+`v18/feature/sqlite-write-lock` (#743). Source: tracker issue #742.
 
 ## Problem
 
@@ -40,8 +41,13 @@ and when it did so, in `PublishMarkerSetUtc`. `TriggerEventHandler` leaves out a
   event is only retried when it matched a single automation.
 - If the outbox's numbering ever starts again from 1 (see "What was checked", 1), every new event
   would sit below the marker and be dropped without a word. So an event created more than 10 minutes
-  after the marker was set runs whatever its ID is. The 10 minutes allow for clocks that differ
-  between servers. Both times are already loaded.
+  after the marker was set runs whatever its ID is. Both times are already loaded.
+- **When servers' clocks differ:** the ID decides what is skipped, and the time can only turn a skip
+  into a run, so a wrong clock never causes a skip on its own. Up to 10 minutes apart changes
+  nothing. If the server that raised the event is more than 10 minutes ahead of the one that
+  published, an event from before publishing can still start the automation, as it does today. If it
+  is behind, the ID still gives the right answer. Only when the numbering has also restarted does a
+  clock that is behind matter: the 10 minutes last longer by the difference.
 
 ## What was checked
 
@@ -61,6 +67,12 @@ and when it did so, in `PublishMarkerSetUtc`. `TriggerEventHandler` leaves out a
    raising in one transaction: events written before the publish are skipped, later ones run. The
    CMS sends "saved" and "published" notifications when the outermost scope completes, so those are
    written last, and run.
+   **Between reading the newest ID and committing the publish:** when Automate shares
+   Umbraco's SQLite database, #743's write lock is taken first, so nothing else can commit there.
+   SQL Server, and a SQLite database of its own, have no such lock. A message committed in that gap
+   gets a higher ID than the marker, so it runs if it is dispatched after the publish commits.
+   **Known limit:** two publishes of the same unpublished automation at the same moment, without that
+   lock, can both store a marker. An event raised between the two is then skipped.
 3. **The marker doesn't travel.** It is an `internal` property left out of JSON, so version snapshots,
    exports and Deploy don't have it. Only `SaveMetadataAsync` (publish and unpublish) writes the
    column. Creating or saving an automation, which is what import, copying, rollback and
@@ -81,7 +93,7 @@ and when it did so, in `PublishMarkerSetUtc`. `TriggerEventHandler` leaves out a
       upgrade of an existing database.
 - [x] Give the handler the message and skip automations published after it. Tests for an event below,
       at and above the marker, no marker, a shared event, a rate limit, and restarted numbering.
-- [ ] Set the marker in `PublishAutomationAsync` when the automation wasn't published. Tests through
+- [x] Set the marker in `PublishAutomationAsync` when the automation wasn't published. Tests through
       the real outbox store, dispatcher and handler: an event waiting at publish, a republish with
       an event waiting, unpublish and publish again, no marker. Add the rule to
       `docs/engineering-spec.md`.
@@ -115,12 +127,12 @@ None so far.
   ID with row versioning.
 - Overlap with community PR #628: `IOutboxStore.cs` and `EFCoreOutboxStore.cs` each gain one method here
   (`GetNewestMessageIdAsync`), next to the ones that PR adds. No shared lines are changed.
-- Task 1: `bc615190`. Its tests fail without the storage code (8 of 11) and pass with it.
-- Task 2: `62f8c289`. The six skip tests fail without the handler change and pass with it. The
+- Task 1: `0880618c`. Its tests fail without the storage code (8 of 11) and pass with it.
+- Task 2: `341e3be3`. The six skip tests fail without the handler change and pass with it. The
   restarted-numbering test failed against the first version of the check.
 - Review of tasks 1 and 2: passed, after one finding (the check for restarted numbering) was fixed.
 - Acceptance specs `automation.library-element-triggers.spec.ts` :330 and :366 carry no workaround on
   v18 or v19, so there is nothing to remove. v17 doesn't have the file.
-- Task 3 waits for `v18/feature/sqlite-write-lock` (#743), which changes `AutomationService`. When it is
-  built: set both marker values together, only when the status wasn't published; clear both when the
-  outbox is empty; leave both alone on a republish; cover the export through `ExportAutomationAsync`.
+- Task 3: `971440ba`. Five of the nine end-to-end tests and five unit tests fail without the marker being
+  set, and pass with it. The nine also pass on SQL Server (LocalDB), run by hand. So does a message
+  committed by another connection while the publish transaction is open, with row versioning on and off.
