@@ -221,7 +221,7 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
                 _serviceProvider.GetRequiredService<IEventAggregator>(),
                 _serviceProvider.GetRequiredService<ILogger<ActionStepBody>>());
 
-            var workflowStep = new ActionWorkflowStep(stepBody);
+            var workflowStep = new ActionWorkflowStep(stepConfig, stepBody);
             ApplyErrorBehavior(workflowStep, stepConfig, _serviceProvider.GetRequiredService<IOptions<ExecutionOptions>>().Value);
             return workflowStep;
         }
@@ -244,7 +244,7 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
     /// </summary>
     private WorkflowStep CompileUnavailableStep(StepConfiguration stepConfig)
     {
-        var workflowStep = new ControlFlowWorkflowStep(new UnavailableStepBody(stepConfig, _runRepository, _metrics, _logger));
+        var workflowStep = new ControlFlowWorkflowStep(stepConfig, new UnavailableStepBody(stepConfig, _runRepository, _metrics, _logger));
         ApplyErrorBehavior(workflowStep, stepConfig, _serviceProvider.GetRequiredService<IOptions<ExecutionOptions>>().Value);
         return workflowStep;
     }
@@ -259,32 +259,32 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
             case IfControlFlow:
             {
                 var settings = ResolveSettings<IfControlFlowSettings>(stepConfig, controlFlow) ?? new IfControlFlowSettings();
-                return new ControlFlowWorkflowStep(new IfStepBody(stepConfig, settings, _conditionEvaluator, _collectionCache, _hydrationCache, _runRepository));
+                return new ControlFlowWorkflowStep(stepConfig, new IfStepBody(stepConfig, settings, _conditionEvaluator, _collectionCache, _hydrationCache, _runRepository));
             }
 
             case SwitchControlFlow:
             {
                 var settings = ResolveSettings<SwitchControlFlowSettings>(stepConfig, controlFlow) ?? new SwitchControlFlowSettings();
-                return new ControlFlowWorkflowStep(new SwitchStepBody(stepConfig, settings, _conditionEvaluator, _collectionCache, _hydrationCache, _runRepository));
+                return new ControlFlowWorkflowStep(stepConfig, new SwitchStepBody(stepConfig, settings, _conditionEvaluator, _collectionCache, _hydrationCache, _runRepository));
             }
 
             case ForEachControlFlow:
             {
                 var settings = ResolveSettings<ForEachControlFlowSettings>(stepConfig, controlFlow) ?? new ForEachControlFlowSettings();
-                return new ControlFlowWorkflowStep(new ForEachContainerStepBody(
+                return new ControlFlowWorkflowStep(stepConfig, new ForEachContainerStepBody(
                     stepConfig, settings, _collectionCache, _hydrationCache, _conditionEvaluator, _runRepository, branchEdges));
             }
 
             case WhileControlFlow:
             {
                 var settings = ResolveSettings<WhileControlFlowSettings>(stepConfig, controlFlow) ?? new WhileControlFlowSettings();
-                return new ControlFlowWorkflowStep(new WhileContainerStepBody(
+                return new ControlFlowWorkflowStep(stepConfig, new WhileContainerStepBody(
                     stepConfig, settings, _collectionCache, _hydrationCache, _conditionEvaluator, _runRepository, branchEdges));
             }
 
             case ParallelControlFlow:
             {
-                return new ControlFlowWorkflowStep(new ParallelContainerStepBody(stepConfig, _collectionCache, _hydrationCache, _conditionEvaluator, branchEdges));
+                return new ControlFlowWorkflowStep(stepConfig, new ParallelContainerStepBody(stepConfig, _collectionCache, _hydrationCache, _conditionEvaluator, branchEdges));
             }
 
             default:
