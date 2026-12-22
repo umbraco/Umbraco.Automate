@@ -89,10 +89,17 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
         // Run graph analysis to determine children and convergence for containers.
         var containerScopes = GraphAnalyzer.Analyze(automation.Connections, containerStepIds, _logger);
 
+        // How a failing connection filter names the step its connection goes to.
+        var targets = new Dictionary<Guid, string>();
+        foreach (var step in automation.Steps)
+        {
+            targets[step.Id] = DescribeStep(step);
+        }
+
         // Build the per-container outgoing edge list (target + optional filter). Containers
         // need this at runtime to evaluate filters in iteration context — the filter cannot
         // ride on a WorkflowCore outcome because outcome lambdas have no access to loop.*.
-        var containerBranchEdges = BuildContainerBranchEdges(automation.Connections, containerStepIds);
+        var containerBranchEdges = BuildContainerBranchEdges(automation.Connections, containerStepIds, targets);
 
         // Sort steps by connections to determine execution order.
         var orderedSteps = TopologicalSort(automation.Steps, automation.Connections);
@@ -120,10 +127,10 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
         // Filters on their body edges are honoured by the container body itself (see the
         // ContainerBranchEdge plumbing above), and the done edge's filter by WireContainerChildren.
         var filterEvaluator = new ConnectionFilterEvaluator(_conditionEvaluator, _collectionCache, _hydrationCache);
-        WireTransitions(definition, automation.Connections, stepIdToIndex, containerStepIds, filterEvaluator);
+        WireTransitions(definition, automation.Connections, stepIdToIndex, containerStepIds, filterEvaluator, targets);
 
         // Wire up container children and convergence outcomes — must happen after all steps are indexed.
-        WireContainerChildren(definition, containerScopes, stepIdToIndex, filterEvaluator);
+        WireContainerChildren(definition, containerScopes, stepIdToIndex, filterEvaluator, targets);
 
         return definition;
     }
@@ -141,7 +148,8 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
     /// </remarks>
     internal static Dictionary<Guid, IReadOnlyList<ContainerBranchEdge>> BuildContainerBranchEdges(
         IList<StepConnection> connections,
-        IReadOnlySet<Guid> containerStepIds)
+        IReadOnlySet<Guid> containerStepIds,
+        IReadOnlyDictionary<Guid, string> targets)
     {
         var result = new Dictionary<Guid, List<ContainerBranchEdge>>();
 
@@ -163,11 +171,17 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
                 result[connection.SourceStepId] = list;
             }
 
-            list.Add(new ContainerBranchEdge(connection.TargetStepId, connection.Filter));
+            // A connection to a step that isn't there still compiles; its ID is all there is to name it by.
+            var target = targets.GetValueOrDefault(connection.TargetStepId) ?? $"'{connection.TargetStepId}'";
+            list.Add(new ContainerBranchEdge(connection.TargetStepId, connection.Filter, target));
         }
 
         return result.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<ContainerBranchEdge>)kv.Value);
     }
+
+    // Step names can repeat but aliases can't, so both are given.
+    private static string DescribeStep(StepConfiguration step)
+        => string.IsNullOrEmpty(step.Alias) ? $"'{step.Name}'" : $"'{step.Name}' ({step.Alias})";
 
     private HashSet<Guid> IdentifyContainerSteps(IList<StepConfiguration> steps)
     {
@@ -311,7 +325,8 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
         IList<StepConnection> connections,
         Dictionary<Guid, int> stepIdToIndex,
         IReadOnlySet<Guid> containerStepIds,
-        ConnectionFilterEvaluator filterEvaluator)
+        ConnectionFilterEvaluator filterEvaluator,
+        IReadOnlyDictionary<Guid, string> targets)
     {
         if (connections.Count == 0)
         {
@@ -356,8 +371,8 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
                         $"Step {connection.SourceStepId} has a filtered connection but cannot evaluate it.");
                 }
 
-                sourceStep.Outcomes.Add(
-                    new FilteredConnectionOutcome(targetIndex, connection.Outcome, connection.Filter, filterEvaluator));
+                sourceStep.Outcomes.Add(new FilteredConnectionOutcome(
+                    targetIndex, connection.Outcome, connection.Filter, filterEvaluator, targets[connection.TargetStepId]));
                 continue;
             }
 
@@ -390,7 +405,8 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
         WorkflowDefinition definition,
         Dictionary<Guid, ContainerScope> containerScopes,
         Dictionary<Guid, int> stepIdToIndex,
-        ConnectionFilterEvaluator filterEvaluator)
+        ConnectionFilterEvaluator filterEvaluator,
+        IReadOnlyDictionary<Guid, string> targets)
     {
         foreach (var (containerStepId, scope) in containerScopes)
         {
@@ -435,8 +451,8 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
                     $"Step {containerStepId} has a filtered connection but cannot evaluate it.");
             }
 
-            containerStep.Outcomes.Add(
-                new FilteredConnectionOutcome(convergenceIndex, null, scope.DoneFilter, filterEvaluator));
+            containerStep.Outcomes.Add(new FilteredConnectionOutcome(
+                convergenceIndex, null, scope.DoneFilter, filterEvaluator, targets[scope.ConvergenceStepId.Value]));
         }
     }
 

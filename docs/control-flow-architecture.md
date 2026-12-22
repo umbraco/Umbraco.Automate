@@ -26,13 +26,13 @@ in the backoffice, and that graph is persisted (`Automation`, `StepConfiguration
    filters while its execution context still holds the iteration (`FilteredOutcomeStepBody`,
    matched by `FilteredConnectionOutcome`), because WorkflowCore outcome lambdas only see the
    workflow data. A filter that throws there fails the source step, so its error behaviour
-   applies (under Retry the action runs again). The filter on a container's `Done` connection is
-   evaluated the same way, when the container has finished: it sees the iteration the
-   container itself runs in (so an outer loop's `loop.*`, not the container's own), and when it
-   isn't met the step after the container doesn't run. If it throws, the container is retried and
-   the filter evaluated again, without running a finished loop body again. Collection sources are
-   binding expressions (`${ steps.x.output }`) that resolve to a JSON string at runtime, not
-   in-memory `IEnumerable<T>` properties.
+   applies (under Retry the action runs again), and the error names the connection. The filter
+   on a container's `Done` connection is evaluated the same way, when the container has
+   finished: it sees the iteration the container itself runs in (so an outer loop's `loop.*`,
+   not the container's own), and when it isn't met the step after the container doesn't run. If
+   it throws, the container is retried and the filter evaluated again, without running a
+   finished loop body again. Collection sources are binding expressions (`${ steps.x.output }`)
+   that resolve to a JSON string at runtime, not in-memory `IEnumerable<T>` properties.
 
 WorkflowCore offers two ways to define a workflow:
 

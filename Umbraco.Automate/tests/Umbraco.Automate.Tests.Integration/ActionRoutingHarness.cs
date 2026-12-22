@@ -76,10 +76,13 @@ internal sealed class ActionRoutingHarness : IAsyncDisposable
         _recorder = recorder;
         _handler = handler;
         _automationService = automationService;
+        _workflowHost.OnStepError += (_, _, exception) => StepErrors.Enqueue(exception.Message);
     }
 
     public static async Task<ActionRoutingHarness> StartAsync(
-        Func<ActionInfrastructure, IEnumerable<IAction>> testActions)
+        Func<ActionInfrastructure, IEnumerable<IAction>> testActions,
+        IReadOnlyList<IBindingFilter>? bindingFilters = null,
+        TimeSpan? retryInterval = null)
     {
         var fixture = new EfCoreTestFixture();
         var dbContextFactory = new TestDbContextFactory(fixture.CreateContext);
@@ -96,7 +99,20 @@ internal sealed class ActionRoutingHarness : IAsyncDisposable
 
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddDebug());
-        services.AddWorkflow();
+        services.AddWorkflow(options =>
+        {
+            if (retryInterval is { } interval)
+            {
+                // Containers have no retry interval of their own, so they use the engine's; the
+                // poll picks the sleeping pointer up again.
+                options.UseErrorRetryInterval(interval);
+                options.UsePollInterval(interval);
+            }
+        });
+        if (retryInterval is { } defaultRetryInterval)
+        {
+            services.Configure<ExecutionOptions>(o => o.DefaultRetryInterval = defaultRetryInterval);
+        }
 
         // Wire the Retry error handler as production does, so a step that retrying can't fix ends
         // the run (Terminated) instead of being retried by WorkflowCore's default handler.
@@ -119,7 +135,7 @@ internal sealed class ActionRoutingHarness : IAsyncDisposable
             new ParallelControlFlow(controlFlowInfrastructure),
         ]));
         services.AddSingleton(new ActionMiddlewareCollection(Array.Empty<IActionMiddleware>));
-        services.AddSingleton(new BindingEvaluator(new BindingFilterCollection(() => [new LowercaseFilter()])));
+        services.AddSingleton(new BindingEvaluator(new BindingFilterCollection(() => [new LowercaseFilter(), .. bindingFilters ?? []])));
         services.AddSingleton<ForEachCollectionCache>();
         services.AddSingleton<StepOutputHydrationCache>();
         services.AddSingleton<SettingsBindingResolver>();
@@ -171,6 +187,9 @@ internal sealed class ActionRoutingHarness : IAsyncDisposable
 
         return new ActionRoutingHarness(provider, fixture, runRepository, recorder, handler, automationService);
     }
+
+    /// <summary>The messages of the errors the engine reported for steps, which is what it logs and records.</summary>
+    public ConcurrentQueue<string> StepErrors { get; } = new();
 
     /// <summary>
     /// Starts the automation from its manual trigger and waits for the workflow to finish: either
