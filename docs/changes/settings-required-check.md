@@ -26,12 +26,12 @@ form leaves the check to each property editor, and some of Umbraco's own editors
   17.6 and 18.1.
 - Every host of the form goes through this element, so one fix covers steps, triggers,
   connections and webhook authenticators.
-- Different cause: `notification-channel-modal.element.ts` has no validation context and never
-  validates, on any version line. See Follow-ups.
+- Different cause: `notification-channel-modal.element.ts` has no validation context of its own
+  and never validates, on any version line. See Follow-ups.
 
 ## Approach
 
-Bring over the check from v19 as it is. The settings form keeps one `UaRequiredFieldValidator`
+Bring over the check from v19, with two corrections (see Decisions). The settings form keeps one `UaRequiredFieldValidator`
 per visible required field, registered with the surrounding validation context, so an empty
 value blocks the save whatever the editor does. The form also passes Umbraco's own "empty"
 message key as `mandatoryMessage`: the context drops a message with the same type, path and
@@ -48,13 +48,20 @@ Undefined, null and "" count as empty. `false`, `0` and an empty list don't.
 
 - The picker wrappers' own required check (`core/components/*-picker`), which #716 changes.
 - Validating the notification channel dialog.
-- Any change on v19.
+- Any change on v19. It needs the two corrections too; see Follow-ups.
 
 ## Decisions
 
+- 22-12-2026: The validator leads the user to its field when a save is refused. v19's version registers first with an empty focus method, so focus stayed on the Save button for every required setting, including those that worked on v18 (change-build, task 1, agent)
+- 22-12-2026: The validator removes only its own message. v19's version also removed the message of an editor that is invalid for another reason, such as a number below its minimum, so the marker on the label vanished on the second save (change-build, task 1, agent)
+- 22-12-2026: An empty setting now reads "Value cannot be empty", Umbraco's own translated text, instead of "This field is required", as on v19 (change-build, task 1, agent)
+
 ## Follow-ups
 
-- The notification channel dialog never validates, so its required Recipients and URL can be saved empty, on v17, v18 and v19.
+- v19 needs the two corrections above.
+- The notification channel dialog has no validation context of its own, on v17, v18 and v19. Its required Recipients and URL can be saved empty, and once the automation has been saved, closing the dialog with one empty can block the next save of the automation.
+- A CMS editor that isn't a form control shows only the red marker on the label, not the message text, on v17, v18 and v19.
+- A step's connection binding field still says "This field is required" (`node-settings-modal.element.ts`), on v17, v18 and v19.
 
 ## Log
 
