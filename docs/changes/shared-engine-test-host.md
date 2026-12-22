@@ -31,7 +31,7 @@ The other classes use WorkflowCore's stock retry handler today and keep it.
 
 ## Tasks
 
-- [ ] Add `WorkflowEngineHost`, put `ActionRoutingHarness` on it and move the twelve classes over:
+- [x] Add `WorkflowEngineHost`, put `ActionRoutingHarness` on it and move the twelve classes over:
   ApprovalOutcome, ForEachIterationState, LoopConnectionFilter, LoopControlFlowCondition,
   ManualTriggerLogMessage, ManualTriggerRunScript, ParallelContainer, RunCancellation,
   SequentialForEachOrdering, StartAutomationChaining, StepOutputOffload, TerminalStepFailure.
@@ -53,6 +53,10 @@ Choices made during the build that this file left open. Dated, with who decided.
   `ActionRoutingHarness`, because recording branch outcomes and step errors only matters to the
   routing tests (change-build, plan, agent)
 
+- 22-12-2026: The waits stay in each class instead of moving to the host, so every class keeps exactly the polling it had (change-build, task 1, agent)
+
 ## Follow-ups
 
 ## Log
+
+- Task 1: `6ba6aa4a`. The same 319 integration test names before and after, all passing; no assertion, wait or test attribute changed. The 127 tests on the shared host passed 5 times in a row (36-37 s each). Review: PASS
