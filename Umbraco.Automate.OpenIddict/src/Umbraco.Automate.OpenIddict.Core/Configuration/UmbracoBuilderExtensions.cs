@@ -60,13 +60,37 @@ public static class UmbracoBuilderExtensions
         // Deletes credentials from abandoned authentications that no connection refers to.
         builder.Services.AddRecurringBackgroundJob<OAuthCredentialsCleanupJob>();
 
+        // OpenIddict Client: shared with the Slack OAuth integration tests, which host this registration.
+        builder.Services.AddAutomateOpenIddictClient();
+
+        return builder;
+    }
+
+    private static void AddPersistence(IUmbracoBuilder builder)
+    {
+        builder.Services.AddOpenIddictDbContext();
+
+        builder.Services.AddSingleton<OAuthCredentialsFactory>();
+        builder.Services.AddSingleton<IOAuthCredentialsRepository, EFCoreOAuthCredentialsRepository>();
+
+        // Run pending migrations on startup.
+        builder.AddNotificationAsyncHandler<UmbracoApplicationStartedNotification, RunOpenIddictMigrationNotificationHandler>();
+    }
+
+    /// <summary>
+    /// Registers the OpenIddict client that OAuth connections sign in through, and the configurator that
+    /// gives each provider its credentials. Split out of <c>AddAutomateOpenIddict</c> so the Slack OAuth
+    /// integration tests host this exact registration instead of a hand-kept copy of it.
+    /// </summary>
+    internal static IServiceCollection AddAutomateOpenIddictClient(this IServiceCollection services)
+    {
         // Patches provider credentials from IOAuthProviderConfigurationSource at options resolution time,
         // allowing the source to be replaced (e.g. DB-backed) without changing provider packages.
-        builder.Services.AddSingleton<IPostConfigureOptions<OpenIddictClientOptions>, OpenIddictClientCredentialsConfigurator>();
+        services.AddSingleton<IPostConfigureOptions<OpenIddictClientOptions>, OpenIddictClientCredentialsConfigurator>();
 
         // OpenIddict Client — providers are added by individual provider packages
         // calling builder.Services.AddOpenIddict().AddClient(...) in their own Composers.
-        builder.Services.AddOpenIddict()
+        services.AddOpenIddict()
             .AddClient(options =>
             {
                 options.AllowAuthorizationCodeFlow();
@@ -88,18 +112,7 @@ public static class UmbracoBuilderExtensions
                 options.UseWebProviders();
             });
 
-        return builder;
-    }
-
-    private static void AddPersistence(IUmbracoBuilder builder)
-    {
-        builder.Services.AddOpenIddictDbContext();
-
-        builder.Services.AddSingleton<OAuthCredentialsFactory>();
-        builder.Services.AddSingleton<IOAuthCredentialsRepository, EFCoreOAuthCredentialsRepository>();
-
-        // Run pending migrations on startup.
-        builder.AddNotificationAsyncHandler<UmbracoApplicationStartedNotification, RunOpenIddictMigrationNotificationHandler>();
+        return services;
     }
 
     /// <summary>
