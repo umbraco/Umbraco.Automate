@@ -8,6 +8,7 @@ import {
   manualTrigger,
   uniqueName
 } from '../../../lib/index';
+import { runAllSteps } from '../../../lib/helpers/CleanUp';
 
 /**
  * Building a workflow on the canvas: where new steps land, how they are wired, and what survives
@@ -341,7 +342,7 @@ test.describe('Automation canvas', () => {
     const connectionName = uniqueName('Canvas Slack Connection');
     const connectionId = await umbracoAutomateApi.connections.create(connectionName, slackAction.connectionTypeAlias);
     // Built by hand rather than from a fixture, because it needs an allowed connection.
-    const serviceAccountKey = await umbracoAutomateApi.serviceAccounts.create('Canvas Service Account');
+    const serviceAccountKey = await umbracoAutomateApi.serviceAccounts.getShared();
     const workspace = await umbracoAutomateApi.workspaces.createForTest('Canvas Connected Workspace', {
       serviceAccountKey,
       allowedConnections: [connectionId]
@@ -363,9 +364,10 @@ test.describe('Automation canvas', () => {
       await expect(item).toBeVisible();
       await expect(item).not.toHaveAttribute('disabled', '');
     } finally {
-      await umbracoAutomateApi.workspaces.cleanUp(workspace.id);
-      await umbracoAutomateApi.serviceAccounts.deleteById(serviceAccountKey);
-      await umbracoAutomateApi.connections.deleteById(connectionId);
+      await runAllSteps(
+        () => umbracoAutomateApi.workspaces.cleanUp(workspace.id),
+        () => umbracoAutomateApi.connections.deleteById(connectionId)
+      );
     }
   });
 });

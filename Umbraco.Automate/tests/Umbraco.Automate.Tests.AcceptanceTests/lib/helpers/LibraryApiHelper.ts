@@ -6,7 +6,8 @@ import {
   UserGroupBuilder
 } from '@umbraco-cms/acceptance-test-helpers';
 import type { ApiHelpers } from './ApiHelpers';
-import { ensureOk } from './ApiResponse';
+import { deleteCmsItem, ensureOk } from './ApiResponse';
+import { runAllSteps } from './CleanUp';
 import { uniqueName, uniqueSuffix } from './TestData';
 import type { TestWorkspace } from './WorkspaceApiHelper';
 
@@ -32,9 +33,9 @@ export class LibraryApiHelper {
   private readonly elementIds: string[] = [];
   private readonly folderIds: string[] = [];
   private readonly documentIds: string[] = [];
-  private readonly documentTypeNames: string[] = [];
-  private readonly templateNames: string[] = [];
-  private readonly dataTypeNames: string[] = [];
+  private readonly documentTypeIds: string[] = [];
+  private readonly templateIds: string[] = [];
+  private readonly dataTypeIds: string[] = [];
   private readonly userGroupIds: string[] = [];
   private readonly serviceAccountKeys: string[] = [];
   private readonly workspaceIds: string[] = [];
@@ -49,7 +50,7 @@ export class LibraryApiHelper {
     const dataType = await this.api.dataType.getByName('Textstring');
     const name = uniqueName(namePrefix);
     const id = await this.api.documentType.createDefaultElementType(name, 'Content', 'Textstring', dataType.id);
-    this.documentTypeNames.push(name);
+    this.documentTypeIds.push(id);
     return { id, name };
   }
 
@@ -57,7 +58,7 @@ export class LibraryApiHelper {
   async pageType(namePrefix: string = 'Not an element type'): Promise<{ id: string; name: string }> {
     const name = uniqueName(namePrefix);
     const id = await this.api.documentType.createDefaultDocumentType(name);
-    this.documentTypeNames.push(name);
+    this.documentTypeIds.push(id);
     return { id, name };
   }
 
@@ -234,7 +235,7 @@ export class LibraryApiHelper {
     const propertyName = 'Element';
     const pickerName = uniqueName('Automate Element Picker');
     const pickerId = await this.api.dataType.createDefaultElementPickerDataType(pickerName);
-    this.dataTypeNames.push(pickerName);
+    this.dataTypeIds.push(pickerId);
 
     const templateName = uniqueName('Automate Element Page');
     const templateId = await this.api.template.createTemplateWithDisplayingValue(
@@ -251,7 +252,7 @@ export class LibraryApiHelper {
         '\n\t}' +
         '\n}'
     );
-    this.templateNames.push(templateName);
+    this.templateIds.push(templateId);
 
     const pageTypeName = uniqueName('Automate Element Page Type');
     const pageTypeId = await this.api.documentType.createDocumentTypeWithPropertyEditorAndAllowedTemplate(
@@ -260,7 +261,7 @@ export class LibraryApiHelper {
       propertyName,
       templateId
     );
-    this.documentTypeNames.push(pageTypeName);
+    this.documentTypeIds.push(pageTypeId);
 
     const pageId = await this.api.document.createDocumentWithElementPickers(uniqueName('Element Page'), pageTypeId, propertyName, [
       elementId
@@ -271,39 +272,30 @@ export class LibraryApiHelper {
     return await this.api.document.getDocumentUrl(pageId);
   }
 
-  /** Removes everything this helper created. Failures are ignored: a spec may already have removed it. */
+  /**
+   * Removes everything this helper created. An item a spec already removed is not an error, and a
+   * failed CMS delete only warns.
+   */
   async cleanUp() {
-    for (const id of this.workspaceIds) {
-      await this.automate.workspaces.cleanUp(id);
-    }
-    for (const key of this.serviceAccountKeys) {
-      await this.automate.serviceAccounts.deleteById(key);
-    }
-    for (const id of this.userGroupIds) {
-      await this.api.userGroup.delete(id);
-    }
-
     const recycleBin = `${this.managementApi}/recycle-bin/element`;
-    for (const id of this.documentIds) {
-      await this.api.document.delete(id);
-    }
-    for (const id of this.elementIds) {
-      await this.api.element.delete(id);
-      await this.api.delete(`${recycleBin}/${id}`);
-    }
-    for (const id of [...this.folderIds].reverse()) {
-      await this.api.element.deleteFolder(id);
-      await this.api.delete(`${recycleBin}/folder/${id}`);
-    }
-    for (const name of this.documentTypeNames) {
-      await this.api.documentType.ensureNameNotExists(name);
-    }
-    for (const name of this.templateNames) {
-      await this.api.template.ensureNameNotExists(name);
-    }
-    for (const name of this.dataTypeNames) {
-      await this.api.dataType.ensureNameNotExists(name);
-    }
+    await runAllSteps(
+      ...this.workspaceIds.map((id) => () => this.automate.workspaces.cleanUp(id)),
+      // These accounts are per spec, because their restricted groups are what the spec tests.
+      ...this.serviceAccountKeys.map((key) => () => this.automate.serviceAccounts.deleteById(key)),
+      ...this.userGroupIds.map((id) => () => deleteCmsItem(`user group ${id}`, () => this.api.userGroup.delete(id))),
+      ...this.documentIds.map((id) => () => deleteCmsItem(`document ${id}`, () => this.api.document.delete(id))),
+      ...this.elementIds.flatMap((id) => [
+        () => deleteCmsItem(`element ${id}`, () => this.api.element.delete(id)),
+        () => deleteCmsItem(`trashed element ${id}`, () => this.api.delete(`${recycleBin}/${id}`))
+      ]),
+      ...[...this.folderIds].reverse().flatMap((id) => [
+        () => deleteCmsItem(`element folder ${id}`, () => this.api.element.deleteFolder(id)),
+        () => deleteCmsItem(`trashed element folder ${id}`, () => this.api.delete(`${recycleBin}/folder/${id}`))
+      ]),
+      ...this.documentTypeIds.map((id) => () => deleteCmsItem(`document type ${id}`, () => this.api.documentType.delete(id))),
+      ...this.templateIds.map((id) => () => deleteCmsItem(`template ${id}`, () => this.api.template.delete(id))),
+      ...this.dataTypeIds.map((id) => () => deleteCmsItem(`data type ${id}`, () => this.api.dataType.delete(id)))
+    );
   }
 
   private async defaultTypeId(): Promise<string> {

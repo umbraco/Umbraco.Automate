@@ -1,5 +1,6 @@
 import { ApiHelpers } from '@umbraco-cms/acceptance-test-helpers';
-import { ensureOk } from './ApiResponse';
+import { ensureDeleted, ensureOk } from './ApiResponse';
+import { runAllSteps } from './CleanUp';
 import { ConstantHelper } from './ConstantHelper';
 import { AutomationApiHelper } from './AutomationApiHelper';
 import { toAlias, uniqueName } from './TestData';
@@ -106,19 +107,20 @@ export class WorkspaceApiHelper {
 
   async deleteById(id: string) {
     const requestUrl = this.api.baseUrl + this.basePath + 'workspaces/' + id;
-    return await this.api.delete(requestUrl);
+    await ensureDeleted(await this.api.delete(requestUrl), `Deleting workspace ${id}`);
   }
 
   /**
    * Removes a workspace and everything a test put in it.
    *
-   * Automations are deleted first on purpose: it is not confirmed that deleting a workspace
-   * cascades to its automations, and an orphaned automation would leak into later specs. Drop
-   * the first step once the cascade is verified.
+   * Automations are deleted first: the server refuses (409) to delete a workspace that still has
+   * automations.
    */
   async cleanUp(id: string) {
     const automations = new AutomationApiHelper(this.api);
-    await automations.deleteAllInWorkspace(id);
-    await this.deleteById(id);
+    await runAllSteps(
+      () => automations.deleteAllInWorkspace(id),
+      () => this.deleteById(id)
+    );
   }
 }
