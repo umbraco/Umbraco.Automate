@@ -120,6 +120,13 @@ export class ConstantHelper {
     done: 'done'
   };
 
+  /* Settings keys of the Content Type and Media Type fields: the camelCase of
+   * CreateContentSettings.ContentType and CreateMediaSettings.MediaType. */
+  public static readonly typeSettings = {
+    contentType: 'contentType',
+    mediaType: 'mediaType'
+  };
+
   /* Extension aliases. The CMS renders workspace and entity actions with
    * `data-mark="workspace-action:<alias>"` / `"entity-action:<alias>"`, which getByTestId reaches —
    * a stable handle on Automate's own actions that does not depend on their localised label. */

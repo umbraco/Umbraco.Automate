@@ -688,6 +688,17 @@ export class AutomateUiHelper {
     return await this.bindableEditor(key).evaluate((el) => (el as HTMLElement & { validity: ValidityState }).validity.valueMissing);
   }
 
+  /* An item listed in the open tree picker modal, by its name. */
+  treePickerItem(name: string): Locator {
+    return this.documentPickerModal.locator(`uui-menu-item[label="${name}"]`);
+  }
+
+  /* Whether a field that is not wrapped in `ua-bindable-editor` is marked invalid. The CMS sets
+   * `invalid` on the field's `umb-property-layout` when validation fails. */
+  fieldLayout(key: string): Locator {
+    return this.settingsField(key).locator('umb-property-layout');
+  }
+
   get documentPickerModal(): Locator {
     return this.page.locator(ConstantHelper.elements.treePickerModal);
   }
