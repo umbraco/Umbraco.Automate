@@ -4,7 +4,6 @@ using Umbraco.Automate.Core.Security;
 using Umbraco.Automate.Extensions;
 using UmbracoConstants = Umbraco.Cms.Core.Constants;
 using Umbraco.Cms.Core.Actions;
-using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Security;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Web;
@@ -158,16 +157,14 @@ public sealed class UpdateElementPropertyAction : ActionBase<UpdateElementProper
         // The property's own variation decides, not the element type's: an invariant property on a
         // culture-variant type rejects any culture or segment.
         var propertyType = element.Properties[settings.PropertyAlias]!.PropertyType;
-        var culture = ResolveCulture(settings.Culture, propertyType, element);
-        var segment = ResolveSegment(settings.Segment, propertyType);
+        var culture = BuiltInActionHelpers.ResolvePropertyCulture(settings.Culture, propertyType, element);
+        var segment = BuiltInActionHelpers.ResolvePropertySegment(settings.Segment, propertyType);
 
         var previousValue = element.GetValue(settings.PropertyAlias, culture, segment);
 
         element.SetValue(settings.PropertyAlias, settings.Value, culture, segment);
 
-        var userKey = _backOfficeSecurityAccessor.BackOfficeSecurity?.CurrentUser?.Key
-            ?? context.ExecutionContext?.ServiceAccountKey
-            ?? throw new InvalidOperationException("No backoffice identity available. Ensure the automation is running within a workspace with a valid service account.");
+        var userKey = BuiltInActionHelpers.GetActingUserKey(_backOfficeSecurityAccessor, context);
 
         var userId = await _userIdKeyResolver.GetAsync(userKey);
 
@@ -180,7 +177,7 @@ public sealed class UpdateElementPropertyAction : ActionBase<UpdateElementProper
 
         if (result.Success)
         {
-            context.LogInfo(DescribeUpdate(settings.PropertyAlias, ActionLogFormat.Item(element.Name, elementKey), settings.Culture, culture, segment));
+            context.LogInfo(BuiltInActionHelpers.DescribeUpdate(settings.PropertyAlias, ActionLogFormat.Item(element.Name, elementKey), settings.Culture, culture, segment, savedAsDraft: true));
 
             return Success(new UpdateElementPropertyOutput
             {
@@ -194,50 +191,6 @@ public sealed class UpdateElementPropertyAction : ActionBase<UpdateElementProper
 
         return ActionResult.Failed(
             new InvalidOperationException($"Failed to save Library element '{elementKey}': {result.Result}"),
-            MapErrorCategory(result.Result));
+            BuiltInActionHelpers.MapSaveErrorCategory(result.Result));
     }
-
-    private static string DescribeUpdate(string alias, string item, string? requestedCulture, string? culture, string? segment)
-    {
-        var variant = segment is null ? culture : $"{culture ?? "invariant"} / {segment}";
-        var description = variant is null
-            ? $"Updated '{alias}' on {item}, saved as a draft"
-            : $"Updated '{alias}' on {item} ({variant}), saved as a draft";
-
-        // A culture-variant item with no culture requested falls back to its first culture, which
-        // the Input tab cannot show.
-        return culture is not null && string.IsNullOrWhiteSpace(requestedCulture)
-            ? $"{description}; no culture was given, so {culture} was used"
-            : description;
-    }
-
-    private static string? ResolveCulture(string? requested, IPropertyType propertyType, IElement element)
-    {
-        if (!propertyType.VariesByCulture())
-        {
-            return null;
-        }
-
-        return !string.IsNullOrWhiteSpace(requested)
-            ? requested
-            : element.AvailableCultures.FirstOrDefault();
-    }
-
-    private static string? ResolveSegment(string? requested, IPropertyType propertyType)
-    {
-        if (!propertyType.VariesBySegment() || string.IsNullOrWhiteSpace(requested))
-        {
-            return null;
-        }
-
-        return requested;
-    }
-
-    private static StepRunErrorCategory MapErrorCategory(OperationResultType status) => status switch
-    {
-        OperationResultType.FailedCancelledByEvent => StepRunErrorCategory.Cancelled,
-        OperationResultType.FailedCannot => StepRunErrorCategory.Validation,
-        OperationResultType.FailedExceptionThrown => StepRunErrorCategory.Unknown,
-        _ => StepRunErrorCategory.Unknown,
-    };
 }

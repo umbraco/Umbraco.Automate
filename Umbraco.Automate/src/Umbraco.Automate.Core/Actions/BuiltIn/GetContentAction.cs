@@ -134,7 +134,7 @@ public sealed class GetContentAction : ActionBase<GetContentSettings, GetContent
             return SuccessWithOutcome(OutcomeNotFound, new GetContentOutput { ContentKey = contentKey });
         }
 
-        var culture = NormaliseCulture(settings.Culture, content);
+        var culture = BuiltInActionHelpers.NormaliseCulture(settings.Culture, content);
         var creatorKey = await TryResolveUserKeyAsync(content.CreatorId);
         var writerKey = await TryResolveUserKeyAsync(content.WriterId);
 
@@ -161,18 +161,6 @@ public sealed class GetContentAction : ActionBase<GetContentSettings, GetContent
     // materialising the parent content item.
     private Guid? ResolveParentKey(IPublishedContent content)
         => _navigationQueryService.TryGetParentKey(content.Key, out Guid? parentKey) ? parentKey : null;
-
-    private static string? NormaliseCulture(string? requested, IPublishedContent content)
-    {
-        if (!content.ContentType.VariesByCulture())
-        {
-            return null;
-        }
-
-        return !string.IsNullOrWhiteSpace(requested)
-            ? requested
-            : content.Cultures.Keys.FirstOrDefault();
-    }
 
     private GetContentOutput Project(IPublishedContent content, string? culture, Guid? creatorKey, Guid? writerKey)
         => new()

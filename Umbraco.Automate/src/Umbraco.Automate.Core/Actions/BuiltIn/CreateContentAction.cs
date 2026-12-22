@@ -224,9 +224,7 @@ public sealed class CreateContentAction : ActionBase<CreateContentSettings, Crea
                 StepRunErrorCategory.Validation);
         }
 
-        var userKey = _backOfficeSecurityAccessor.BackOfficeSecurity?.CurrentUser?.Key
-            ?? context.ExecutionContext?.ServiceAccountKey
-            ?? throw new InvalidOperationException("No backoffice identity available. Ensure the automation is running within a workspace with a valid service account.");
+        var userKey = BuiltInActionHelpers.GetActingUserKey(_backOfficeSecurityAccessor, context);
 
         var userId = await _userIdKeyResolver.GetAsync(userKey);
 
@@ -267,7 +265,7 @@ public sealed class CreateContentAction : ActionBase<CreateContentSettings, Crea
 
         return ActionResult.Failed(
             new InvalidOperationException($"Failed to save new content under '{parentKey}': {result.Result}"),
-            MapErrorCategory(result.Result));
+            BuiltInActionHelpers.MapSaveErrorCategory(result.Result));
     }
 
     /// <summary>
@@ -325,12 +323,4 @@ public sealed class CreateContentAction : ActionBase<CreateContentSettings, Crea
             content.SetValue(alias, value, property.PropertyType.VariesByCulture() ? culture : null);
         }
     }
-
-    private static StepRunErrorCategory MapErrorCategory(OperationResultType status) => status switch
-    {
-        OperationResultType.FailedCancelledByEvent => StepRunErrorCategory.Cancelled,
-        OperationResultType.FailedCannot => StepRunErrorCategory.Validation,
-        OperationResultType.FailedExceptionThrown => StepRunErrorCategory.Unknown,
-        _ => StepRunErrorCategory.Unknown,
-    };
 }
