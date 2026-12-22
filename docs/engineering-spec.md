@@ -1227,6 +1227,8 @@ internal class TriggerEventHandler(
 }
 ```
 
+**Events raised before publishing:** an event only starts an automation that was already published when the event was raised. Events wait in the outbox, so the newest message ID is stored on the automation when it goes from not published to published, and `TriggerEventHandler` leaves the automation out for messages up to that ID. Publishing an automation that is already published (an edit) leaves the stored ID as it is, so events still waiting are not lost. With no stored ID (the outbox was empty, or the automation was published before this rule) it runs. As a safety net in case the message numbering starts again, an event created more than 10 minutes after the ID was stored runs whatever its ID is.
+
 **Key resilience features:**
 
 | Concern | Solution |
@@ -1350,6 +1352,8 @@ Automation
 ├── IsEnabled: bool
 ├── Status: Draft | Published | Unpublished
 ├── PublishedVersion: int? (the version currently active for trigger evaluation)
+├── PublishedAfterMessageId: long? (internal: newest outbox message ID when it last went from not published to published)
+├── PublishMarkerSetUtc: DateTime? (internal: when that ID was stored)
 ├── GroupId: Guid? (for organizing)
 ├── CreatedUtc: DateTime
 ├── UpdatedUtc: DateTime

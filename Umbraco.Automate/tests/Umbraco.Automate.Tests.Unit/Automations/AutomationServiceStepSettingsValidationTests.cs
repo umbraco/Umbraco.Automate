@@ -10,6 +10,7 @@ using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Automations.Transfer;
 using Umbraco.Automate.Core.Connections;
 using Umbraco.Automate.Core.ControlFlow;
+using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.ControlFlow.BuiltIn;
 using Umbraco.Automate.Core.Notifications.Channels;
 using Umbraco.Automate.Core.Persistence.Scoping;
@@ -94,6 +95,7 @@ public class AutomationServiceStepSettingsValidationTests
             serviceAccountResolver.Object,
             scopeProvider.Object,
             Mock.Of<IAmbientWriteLock>(),
+            Mock.Of<IOutboxStore>(),
             Mock.Of<IEventMessagesFactory>(),
             actions,
             triggers,

@@ -46,6 +46,8 @@ internal sealed class AutomationFactory
             PublishedVersion = entity.PublishedVersion,
             WorkspaceId = entity.WorkspaceId,
             GroupId = entity.GroupId,
+            PublishedAfterMessageId = entity.PublishedAfterMessageId,
+            PublishMarkerSetUtc = entity.PublishMarkerSetUtc,
             Trigger = definition?.Trigger,
             Steps = definition?.Steps ?? [],
             Connections = definition?.Connections ?? [],
@@ -62,6 +64,8 @@ internal sealed class AutomationFactory
 
     public AutomationEntity BuildEntity(Automation automation)
     {
+        // The publish marker (PublishedAfterMessageId, PublishMarkerSetUtc) is left out: a new
+        // automation has none.
         return new AutomationEntity
         {
             Id = automation.Id,
@@ -94,13 +98,18 @@ internal sealed class AutomationFactory
         entity.Version = automation.Version;
         entity.DateModified = automation.DateModified;
         entity.ModifiedByUserId = automation.ModifiedByUserId;
-        // DateCreated and CreatedByUserId intentionally not updated
+        // DateCreated and CreatedByUserId intentionally not updated.
+        // Nor is the publish marker (PublishedAfterMessageId, PublishMarkerSetUtc): automations
+        // built from API requests and imports don't carry it, so the stored one is kept.
+        // Only UpdateMetadata writes it.
     }
 
     public void UpdateMetadata(AutomationEntity entity, Automation automation)
     {
         entity.Status = (int)automation.Status;
         entity.PublishedVersion = automation.PublishedVersion;
+        entity.PublishedAfterMessageId = automation.PublishedAfterMessageId;
+        entity.PublishMarkerSetUtc = automation.PublishMarkerSetUtc;
         entity.GroupId = automation.GroupId;
         entity.Version = automation.Version;
         entity.DateModified = automation.DateModified;
