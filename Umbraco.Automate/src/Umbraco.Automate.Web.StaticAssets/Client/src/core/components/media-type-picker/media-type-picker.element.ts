@@ -1,4 +1,4 @@
-import { customElement, html, property, state } from "@umbraco-cms/backoffice/external/lit";
+import { customElement, html, state } from "@umbraco-cms/backoffice/external/lit";
 import { UmbChangeEvent } from "@umbraco-cms/backoffice/event";
 import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import type { UmbInputMediaTypeElement } from "@umbraco-cms/backoffice/media-type";
@@ -7,7 +7,7 @@ import type {
     UmbPropertyEditorConfigCollection,
     UmbPropertyEditorUiElement,
 } from "@umbraco-cms/backoffice/property-editor";
-import { UMB_VALIDATION_EMPTY_LOCALIZATION_KEY, UmbFormControlMixin } from "@umbraco-cms/backoffice/validation";
+import { UaPickerRequiredMixin } from "../../mixins/picker-required.mixin.js";
 
 /**
  * Property editor UI that picks media types, like the CMS's own `MediaTypePicker`, but enforces
@@ -18,18 +18,9 @@ import { UMB_VALIDATION_EMPTY_LOCALIZATION_KEY, UmbFormControlMixin } from "@umb
  */
 @customElement("ua-media-type-picker")
 export class UaMediaTypePickerElement
-    extends UmbFormControlMixin<string | undefined, typeof UmbLitElement, undefined>(UmbLitElement, undefined)
+    extends UaPickerRequiredMixin(UmbLitElement)
     implements UmbPropertyEditorUiElement
 {
-    @property({ type: Boolean })
-    mandatory?: boolean;
-
-    @property({ type: String })
-    mandatoryMessage = UMB_VALIDATION_EMPTY_LOCALIZATION_KEY;
-
-    @property({ type: Boolean, reflect: true })
-    readonly = false;
-
     public set config(config: UmbPropertyEditorConfigCollection | undefined) {
         if (!config) return;
 
@@ -43,15 +34,6 @@ export class UaMediaTypePickerElement
 
     @state()
     private _max = Infinity;
-
-    constructor() {
-        super();
-        this.addValidator(
-            "valueMissing",
-            () => this.mandatoryMessage,
-            () => !this.readonly && !!this.mandatory && !this.value,
-        );
-    }
 
     protected override firstUpdated() {
         this.addFormControlElement(this.shadowRoot!.querySelector("umb-input-media-type")!);

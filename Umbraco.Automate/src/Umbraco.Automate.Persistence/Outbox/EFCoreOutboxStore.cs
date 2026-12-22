@@ -56,6 +56,12 @@ internal sealed class EFCoreOutboxStore : IOutboxStore
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task<long?> GetNewestMessageIdAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await db.OutboxMessages.MaxAsync(m => (long?)m.Id, cancellationToken);
+    }
+
     public async Task<OutboxMessage?> ClaimNextAsync(
         IReadOnlyList<string> topics, string instanceId, CancellationToken cancellationToken)
     {

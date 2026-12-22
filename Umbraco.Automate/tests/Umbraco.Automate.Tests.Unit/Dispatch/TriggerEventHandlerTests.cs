@@ -25,6 +25,7 @@ public class TriggerEventHandlerTests
     private readonly Mock<IExecutionNodeEligibility> _nodeEligibility = new();
     private readonly Mock<IWorkspaceServiceAccountResolver> _serviceAccountResolver = new();
     private readonly Mock<IAutomationActionAuthorizer> _nodeAuthorizer = new();
+    private readonly Mock<IEntityVersionService> _versionService = new();
     private readonly TriggerCollection _triggers;
     private readonly TriggerDispatchAuthorizerCollection _dispatchAuthorizers;
     private readonly TriggerEventHandler _handler;
@@ -67,7 +68,7 @@ public class TriggerEventHandlerTests
 
         _handler = new TriggerEventHandler(
             _automationService.Object,
-            Mock.Of<IEntityVersionService>(),
+            _versionService.Object,
             _executor.Object,
             _nodeEligibility.Object,
             _triggers,
@@ -107,6 +108,181 @@ public class TriggerEventHandlerTests
             null,
             It.IsAny<CancellationToken>(), It.IsAny<IReadOnlyList<Guid>>()), Times.Once);
     }
+
+    [Theory]
+    [InlineData(9)]
+    [InlineData(10)]
+    public async Task HandleAsync_MessageAtOrBelowPublishMarker_DoesNotExecute(long messageId)
+    {
+        SetupAutomations(CreateAutomationPublishedAfter(10));
+
+        await _handler.HandleAsync(CreateOutboxMessage(messageId), CancellationToken.None);
+
+        VerifyNoRunStarted();
+    }
+
+    [Fact]
+    public async Task HandleAsync_MessageAbovePublishMarker_ExecutesRun()
+    {
+        var automation = CreateAutomationPublishedAfter(10);
+        SetupAutomations(automation);
+
+        await _handler.HandleAsync(CreateOutboxMessage(11), CancellationToken.None);
+
+        VerifyRunStarted(automation, Times.Once());
+    }
+
+    [Fact]
+    public async Task HandleAsync_NoPublishMarker_ExecutesRun()
+    {
+        var automation = CreateAutomationPublishedAfter(null);
+        SetupAutomations(automation);
+
+        await _handler.HandleAsync(CreateOutboxMessage(1), CancellationToken.None);
+
+        VerifyRunStarted(automation, Times.Once());
+    }
+
+    [Fact]
+    public async Task HandleAsync_BodyOnly_ExecutesRunEvenWithPublishMarker()
+    {
+        var automation = CreateAutomationPublishedAfter(10);
+        SetupAutomations(automation);
+
+        await _handler.HandleAsync(CreateOutboxMessage(1).Body, CancellationToken.None);
+
+        VerifyRunStarted(automation, Times.Once());
+    }
+
+    [Fact]
+    public async Task HandleAsync_EventSharedWithAutomationPublishedAfterIt_RunsOnlyTheEarlierOne()
+    {
+        var publishedBefore = CreateAutomationPublishedAfter(4);
+        var publishedAfter = CreateAutomationPublishedAfter(10);
+        SetupAutomations(publishedBefore, publishedAfter);
+
+        await _handler.HandleAsync(CreateOutboxMessage(7), CancellationToken.None);
+
+        VerifyRunStarted(publishedBefore, Times.Once());
+        VerifyRunStarted(publishedAfter, Times.Never());
+    }
+
+    [Fact]
+    public async Task HandleAsync_SkippedAutomationLeavesOneMatchOverRateLimit_ThrowsSoTheOutboxRetriesTheEvent()
+    {
+        var overLimit = CreateAutomationPublishedAfter(null);
+        SetupAutomations(overLimit, CreateAutomationPublishedAfter(10));
+        _executor.Setup(e => e.ExecuteAsync(
+                overLimit,
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<Dictionary<string, object?>?>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<IReadOnlyList<Guid>>()))
+            .ThrowsAsync(new RateLimitExceededException(overLimit.Id, "over the limit"));
+
+        // The skipped automation started nothing, so a retry can't start a duplicate run.
+        await Should.ThrowAsync<RateLimitExceededException>(
+            () => _handler.HandleAsync(CreateOutboxMessage(7), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task HandleAsync_MessageCreatedWellAfterTheMarkerWasSet_ExecutesRunDespiteLowerId()
+    {
+        // Message numbering started again from 1.
+        var automation = CreateAutomationPublishedAfter(10);
+        SetupAutomations(automation);
+
+        await _handler.HandleAsync(
+            CreateOutboxMessage(1, automation.PublishMarkerSetUtc!.Value.AddMinutes(11)), CancellationToken.None);
+
+        VerifyRunStarted(automation, Times.Once());
+    }
+
+    [Fact]
+    public async Task HandleAsync_MessageCreatedShortlyAfterTheMarkerWasSet_IsStillSkipped()
+    {
+        // Another server's clock runs ahead of the one that published.
+        var automation = CreateAutomationPublishedAfter(10);
+        SetupAutomations(automation);
+
+        await _handler.HandleAsync(
+            CreateOutboxMessage(9, automation.PublishMarkerSetUtc!.Value.AddMinutes(5)), CancellationToken.None);
+
+        VerifyNoRunStarted();
+    }
+
+    [Fact]
+    public async Task HandleAsync_MarkerWithoutTheTimeItWasSet_ExecutesRun()
+    {
+        var automation = CreateAutomationPublishedAfter(10);
+        automation.PublishMarkerSetUtc = null;
+        SetupAutomations(automation);
+
+        await _handler.HandleAsync(CreateOutboxMessage(9), CancellationToken.None);
+
+        VerifyRunStarted(automation, Times.Once());
+    }
+
+    [Fact]
+    public async Task HandleAsync_PublishedSnapshot_ReadsTheMarkerFromTheLiveAutomation()
+    {
+        var automation = new AutomationBuilder().WithTrigger("myTrigger").WithPublishedVersion(1).Build();
+        automation.PublishedAfterMessageId = 10;
+        automation.PublishMarkerSetUtc = DateTime.UtcNow;
+        SetupAutomations(automation);
+
+        // A snapshot never carries the marker.
+        var snapshot = new AutomationBuilder().WithId(automation.Id).WithTrigger("myTrigger").Build();
+        _versionService.Setup(v => v.GetVersionSnapshotAsync<Automation>(automation.Id, 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(snapshot);
+
+        await _handler.HandleAsync(CreateOutboxMessage(9), CancellationToken.None);
+
+        VerifyNoRunStarted();
+    }
+
+    [Fact]
+    public async Task HandleAsync_AutomationSavedSinceTheMarkerWasSet_StillRunsNewEventsWithLowerIds()
+    {
+        // Numbering started again from 1 after publishing, and a draft was saved a moment ago.
+        var automation = CreateAutomationPublishedAfter(10);
+        automation.PublishMarkerSetUtc = DateTime.UtcNow.AddHours(-2);
+        automation.DateModified = DateTime.UtcNow;
+        SetupAutomations(automation);
+
+        await _handler.HandleAsync(CreateOutboxMessage(1), CancellationToken.None);
+
+        VerifyRunStarted(automation, Times.Once());
+    }
+
+    private static Automation CreateAutomationPublishedAfter(long? messageId)
+    {
+        var automation = new AutomationBuilder().WithId(Guid.NewGuid()).WithTrigger("myTrigger").Build();
+        automation.PublishedAfterMessageId = messageId;
+        automation.PublishMarkerSetUtc = messageId is null ? null : DateTime.UtcNow;
+        return automation;
+    }
+
+    private void SetupAutomations(params Automation[] automations)
+        => _automationService.Setup(s => s.GetAllAutomationsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(automations);
+
+    private OutboxMessage CreateOutboxMessage(long id, DateTime? createdUtc = null) => new()
+    {
+        Id = id,
+        Topic = OutboxTriggerDispatcher.TopicName,
+        Body = SerializeMessage(new TriggerEventMessage { TriggerAlias = "myTrigger", InitiatorType = "system" }),
+        CreatedUtc = createdUtc ?? DateTime.UtcNow,
+    };
+
+    private void VerifyRunStarted(Automation automation, Times times)
+        => _executor.Verify(e => e.ExecuteAsync(
+            automation,
+            It.IsAny<string>(),
+            It.IsAny<string?>(),
+            It.IsAny<Dictionary<string, object?>?>(),
+            It.IsAny<CancellationToken>(), It.IsAny<IReadOnlyList<Guid>>()), times);
 
     [Fact]
     public async Task HandleAsync_NoMatchingAutomations_DoesNotExecute()

@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { test, uniqueName } from '../../../lib/index';
+import { runAllSteps } from '../../../lib/helpers/CleanUp';
 
 /**
  * Connection create / rename / delete through the backoffice.
@@ -64,8 +65,10 @@ test.describe('Connections', () => {
       await expect.poll(async () => await umbracoAutomateApi.connections.existsByName(newName)).toBe(true);
       expect(await umbracoAutomateApi.connections.existsByName(originalName)).toBe(false);
     } finally {
-      await umbracoAutomateApi.connections.ensureNameNotExists(originalName);
-      await umbracoAutomateApi.connections.ensureNameNotExists(newName);
+      await runAllSteps(
+        () => umbracoAutomateApi.connections.ensureNameNotExists(originalName),
+        () => umbracoAutomateApi.connections.ensureNameNotExists(newName)
+      );
     }
   });
 

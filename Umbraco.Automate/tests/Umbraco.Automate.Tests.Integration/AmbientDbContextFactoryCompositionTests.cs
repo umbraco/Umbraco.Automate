@@ -109,6 +109,8 @@ public class AmbientDbContextFactoryCompositionTests
 
         serviceProvider.GetRequiredService<IAmbientAutomateConnection>()
             .ShouldBeOfType<UmbracoAmbientAutomateConnection>();
+        serviceProvider.GetRequiredService<IAmbientWriteLock>()
+            .ShouldBeOfType<AmbientSqliteWriteLock>();
 
         // Resolving the factory and creating a context walks the whole chain, Lazy<IScopeAccessor>
         // included.

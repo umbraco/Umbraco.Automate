@@ -46,6 +46,12 @@ internal static class AutomateDatabaseTarget
     }
 
     /// <summary>
+    /// Determines whether the provider name is one of SQLite's spellings.
+    /// </summary>
+    internal static bool IsSqlite(string? providerName)
+        => ParseProvider(providerName) == DatabaseProvider.Sqlite;
+
+    /// <summary>
     /// Picks the comparison the provider's identifiers actually use.
     /// </summary>
     /// <remarks>
