@@ -1,5 +1,7 @@
 # Stop saves hanging on SQLite
 
+> **Status:** Shipped in #771 into `v18/dev`. The CMS half of #743 and the follow-up below are still open; the v19 and v17 ports are #773 and #774.
+
 Branch `v18/feature/sqlite-write-lock`, cut from `v18/dev`. Source: tracker issue #743. Approach approved by the user.
 
 ## Problem
