@@ -110,7 +110,14 @@ internal sealed class ActionRoutingHarness : IAsyncDisposable
 
         services.AddSingleton(actions);
         services.AddSingleton(triggers);
-        services.AddSingleton(new ControlFlowCollection(() => [new IfControlFlow(new ControlFlowInfrastructure(modelResolver))]));
+        var controlFlowInfrastructure = new ControlFlowInfrastructure(modelResolver);
+        services.AddSingleton(new ControlFlowCollection(() =>
+        [
+            new IfControlFlow(controlFlowInfrastructure),
+            new ForEachControlFlow(controlFlowInfrastructure),
+            new WhileControlFlow(controlFlowInfrastructure),
+            new ParallelControlFlow(controlFlowInfrastructure),
+        ]));
         services.AddSingleton(new ActionMiddlewareCollection(Array.Empty<IActionMiddleware>));
         services.AddSingleton(new BindingEvaluator(new BindingFilterCollection(() => [new LowercaseFilter()])));
         services.AddSingleton<ForEachCollectionCache>();
