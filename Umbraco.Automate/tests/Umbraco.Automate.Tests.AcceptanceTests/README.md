@@ -97,7 +97,7 @@ Inject these into a test and they set themselves up and tear themselves down.
 | `umbracoAutomateApi` | Automate's own management API helpers |
 | `umbracoAutomateUi` | The Automate page object, plus `goToAutomateSection()` |
 | `automateWorkspace` | A workspace with no service account. The default choice |
-| `automateServiceAccountWorkspace` | A workspace plus a real service account, for specs that run an automation |
+| `automateServiceAccountWorkspace` | A workspace with the shared service account (never deleted), for specs that run an automation |
 
 ```ts
 test('does something in a workspace', async ({ automateWorkspace, umbracoAutomateApi }) => {

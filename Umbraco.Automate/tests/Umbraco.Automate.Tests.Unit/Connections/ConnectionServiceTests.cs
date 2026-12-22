@@ -1,6 +1,7 @@
 using System.Data;
 using Umbraco.Automate.Core.Connections;
 using Umbraco.Automate.Core.Notifications;
+using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Versioning;
 using Umbraco.Cms.Core.Events;
 using Umbraco.Cms.Core.Scoping;
@@ -37,6 +38,7 @@ public class ConnectionServiceTests
             new ConnectionTypeCollection(() => []),
             Mock.Of<IEntityVersionService>(),
             _scopeProvider.Object,
+            Mock.Of<IAmbientWriteLock>(),
             Mock.Of<IEventMessagesFactory>(),
             []);
     }
@@ -53,6 +55,7 @@ public class ConnectionServiceTests
             new ConnectionTypeCollection(() => [connectionType.Object]),
             versionService ?? Mock.Of<IEntityVersionService>(),
             _scopeProvider.Object,
+            Mock.Of<IAmbientWriteLock>(),
             Mock.Of<IEventMessagesFactory>(),
             [handler]);
     }
@@ -282,6 +285,7 @@ public class ConnectionServiceTests
             new ConnectionTypeCollection(() => [type]),
             Mock.Of<IEntityVersionService>(),
             _scopeProvider.Object,
+            Mock.Of<IAmbientWriteLock>(),
             Mock.Of<IEventMessagesFactory>(),
             []);
 
@@ -306,6 +310,7 @@ public class ConnectionServiceTests
             new ConnectionTypeCollection(() => [type]),
             Mock.Of<IEntityVersionService>(),
             _scopeProvider.Object,
+            Mock.Of<IAmbientWriteLock>(),
             Mock.Of<IEventMessagesFactory>(),
             []);
 
@@ -329,6 +334,7 @@ public class ConnectionServiceTests
             new ConnectionTypeCollection(() => [type]),
             Mock.Of<IEntityVersionService>(),
             _scopeProvider.Object,
+            Mock.Of<IAmbientWriteLock>(),
             Mock.Of<IEventMessagesFactory>(),
             []);
 

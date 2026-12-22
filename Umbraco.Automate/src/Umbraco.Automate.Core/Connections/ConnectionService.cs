@@ -1,4 +1,5 @@
 using Umbraco.Automate.Core.Notifications;
+using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Versioning;
 using Umbraco.Cms.Core.Events;
 using Umbraco.Cms.Core.Scoping;
@@ -17,6 +18,7 @@ internal sealed class ConnectionService : IConnectionService
     private readonly ConnectionTypeCollection _connectionTypeCollection;
     private readonly IEntityVersionService _versionService;
     private readonly ICoreScopeProvider _scopeProvider;
+    private readonly IAmbientWriteLock _writeLock;
     private readonly IEventMessagesFactory _eventMessagesFactory;
     private readonly IReadOnlyList<IConnectionSettingsSaveHandler> _settingsSaveHandlers;
 
@@ -25,6 +27,7 @@ internal sealed class ConnectionService : IConnectionService
         ConnectionTypeCollection connectionTypeCollection,
         IEntityVersionService versionService,
         ICoreScopeProvider scopeProvider,
+        IAmbientWriteLock writeLock,
         IEventMessagesFactory eventMessagesFactory,
         IEnumerable<IConnectionSettingsSaveHandler> settingsSaveHandlers)
     {
@@ -32,6 +35,7 @@ internal sealed class ConnectionService : IConnectionService
         _connectionTypeCollection = connectionTypeCollection;
         _versionService = versionService;
         _scopeProvider = scopeProvider;
+        _writeLock = writeLock;
         _eventMessagesFactory = eventMessagesFactory;
         _settingsSaveHandlers = settingsSaveHandlers.ToList();
     }
@@ -60,6 +64,7 @@ internal sealed class ConnectionService : IConnectionService
         }
 
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         await PrepareSettingsAsync(connection, persistedSettings: null, isRollback: false, cancellationToken);
 
@@ -87,6 +92,7 @@ internal sealed class ConnectionService : IConnectionService
     private async Task<Connection> UpdateConnectionAsync(Connection connection, Guid? userId, bool isRollback, CancellationToken cancellationToken)
     {
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         // Callers usually mutate the instance they loaded, so re-read what is actually persisted.
         var persisted = _settingsSaveHandlers.Count > 0
@@ -115,6 +121,7 @@ internal sealed class ConnectionService : IConnectionService
     public async Task<bool> DeleteConnectionAsync(Guid id, CancellationToken cancellationToken = default)
     {
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var connection = await _connectionRepository.GetAsync(id, cancellationToken);
         if (connection is null)

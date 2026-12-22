@@ -66,11 +66,12 @@ const test = base.extend<AutomateFixtures>({
    * Tier 2 — a workspace whose automations can run, backed by a real service account
    * (a CMS user of kind Api, in the Administrators group).
    *
-   * Costs two extra API round trips and leaves a user behind if teardown is interrupted, so
-   * reach for tier 1 unless a spec needs execution.
+   * The account is shared by every test and never deleted (see `ServiceAccountApiHelper.getShared`),
+   * so a spec that needs an account of its own creates one. Reach for tier 1 unless a spec needs
+   * execution.
    */
   automateServiceAccountWorkspace: async ({ umbracoAutomateApi }, use) => {
-    const serviceAccountKey = await umbracoAutomateApi.serviceAccounts.create('Acceptance Test Service Account');
+    const serviceAccountKey = await umbracoAutomateApi.serviceAccounts.getShared();
     // User groups are populated too: the settings view marks both this and the service account
     // as required, so a workspace missing either cannot be saved from the UI even though the
     // API accepts it. Tier 2 is therefore the fixture to use for any UI spec that saves.
@@ -82,9 +83,7 @@ const test = base.extend<AutomateFixtures>({
 
     await use(workspace);
 
-    // Workspace first: its automations reference the service account.
     await umbracoAutomateApi.workspaces.cleanUp(workspace.id);
-    await umbracoAutomateApi.serviceAccounts.deleteById(serviceAccountKey);
   }
 });
 
