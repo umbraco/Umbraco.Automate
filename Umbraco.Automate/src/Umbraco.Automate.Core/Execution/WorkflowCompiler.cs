@@ -116,18 +116,14 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
         }
 
         // Wire up step transitions (outcomes).
-        // Container steps are excluded — their child relationships are handled via Children + Branch(),
-        // and any filters on edges leaving a container are honoured by the container body itself
-        // (see ContainerBranchEdge plumbing above).
-        WireTransitions(
-            definition,
-            automation.Connections,
-            stepIdToIndex,
-            containerStepIds,
-            new ConnectionFilterEvaluator(_conditionEvaluator, _collectionCache, _hydrationCache));
+        // Container steps are excluded — their child relationships are handled via Children + Branch().
+        // Filters on their body edges are honoured by the container body itself (see the
+        // ContainerBranchEdge plumbing above), and the done edge's filter by WireContainerChildren.
+        var filterEvaluator = new ConnectionFilterEvaluator(_conditionEvaluator, _collectionCache, _hydrationCache);
+        WireTransitions(definition, automation.Connections, stepIdToIndex, containerStepIds, filterEvaluator);
 
         // Wire up container children and convergence outcomes — must happen after all steps are indexed.
-        WireContainerChildren(definition, containerScopes, stepIdToIndex);
+        WireContainerChildren(definition, containerScopes, stepIdToIndex, filterEvaluator);
 
         return definition;
     }
@@ -139,8 +135,9 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
     /// </summary>
     /// <remarks>
     /// Done edges are excluded. The step on a container's done handle runs after the container
-    /// finishes, wired as the container's outcome by <see cref="WireContainerChildren"/>; treating
-    /// it as a branch edge here would spawn it once per iteration as well.
+    /// finishes, wired (with the edge's filter) as the container's outcome by
+    /// <see cref="WireContainerChildren"/>; treating it as a branch edge here would spawn it once
+    /// per iteration as well.
     /// </remarks>
     internal static Dictionary<Guid, IReadOnlyList<ContainerBranchEdge>> BuildContainerBranchEdges(
         IList<StepConnection> connections,
@@ -392,7 +389,8 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
     private static void WireContainerChildren(
         WorkflowDefinition definition,
         Dictionary<Guid, ContainerScope> containerScopes,
-        Dictionary<Guid, int> stepIdToIndex)
+        Dictionary<Guid, int> stepIdToIndex,
+        ConnectionFilterEvaluator filterEvaluator)
     {
         foreach (var (containerStepId, scope) in containerScopes)
         {
@@ -416,13 +414,29 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
             }
 
             // Wire convergence: container's outcome points to the convergence step.
-            if (scope.ConvergenceStepId.HasValue &&
-                stepIdToIndex.TryGetValue(scope.ConvergenceStepId.Value, out var convergenceIndex))
+            if (!scope.ConvergenceStepId.HasValue ||
+                !stepIdToIndex.TryGetValue(scope.ConvergenceStepId.Value, out var convergenceIndex))
             {
-                // Add an outcome that routes to the convergence step after all branches complete.
-                // Null value = matches any outcome (default routing after Branch completes).
-                containerStep.Outcomes.Add(new ValueOutcome { NextStep = convergenceIndex });
+                continue;
             }
+
+            // Route to the convergence step after all branches complete. Null value = matches any
+            // outcome (default routing after Branch completes).
+            if (scope.DoneFilter is null)
+            {
+                containerStep.Outcomes.Add(new ValueOutcome { NextStep = convergenceIndex });
+                continue;
+            }
+
+            // The filter is evaluated when the container proceeds, which is once, after its body.
+            if (containerStep is not ConnectionFilteringWorkflowStep)
+            {
+                throw new InvalidOperationException(
+                    $"Step {containerStepId} has a filtered connection but cannot evaluate it.");
+            }
+
+            containerStep.Outcomes.Add(
+                new FilteredConnectionOutcome(convergenceIndex, null, scope.DoneFilter, filterEvaluator));
         }
     }
 
