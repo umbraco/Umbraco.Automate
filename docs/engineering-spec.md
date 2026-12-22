@@ -1230,12 +1230,21 @@ internal class TriggerEventHandler(
 
 **Events raised before publishing:** an event only starts an automation that was already published when the event was raised. Events wait in the outbox, so the newest message ID is stored on the automation when it goes from not published to published, and `TriggerEventHandler` leaves the automation out for messages up to that ID. Publishing an automation that is already published (an edit) leaves the stored ID as it is, so events still waiting are not lost. With no stored ID (the outbox was empty, or the automation was published before this rule) it runs. As a safety net in case the message numbering starts again, an event created more than 10 minutes after the ID was stored runs whatever its ID is.
 
+**An error in one of several automations:** when an event matches several automations and one can't be started, `TriggerEventHandler` logs the error, puts the event back in the outbox for that automation only, and goes on to the next one. The new message has its own retries and its own dead-lettering, so the other automations run once and don't miss the event.
+
+- With one match, the error is thrown and the message itself is retried.
+- Cancellation, a server that may not run automations, a database that isn't ready and an engine that isn't running stop the whole message. They aren't one automation's error.
+- The new message keeps the ID and created time of the first one, and the rule above uses those. An automation that was unpublished and published again in the meantime doesn't start for the old event.
+- When a message is handled again because it wasn't completed, for example because the site stopped, the automations that already have a message of their own are left out.
+- An automation over its rate limit is skipped and not retried when the event matched others. One whose trigger settings can't be resolved is always skipped.
+
 **Key resilience features:**
 
 | Concern | Solution |
 |---------|----------|
 | **Consumer crash** | Database outbox — messages survive restarts, stale claims recovered automatically |
 | **Poison messages** | Configurable retry count with exponential backoff, then dead-lettered |
+| **One broken automation among several** | Retried and dead-lettered in a message of its own, so the others run once |
 | **Multi-instance safety** | Optimistic concurrency on `ClaimedByInstance` column |
 | **Node failover** | Server role filtering — Umbraco handles role failover |
 | **Scheduled triggers** | Fired by the processor node only — naturally single-fire |
