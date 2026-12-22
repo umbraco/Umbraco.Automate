@@ -34,7 +34,7 @@ public class AutomationMapDefinition : IMapDefinition
         };
     }
 
-    // Umbraco.Code.MapAll -Alias -Name -Id -Status -PublishedVersion -Version -DateCreated -DateModified -CreatedByUserId -ModifiedByUserId
+    // Umbraco.Code.MapAll -Alias -Name -Id -Status -PublishedVersion -PublishedAfterMessageId -PublishMarkerSetUtc -Version -DateCreated -DateModified -CreatedByUserId -ModifiedByUserId
     private static void MapFromCreateRequest(CreateAutomationRequestModel source, Core.Automations.Automation target, MapperContext context)
     {
         target.Description = source.Description;
@@ -47,7 +47,7 @@ public class AutomationMapDefinition : IMapDefinition
         target.WorkspaceId = source.WorkspaceId;
     }
 
-    // Umbraco.Code.MapAll -Id -WorkspaceId -Status -PublishedVersion -Version -DateCreated -DateModified -CreatedByUserId -ModifiedByUserId
+    // Umbraco.Code.MapAll -Id -WorkspaceId -Status -PublishedVersion -PublishedAfterMessageId -PublishMarkerSetUtc -Version -DateCreated -DateModified -CreatedByUserId -ModifiedByUserId
     private static void MapFromUpdateRequest(UpdateAutomationRequestModel source, Core.Automations.Automation target, MapperContext context)
     {
         target.Alias = source.Alias;
