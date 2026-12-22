@@ -204,7 +204,7 @@ internal sealed class OutboxDispatcher : BackgroundService
 
         try
         {
-            await handler.HandleAsync(message.Body, cancellationToken);
+            await handler.HandleAsync(message, cancellationToken);
             await _store.MarkCompletedAsync(message.Id, cancellationToken);
             _metrics.OutboxMessageCompleted(message.Topic);
         }

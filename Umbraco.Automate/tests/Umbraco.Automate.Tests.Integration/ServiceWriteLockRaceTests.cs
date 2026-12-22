@@ -10,6 +10,7 @@ using Umbraco.Automate.Core.Automations;
 using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Connections;
 using Umbraco.Automate.Core.ControlFlow;
+using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Notifications.Channels;
 using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Security;
@@ -136,6 +137,7 @@ public sealed class ServiceWriteLockRaceTests : IDisposable
                     == Task.FromResult<IUser?>(Mock.Of<IUser>())),
             _scopes.Provider,
             writeLock,
+            Mock.Of<IOutboxStore>(),
             Mock.Of<IEventMessagesFactory>(),
             actions,
             triggers,
