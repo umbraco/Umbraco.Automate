@@ -8,21 +8,20 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using OpenIddict.Client;
 using System.Reflection;
 using Umbraco.Automate.Core.Security;
 using Umbraco.Automate.OpenIddict.Controllers;
 using Umbraco.Automate.OpenIddict.Credentials;
 using Umbraco.Automate.OpenIddict.Credentials.Persistence;
+using Umbraco.Automate.OpenIddict.Extensions;
 using Umbraco.Automate.OpenIddict.Providers;
 using Umbraco.Automate.Slack.Configuration;
 
 namespace Umbraco.Automate.Slack.Tests.Integration;
 
 /// <summary>
-/// A real ASP.NET Core host on Kestrel carrying the OpenIddict client wired as
-/// <c>AddAutomateOpenIddict</c> and <c>SlackComposer</c> wire it, the real OAuth challenge and callback
+/// A real ASP.NET Core host on Kestrel carrying the OpenIddict client from the same registration
+/// <c>AddAutomateOpenIddict</c> and <c>SlackComposer</c> use, the real OAuth challenge and callback
 /// controllers, and the real credentials service and repository over in-memory SQLite. Only Slack's HTTP
 /// endpoints are faked (see <see cref="FakeSlackHandler"/>).
 /// </summary>
@@ -103,43 +102,30 @@ internal sealed class SlackOAuthTestHost : IAsyncDisposable
         services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
         services.AddSingleton(TimeProvider.System);
 
-        // What AddAutomateOpenIddict registers.
+        // The services AddAutomateOpenIddict registers that the OAuth controllers need, with the field
+        // protector and database swapped for test doubles. The rest of it needs an Umbraco site.
         services.AddSingleton<ISensitiveFieldProtector, PassthroughFieldProtector>();
         services.AddSingleton<IDbContextFactory<OpenIddictDbContext>>(new SharedConnectionDbContextFactory(dbOptions));
         services.AddSingleton<OAuthCredentialsFactory>();
         services.AddSingleton<IOAuthCredentialsRepository, EFCoreOAuthCredentialsRepository>();
         services.AddSingleton<IOAuthProviderConfigurationSource, ConfigurationOAuthProviderConfigurationSource>();
         services.AddSingleton<IOAuthCredentialsService, OAuthCredentialsService>();
-        services.AddSingleton<IPostConfigureOptions<OpenIddictClientOptions>, OpenIddictClientCredentialsConfigurator>();
+
+        // The OpenIddict client exactly as AddAutomateOpenIddict and SlackComposer register it on a site.
+        services.AddAutomateOpenIddictClient();
+        SlackComposer.AddSlackOpenIddictClient(services);
+
+        // Test-only settings on top of the production registration.
         services.AddOpenIddict()
             .AddClient(options =>
             {
-                options.AllowAuthorizationCodeFlow();
-                options.AllowRefreshTokenFlow();
-
-                // Test-only: on a site, Umbraco CMS registers OpenIddict's core services and token store.
-                // This host has neither, and nothing under test reads the stored token entries.
+                // On a site, Umbraco CMS registers OpenIddict's core services and token store. This host
+                // has neither, and nothing under test reads the stored token entries.
                 options.DisableTokenStorage();
-                options.SetRedirectionEndpointUris("umbraco/automate/oauth/callback");
-                options.AddEphemeralEncryptionKey().AddEphemeralSigningKey();
-                options.UseAspNetCore()
-                    .EnableRedirectionEndpointPassthrough()
-                    // Test-only: the host listens on plain http, and OpenIddict otherwise rejects
-                    // challenge and callback requests that did not arrive over https.
-                    .DisableTransportSecurityRequirement();
-                options.UseWebProviders();
-            });
 
-        // What SlackComposer registers.
-        services.AddSingleton<ISlackScopeConfiguration, ConfigurationSlackScopeConfiguration>();
-        services.AddOpenIddict()
-            .AddClient(options =>
-            {
-                options.UseWebProviders().AddSlack(_ => { });
-                foreach (var descriptor in SlackOAuthHandlers.Descriptors)
-                {
-                    options.AddEventHandler(descriptor);
-                }
+                // The host listens on plain http, and OpenIddict otherwise rejects challenge and callback
+                // requests that did not arrive over https.
+                options.UseAspNetCore().DisableTransportSecurityRequirement();
             });
 
         // Send OpenIddict's outbound calls (discovery, token endpoint) to the fake instead of slack.com.
