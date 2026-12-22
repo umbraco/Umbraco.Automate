@@ -47,7 +47,7 @@ saves wait for each other on SQL Server, which doesn't have the bug.
 ## Tasks
 
 - [x] Take SQLite's write lock before the first read in the automation, connection, workspace and workspace group services, with a forced-race regression test for each
-- [ ] Share one service account across the acceptance suite, run every clean-up step even if one fails, and check delete responses
+- [x] Share one service account across the acceptance suite, run every clean-up step even if one fails, and check delete responses
 
 ## Out of scope
 
@@ -62,6 +62,8 @@ saves wait for each other on SQL Server, which doesn't have the bug.
 - 22-12-2026: The lock is taken before the "saving", "publishing" and "deleting" notifications, not after. Handlers often read, and a read before the lock brings the bug back. The cost, on SQLite only: a third-party handler that writes to the same database on its own separate connection, outside the Umbraco scope, now waits for the command timeout and fails every time. That worked before when nothing had been read in the scope yet: creating and updating automations and workspaces, creating connections (and updating them without OpenIddict installed), and creating, updating and deleting workspace groups. For the other operations it already made the save fail. No handler in Automate or its add-ons does this (change-build, agent)
 - 22-12-2026: On SQLite, publishing holds the lock while the publish checks run, so a slow third-party check delays other writers. Before, any commit during a check made the publish fail (change-build, agent)
 - 22-12-2026: Nested scopes keep a gap. If a caller opened a scope and read in it before calling Automate, the snapshot is already fixed and the lock can't help, so the save can still fail. A caller that has already written, such as a Deploy restore, holds the lock and isn't affected (change-build, agent)
+- 22-12-2026: The shared service account is never deleted, so one test user stays on the site. Deleting it would fail as soon as an automation had saved or published content. The five Library specs that test restricted permissions keep their own accounts (change-build, task 2, agent)
+- 22-12-2026: In the acceptance tests, a failed delete of an automation, workspace or connection fails the test. A failed delete of a CMS item only warns, because the CMS half of the problem isn't fixed here and shouldn't fail an unrelated spec (change-build, task 2, agent)
 
 ## Follow-ups
 
@@ -70,3 +72,7 @@ saves wait for each other on SQL Server, which doesn't have the bug.
 ## Log
 
 - 22-12-2026: Task 1 done in edef109e. Verified: 18 forced-race tests, 14 failing with SQLite error 5 (extended 517) without the lock and 4 failing when it is taken after the notification; all pass with it. Unit 3071 and integration 327 pass. Reviewer: PASS after one round of findings.
+- 22-12-2026: Forced race through the Management API on the demo site, old and new `Umbraco.Automate.Core.dll`, three times per operation: all 14 operations returned 500 (error 5) every time before, and all succeeded every time after.
+- 22-12-2026: Task 2 done in 081b3b70. Verified with one full run on SQLite without `Cache=Shared`, before and after both tasks (212 tests, CI settings): server 500s 17 to 0, failed tests 7 to 0, retried 4 to 2, users left 11 to 1 (the shared account), workspaces left 5 to 0, 27 minutes to 9. The two retries were UI timing, with no server error. Reviewer: PASS after one round of findings.
+- 22-12-2026: All .NET test projects pass: unit 3071, integration 327, CMS integration 5, OpenIddict 152, Slack 28.
+- 22-12-2026: The CMS refusing to delete a user who has saved content was reproduced on plain CMS 18.4.0 and 19.0.0, on both SQLite and SQL Server.
