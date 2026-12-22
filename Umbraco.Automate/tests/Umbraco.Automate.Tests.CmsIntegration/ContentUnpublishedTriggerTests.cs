@@ -1,13 +1,13 @@
 using Umbraco.Automate.Core.Triggers;
 using Umbraco.Automate.Core.Triggers.BuiltIn;
-using Umbraco.Automate.Tests.Integration.Cms.Harness;
+using Umbraco.Automate.Tests.CmsIntegration.Harness;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Services.OperationStatus;
 using Umbraco.Cms.Tests.Common.Builders;
 
-namespace Umbraco.Automate.Tests.Integration.Cms;
+namespace Umbraco.Automate.Tests.CmsIntegration;
 
 /// <summary>
 /// Pins the CMS side of "a delete isn't an unpublish": deletes raise the unpublished notification too.

@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using Umbraco.Automate.Core.Dispatch;
 using Umbraco.Automate.Core.Triggers;
 
-namespace Umbraco.Automate.Tests.Integration.Cms.Harness;
+namespace Umbraco.Automate.Tests.CmsIntegration.Harness;
 
 /// <summary>
 /// Keeps the dispatched events instead of writing them to the outbox.

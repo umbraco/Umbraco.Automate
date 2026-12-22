@@ -10,7 +10,7 @@ using Umbraco.Cms.Tests.Common.Testing;
 using Umbraco.Cms.Tests.Integration.Testing;
 using Umbraco.Extensions;
 
-namespace Umbraco.Automate.Tests.Integration.Cms.Harness;
+namespace Umbraco.Automate.Tests.CmsIntegration.Harness;
 
 /// <summary>
 /// A booted CMS with Automate's notification triggers wired up, recording what they dispatch.

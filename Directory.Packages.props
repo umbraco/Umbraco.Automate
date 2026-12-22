@@ -72,7 +72,7 @@
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     <!-- CMS integration tests. These versions follow the nuspec of Umbraco.Cms.Tests.Integration at the
          Umbraco.Cms.Core floor (the adapter follows that release's tests) and must move together, along with
-         the Microsoft.NET.Test.Sdk VersionOverride in Umbraco.Automate.Tests.Integration.Cms.csproj. -->
+         the Microsoft.NET.Test.Sdk VersionOverride in Umbraco.Automate.Tests.CmsIntegration.csproj. -->
     <PackageVersion Include="Umbraco.Cms.Tests.Integration" Version="18.1.0" />
     <PackageVersion Include="NUnit" Version="3.14.0" />
     <PackageVersion Include="NUnit3TestAdapter" Version="4.6.0" />

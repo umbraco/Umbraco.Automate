@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- Tests that need a real Umbraco database and services, on Umbraco's own NUnit integration test base.
+       Kept apart from Umbraco.Automate.Tests.Integration, which is xUnit. -->
   <PropertyGroup>
     <IsTestProject>true</IsTestProject>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
