@@ -2,4 +2,8 @@
   <Folder Name="/src/">
     <Project Path="src/Umbraco.Automate.Slack/Umbraco.Automate.Slack.csproj" />
   </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="tests/Umbraco.Automate.Slack.Tests.Unit/Umbraco.Automate.Slack.Tests.Unit.csproj" />
+    <Project Path="tests/Umbraco.Automate.Slack.Tests.Integration/Umbraco.Automate.Slack.Tests.Integration.csproj" />
+  </Folder>
 </Solution>
