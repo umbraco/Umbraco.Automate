@@ -52,8 +52,7 @@ internal sealed class EFCoreWorkflowLockStore : IWorkflowLockStore
 
         await using var db = await _dbContextFactory.CreateDbContextAsync(CancellationToken.None);
 
-        // Steady-state path: a released lease, or this owner's own that lapsed. Neither leaves
-        // anyone else's work half done.
+        // Steady-state path: a lease its owner gave up, or this owner's own that lapsed.
         var acquired = await db.WorkflowLocks
             .Where(l => l.LockId == lockId
                 && (l.ExpiresUtc == DateTime.MinValue || (l.ExpiresUtc < nowUtc && l.OwnerToken == ownerToken)))
