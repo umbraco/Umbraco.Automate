@@ -406,6 +406,72 @@ public class WorkflowCompilerTests
         GetOutcomeLambda(outcome).ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void Compile_ContainerWithTwoDoneConnections_UsesOnlyTheFirstOnesFilter(bool firstFiltered, bool secondFiltered)
+    {
+        StepConfiguration forEach = new StepConfigurationBuilder()
+            .WithActionAlias("umbracoAutomate.forEach").WithName("ForEach");
+        StepConfiguration first = new StepConfigurationBuilder()
+            .WithActionAlias("testAction").WithName("First");
+        StepConfiguration second = new StepConfigurationBuilder()
+            .WithActionAlias("testAction").WithName("Second");
+        var filter = MakeFilter("a", ConditionOperator.Equals, "a");
+
+        var automation = new AutomationBuilder()
+            .AddStep(forEach)
+            .AddStep(first)
+            .AddStep(second)
+            .WithTriggerConnection(forEach.Id)
+            .WithConnection(forEach.Id, first.Id, filter: firstFiltered ? filter : null, sourceHandle: ContainerHandles.Done)
+            .WithConnection(forEach.Id, second.Id, filter: secondFiltered ? filter : null, sourceHandle: ContainerHandles.Done)
+            .Build();
+
+        var definition = _compiler.Compile(automation, "test-wf");
+        var outcome = definition.Steps.Cast<WorkflowStep>().Single(s => s.Name == "ForEach").Outcomes.Single();
+
+        if (firstFiltered)
+        {
+            outcome.ShouldBeOfType<FilteredConnectionOutcome>().Filter.ShouldBeSameAs(filter);
+        }
+        else
+        {
+            outcome.ShouldBeOfType<ValueOutcome>();
+        }
+    }
+
+    [Fact]
+    public void Compile_ContainerWithoutDoneConnection_KeepsAPlainOutcomeWhenConvergingConnectionsAreFiltered()
+    {
+        StepConfiguration forEach = new StepConfigurationBuilder()
+            .WithActionAlias("umbracoAutomate.forEach").WithName("ForEach");
+        StepConfiguration actionA = new StepConfigurationBuilder()
+            .WithActionAlias("testAction").WithName("Action A");
+        StepConfiguration actionB = new StepConfigurationBuilder()
+            .WithActionAlias("testAction").WithName("Action B");
+        StepConfiguration merge = new StepConfigurationBuilder()
+            .WithActionAlias("testAction").WithName("Merge");
+        var filter = MakeFilter("a", ConditionOperator.Equals, "b");
+
+        var automation = new AutomationBuilder()
+            .AddStep(forEach)
+            .AddStep(actionA)
+            .AddStep(actionB)
+            .AddStep(merge)
+            .WithTriggerConnection(forEach.Id)
+            .WithConnection(forEach.Id, actionA.Id, filter: filter)
+            .WithConnection(forEach.Id, actionB.Id, filter: filter)
+            .WithConnection(actionA.Id, merge.Id, filter: filter)
+            .WithConnection(actionB.Id, merge.Id, filter: filter)
+            .Build();
+
+        var definition = _compiler.Compile(automation, "test-wf");
+
+        definition.Steps.Cast<WorkflowStep>().Single(s => s.Name == "ForEach")
+            .Outcomes.Single().ShouldBeOfType<ValueOutcome>();
+    }
+
     private static System.Linq.Expressions.LambdaExpression? GetOutcomeLambda(ValueOutcome outcome)
         => (System.Linq.Expressions.LambdaExpression?)typeof(ValueOutcome)
             .GetField("_value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!

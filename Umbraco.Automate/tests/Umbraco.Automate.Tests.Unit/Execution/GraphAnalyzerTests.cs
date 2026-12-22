@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using Umbraco.Automate.Core.Automations;
+using Umbraco.Automate.Core.Conditions;
 using Umbraco.Automate.Core.Execution;
 
 namespace Umbraco.Automate.Tests.Unit.Execution;
@@ -408,6 +409,38 @@ public class GraphAnalyzerTests
 
         logger.Warnings.ShouldHaveSingleItem();
         logger.Warnings[0].ShouldContain(whileStep.ToString());
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void Analyze_MultipleDoneEdges_TakesOnlyTheFirstOnesFilter(bool firstFiltered, bool secondFiltered)
+    {
+        var whileStep = Guid.NewGuid();
+        var first = Handled(whileStep, Guid.NewGuid(), "done");
+        var second = Handled(whileStep, Guid.NewGuid(), "done");
+        first.Filter = firstFiltered ? new ConditionSet() : null;
+        second.Filter = secondFiltered ? new ConditionSet() : null;
+
+        var result = GraphAnalyzer.Analyze([first, second], new HashSet<Guid> { whileStep });
+
+        result[whileStep].DoneFilter.ShouldBeSameAs(first.Filter);
+    }
+
+    [Fact]
+    public void Analyze_NoDoneHandle_HasNoDoneFilterEvenWhenTheConvergingConnectionsHaveOne()
+    {
+        var forEach = Guid.NewGuid();
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var merge = Guid.NewGuid();
+        var connections = new List<StepConnection> { Conn(forEach, a), Conn(forEach, b), Conn(a, merge), Conn(b, merge) };
+        connections.ForEach(c => c.Filter = new ConditionSet());
+
+        var result = GraphAnalyzer.Analyze(connections, new HashSet<Guid> { forEach });
+
+        result[forEach].ConvergenceStepId.ShouldBe(merge);
+        result[forEach].DoneFilter.ShouldBeNull();
     }
 
     [Fact]

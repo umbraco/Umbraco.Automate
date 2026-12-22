@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Umbraco.Automate.Core.Automations;
+using Umbraco.Automate.Core.Conditions;
 
 namespace Umbraco.Automate.Core.Execution;
 
@@ -37,7 +38,7 @@ internal static class GraphAnalyzer
                 fwd = [];
                 forwardAdj[conn.SourceStepId] = fwd;
             }
-            fwd.Add(new Edge(conn.TargetStepId, conn.Outcome, conn.SourceHandle));
+            fwd.Add(new Edge(conn.TargetStepId, conn.Outcome, conn.SourceHandle, conn.Filter));
 
             if (!reverseAdj.TryGetValue(conn.TargetStepId, out var rev))
             {
@@ -66,13 +67,13 @@ internal static class GraphAnalyzer
     {
         if (!forwardAdj.TryGetValue(containerId, out var outgoing) || outgoing.Count == 0)
         {
-            return new ContainerScope(new HashSet<Guid>(), new HashSet<Guid>(), null);
+            return new ContainerScope(new HashSet<Guid>(), new HashSet<Guid>(), null, null);
         }
 
         // An edge leaving the done handle names the post-loop step outright, so there is nothing
         // to infer. Everything else leaving the container is a body branch — including edges with
         // no handle at all, which is what connections saved before the handles existed look like.
-        Guid? doneTarget = null;
+        Edge? doneEdge = null;
         var doneEdgeCount = 0;
         var bodyOutgoing = new List<Edge>(outgoing.Count);
         foreach (var edge in outgoing)
@@ -87,7 +88,7 @@ internal static class GraphAnalyzer
                 // that those targets do not run. Warn rather than throw: a malformed graph should
                 // not stop the whole automation loading.
                 doneEdgeCount++;
-                doneTarget ??= edge.Target;
+                doneEdge ??= edge;
                 continue;
             }
 
@@ -121,7 +122,7 @@ internal static class GraphAnalyzer
             branchReachable.Add(reachable);
         }
 
-        var convergenceId = doneTarget;
+        var convergenceId = doneEdge?.Target;
 
         // Legacy fallback: with no done edge, the post-loop step is whatever the branches converge
         // on. This is the only way to express "after the loop" before the handles existed, so it
@@ -159,7 +160,9 @@ internal static class GraphAnalyzer
             bodyMembers.ExceptWith(beyondConvergence);
         }
 
-        return new ContainerScope(bodyMembers, branchEntries, convergenceId);
+        // Only the done edge carries a filter out of here. Legacy convergence has no single
+        // connection that could decide whether the post-container step runs.
+        return new ContainerScope(bodyMembers, branchEntries, convergenceId, doneEdge?.Filter);
     }
 
     private static void WalkForward(
@@ -181,7 +184,7 @@ internal static class GraphAnalyzer
                 continue;
             }
 
-            foreach (var (target, _, _) in outgoing)
+            foreach (var (target, _, _, _) in outgoing)
             {
                 // Don't cross into other container boundaries.
                 if (containerStepIds.Contains(target))
@@ -215,7 +218,7 @@ internal static class GraphAnalyzer
                 continue;
             }
 
-            foreach (var (target, _, _) in outgoing)
+            foreach (var (target, _, _, _) in outgoing)
             {
                 if (targets.Contains(target))
                 {
@@ -242,7 +245,8 @@ internal static class GraphAnalyzer
     /// from a done edge (see <see cref="ContainerHandles"/>); null on connections saved before the
     /// handles existed.
     /// </param>
-    private readonly record struct Edge(Guid Target, string? Outcome, string? SourceHandle);
+    /// <param name="Filter">The condition on the connection, if any.</param>
+    private readonly record struct Edge(Guid Target, string? Outcome, string? SourceHandle, ConditionSet? Filter);
 }
 
 /// <summary>
@@ -256,7 +260,12 @@ internal static class GraphAnalyzer
 /// further siblings inside the body are reached via outcome routing.
 /// </param>
 /// <param name="ConvergenceStepId">The step ID where branches converge (the container's successor), or null if terminal.</param>
+/// <param name="DoneFilter">
+/// The condition on the done connection that names <paramref name="ConvergenceStepId"/>. Null when
+/// it has none, or when there is no done connection.
+/// </param>
 internal sealed record ContainerScope(
     IReadOnlySet<Guid> BodyMemberStepIds,
     IReadOnlySet<Guid> BranchEntryStepIds,
-    Guid? ConvergenceStepId);
+    Guid? ConvergenceStepId,
+    ConditionSet? DoneFilter);
