@@ -1,49 +1,5 @@
 [Plan folder](https://github.com/umbraco/Umbraco.Automate/blob/982d70cbaadfa8c48741fca09bf5154f1a7018c5/docs/plans/left-to-right-canvas/README.md) | [Spec](https://github.com/umbraco/Umbraco.Automate/blob/982d70cbaadfa8c48741fca09bf5154f1a7018c5/docs/plans/left-to-right-canvas/SPEC.md)
 
-> [!IMPORTANT]
-> **5 choices were made without you.** Please check each one.
->
-> **1. Behavior: which saves clear the old-layout notice**\
-> Plan said: every save from the new canvas marks the automation as left to right\
-> Built: [every save from the automation workspace does](https://github.com/umbraco/Umbraco.Automate/blob/982d70cbaadfa8c48741fca09bf5154f1a7018c5/Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Client/src/automation/workspace/automation/automation-workspace.context.ts#L124), so just renaming an old automation also removes the notice, without tidying it
->
-> - **A. Keep it** *(recommended)*. Tidy up stays in the canvas controls
-> - B. Only mark it when the canvas itself was changed
->
-> **2. Behavior: inserting a step on a line**\
-> Plan said: steps after it move along the flow to make room\
-> Built: [the new step takes the next step's place](https://github.com/umbraco/Umbraco.Automate/blob/982d70cbaadfa8c48741fca09bf5154f1a7018c5/Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Client/src/automation/workspace/automation/canvas/utils/insert-placement.ts#L30), and that step and everything after it move 360 px along
->
-> - **A. Keep it** *(recommended)*. "+" on a connected exit already worked this way
-> - B. Only move steps that would overlap
->
-> **3. Behavior: a new step isn't always level with its exit**\
-> Plan said: a step added with "+" lands level with the exit's row\
-> Built: [it lands lower in the same column when that spot is taken](https://github.com/umbraco/Umbraco.Automate/blob/982d70cbaadfa8c48741fca09bf5154f1a7018c5/Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Client/src/automation/workspace/automation/canvas/nodes/AddActionButton.tsx#L67). Tidy up does the same for an If's False step, because the two rows are closer together than two steps are tall
->
-> - **A. Keep it** *(recommended)*. Steps never overlap
-> - B. Always level, and let them overlap
->
-> **4. Behavior: fitting the view keeps the bottom clear**\
-> Plan said: nothing about the MiniMap covering steps. You asked for a fix, not how\
-> Built: [a fixed 180 px at the bottom](https://github.com/umbraco/Umbraco.Automate/blob/982d70cbaadfa8c48741fca09bf5154f1a7018c5/Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Client/src/automation/workspace/automation/canvas/AutomationCanvas.tsx#L50), so a fitted canvas is about 9% smaller than before
->
-> - **A. Keep it** *(recommended)*
-> - B. Fit to the full height, and let the MiniMap cover steps
->
-> **5. UI: where a line's toolbar opens**\
-> Plan said: nothing about the line toolbar\
-> Built: [beside the line, near the pointer](https://github.com/umbraco/Umbraco.Automate/blob/982d70cbaadfa8c48741fca09bf5154f1a7018c5/Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Client/src/automation/workspace/automation/canvas/edges/AutomationEdge.tsx#L136), clear of steps, handles, "+" and other lines. Opening it on the line made a click hit a button instead of selecting the line
->
-> - **A. Keep it** *(recommended)*
-> - B. Always open it at the middle of the line
->
-> ![Line toolbar open beside a hovered line](https://github.com/user-attachments/assets/8ee699db-ae1f-4f98-83b1-883edcc2debe)
->
-> A selected line's toolbar stays in the same place. On short lines it can overlap the edge of a step, but never a handle or "+":
->
-> ![A selected line, its toolbar resting beside it](https://github.com/user-attachments/assets/e35ab5ca-e1f8-495e-b287-9f2b69695b0f)
-
 ## Why the change
 
 The automation canvas ran top to bottom while branches left sideways, so automations read in two directions and filled a narrow strip of a wide screen; now everything runs left to right, mirrored for right-to-left languages.
@@ -70,6 +26,14 @@ Tidy up arranges the steps and fits the view. Nothing is saved until the author 
 
 ![Clicking Tidy up on an old automation](https://github.com/user-attachments/assets/edcc0238-d342-4f48-a969-a27021a661bb)
 
+Hovering a line opens its toolbar beside it, near the pointer:
+
+![Line toolbar open beside a hovered line](https://github.com/user-attachments/assets/8ee699db-ae1f-4f98-83b1-883edcc2debe)
+
+A selected line keeps its toolbar. On short lines it can overlap the edge of a step, but never a handle or "+":
+
+![A selected line, its toolbar resting beside it](https://github.com/user-attachments/assets/e35ab5ca-e1f8-495e-b287-9f2b69695b0f)
+
 Right to left:
 
 ![The canvas mirrored, running right to left](https://github.com/user-attachments/assets/478a34a3-ff8c-4127-8602-c4b615cf47cb)
@@ -92,9 +56,13 @@ A run, read-only:
 
 - **Release waits for CMS 19.1.** Until then no released CMS lays Arabic or Hebrew out right to left, so that side has only been tested by setting `dir` by hand.
 - **The notice stays until the automation is saved,** as the spec says. After Tidy up on a 1440 × 900 screen it can cover steps and lines, as the last frame of the recording shows. Panning or saving clears it.
+- **Any save clears the notice,** even just renaming the automation. Tidy up stays in the canvas controls.
+- **Inserting a step moves every later step 360 px along,** not only the ones that would overlap.
+- **A new step lands lower than its exit when that spot is taken,** so steps never overlap.
+- **Fitting the view keeps 180 px clear at the bottom for the MiniMap,** so a fitted canvas is about 9% smaller than before. A canvas too big for the smallest zoom can still run behind it.
 - **On crowded canvases a line's toolbar can sit across a neighbouring line.** Both lines can still be clicked. Follow-up in #744.
 - **The "+" stays clickable for 0.3 s after the pointer leaves a step.** This has only been tested in Chromium.
-- **Two acceptance tests fail on a slow local site:** `automation.library-element-triggers.spec.ts` :330 and :366, because of a timing bug in the server (#742). This PR changes no server code, and they pass in CI on `v19/dev`. CI runs the whole suite on this PR.
+- **Two acceptance tests fail on a slow local site:** `automation.library-element-triggers.spec.ts` :330 and :366, because of a timing bug in the server (#742). This PR changes no server code, and both pass in CI here.
 - **Follow-ups:** #742, #743, #744 and #745.
 
 ## Change outline
@@ -139,5 +107,6 @@ Positions are saved the same way in both directions and mirrored only inside the
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 <!-- described-at: 982d70cbaadfa8c48741fca09bf5154f1a7018c5 -->
+
 
 
