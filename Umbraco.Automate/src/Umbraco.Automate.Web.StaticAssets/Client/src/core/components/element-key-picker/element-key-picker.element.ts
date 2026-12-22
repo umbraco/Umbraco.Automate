@@ -1,4 +1,4 @@
-import { css, customElement, html, nothing, property, state } from "@umbraco-cms/backoffice/external/lit";
+import { css, customElement, html, nothing, state } from "@umbraco-cms/backoffice/external/lit";
 import { UmbChangeEvent } from "@umbraco-cms/backoffice/event";
 import {
     UMB_ELEMENT_FOLDER_PICKER_MODAL,
@@ -14,7 +14,7 @@ import type {
     UmbPropertyEditorConfigCollection,
     UmbPropertyEditorUiElement,
 } from "@umbraco-cms/backoffice/property-editor";
-import { UMB_VALIDATION_EMPTY_LOCALIZATION_KEY, UmbFormControlMixin } from "@umbraco-cms/backoffice/validation";
+import { UaPickerRequiredMixin } from "../../mixins/picker-required.mixin.js";
 
 /**
  * Property editor UI that picks an element or element folder from the Library and stores the key
@@ -30,18 +30,9 @@ import { UMB_VALIDATION_EMPTY_LOCALIZATION_KEY, UmbFormControlMixin } from "@umb
  */
 @customElement("ua-element-key-picker")
 export class UaElementKeyPickerElement
-    extends UmbFormControlMixin<string | undefined, typeof UmbLitElement, undefined>(UmbLitElement, undefined)
+    extends UaPickerRequiredMixin(UmbLitElement)
     implements UmbPropertyEditorUiElement
 {
-    @property({ type: Boolean })
-    mandatory?: boolean;
-
-    @property({ type: String })
-    mandatoryMessage = UMB_VALIDATION_EMPTY_LOCALIZATION_KEY;
-
-    @property({ type: Boolean, reflect: true })
-    readonly = false;
-
     public set config(config: UmbPropertyEditorConfigCollection | undefined) {
         if (!config) return;
 
@@ -60,16 +51,6 @@ export class UaElementKeyPickerElement
     #elementItems = new UmbElementItemRepository(this);
     #folderItems = new UmbElementFolderItemRepository(this);
     #loadedKey?: string;
-
-    constructor() {
-        super();
-        // Enforce mandatory on the host: the editor stores a single key, so empty means no value.
-        this.addValidator(
-            "valueMissing",
-            () => this.mandatoryMessage,
-            () => !this.readonly && !!this.mandatory && !this.value,
-        );
-    }
 
     protected override getFormElement() {
         return undefined;
