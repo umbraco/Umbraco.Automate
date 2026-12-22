@@ -11,6 +11,11 @@ internal interface IOutboxStore
     Task InsertAsync(OutboxMessage message, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets the ID of the newest message in the outbox, or null if the outbox is empty.
+    /// </summary>
+    Task<long?> GetNewestMessageIdAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Claims the next available message for any of the given topics.
     /// Uses optimistic concurrency — only one instance wins the claim.
     /// </summary>

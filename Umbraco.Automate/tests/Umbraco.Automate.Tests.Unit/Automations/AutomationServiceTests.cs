@@ -6,6 +6,7 @@ using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Automations.Transfer;
 using Umbraco.Automate.Core.Connections;
 using Umbraco.Automate.Core.ControlFlow;
+using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Notifications;
 using Umbraco.Automate.Core.Notifications.Channels;
 using Umbraco.Automate.Core.Persistence.Scoping;
@@ -31,6 +32,8 @@ public class AutomationServiceTests
     private readonly Mock<ICoreScopeProvider> _scopeProvider = new();
     private readonly Mock<ICoreScope> _scope = new();
     private readonly Mock<IScopedNotificationPublisher> _notifications = new();
+    private readonly Mock<IOutboxStore> _outbox = new();
+    private readonly Mock<IAmbientWriteLock> _writeLock = new();
     private readonly AutomationService _service;
 
     public AutomationServiceTests()
@@ -69,7 +72,8 @@ public class AutomationServiceTests
             Mock.Of<IConnectionService>(),
             serviceAccountResolver.Object,
             _scopeProvider.Object,
-            Mock.Of<IAmbientWriteLock>(),
+            _writeLock.Object,
+            _outbox.Object,
             Mock.Of<IEventMessagesFactory>(),
             actions,
             triggers,
@@ -81,6 +85,19 @@ public class AutomationServiceTests
             new SectionAccessChecker(),
             Mock.Of<IConfigurationReferenceResolver>(),
             new BindingEvaluator(new BindingFilterCollection(Array.Empty<IBindingFilter>)));
+    }
+
+    private Automation ExistingAutomation(AutomationStatus status)
+    {
+        Automation automation = new AutomationBuilder().WithManualTrigger().Build();
+        automation.Status = status;
+
+        _repo.Setup(r => r.GetAsync(automation.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(automation);
+        _repo.Setup(r => r.SaveMetadataAsync(It.IsAny<Automation>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Automation a, Guid? _, CancellationToken _) => a);
+
+        return automation;
     }
 
     [Fact]
@@ -103,6 +120,89 @@ public class AutomationServiceTests
 
         result.PublishedVersion.ShouldBe(3);
         result.Status.ShouldBe(AutomationStatus.Published);
+    }
+
+    [Theory]
+    [InlineData(AutomationStatus.Draft)]
+    [InlineData(AutomationStatus.Unpublished)]
+    public async Task PublishAutomationAsync_NotPublished_StoresTheNewestMessageId(AutomationStatus status)
+    {
+        Automation automation = ExistingAutomation(status);
+        _outbox.Setup(o => o.GetNewestMessageIdAsync(It.IsAny<CancellationToken>())).ReturnsAsync(42L);
+
+        var result = await _service.PublishAutomationAsync(automation.Id);
+
+        result.PublishedAfterMessageId.ShouldBe(42L);
+    }
+
+    [Fact]
+    public async Task PublishAutomationAsync_NotPublished_StoresATimeReadAfterTheNewestMessageId()
+    {
+        Automation automation = ExistingAutomation(AutomationStatus.Draft);
+        var idReadUtc = DateTime.MaxValue;
+        _outbox.Setup(o => o.GetNewestMessageIdAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => idReadUtc = DateTime.UtcNow)
+            .ReturnsAsync(42L);
+
+        var result = await _service.PublishAutomationAsync(automation.Id);
+
+        result.PublishMarkerSetUtc.ShouldNotBeNull();
+        result.PublishMarkerSetUtc.Value.ShouldBeInRange(idReadUtc, DateTime.UtcNow);
+    }
+
+    [Fact]
+    public async Task PublishAutomationAsync_AlreadyPublished_KeepsTheMarkerWithoutReadingTheOutbox()
+    {
+        Automation automation = ExistingAutomation(AutomationStatus.Published);
+        var markerSetUtc = new DateTime(2026, 5, 18, 9, 30, 0, DateTimeKind.Utc);
+        automation.PublishedAfterMessageId = 7;
+        automation.PublishMarkerSetUtc = markerSetUtc;
+
+        var result = await _service.PublishAutomationAsync(automation.Id);
+
+        result.PublishedAfterMessageId.ShouldBe(7);
+        result.PublishMarkerSetUtc.ShouldBe(markerSetUtc);
+        _outbox.Verify(o => o.GetNewestMessageIdAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task PublishAutomationAsync_EmptyOutbox_ClearsAnOldMarker()
+    {
+        Automation automation = ExistingAutomation(AutomationStatus.Unpublished);
+        automation.PublishedAfterMessageId = 7;
+        automation.PublishMarkerSetUtc = DateTime.UtcNow.AddDays(-1);
+
+        var result = await _service.PublishAutomationAsync(automation.Id);
+
+        result.PublishedAfterMessageId.ShouldBeNull();
+        result.PublishMarkerSetUtc.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task PublishAutomationAsync_ReadsTheNewestMessageIdUnderTheWriteLock()
+    {
+        Automation automation = ExistingAutomation(AutomationStatus.Draft);
+        var calls = new List<string>();
+        _writeLock.Setup(l => l.Acquire()).Callback(() => calls.Add("lock"));
+        _outbox.Setup(o => o.GetNewestMessageIdAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("read"))
+            .ReturnsAsync(42L);
+
+        await _service.PublishAutomationAsync(automation.Id);
+
+        calls.ShouldBe(["lock", "read"]);
+    }
+
+    [Fact]
+    public async Task UnpublishAutomationAsync_KeepsTheMarker()
+    {
+        Automation automation = ExistingAutomation(AutomationStatus.Published);
+        automation.PublishedAfterMessageId = 7;
+
+        var result = await _service.UnpublishAutomationAsync(automation.Id);
+
+        result.PublishedAfterMessageId.ShouldBe(7);
+        _outbox.Verify(o => o.GetNewestMessageIdAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
