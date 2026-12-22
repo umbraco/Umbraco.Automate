@@ -45,7 +45,7 @@ The wrapper must not change what happens next. WorkflowCore never looks at the e
 
 ## Tasks
 
-- [ ] Wrap a throwing filter's error in one that names the connection, for ordinary steps, If and
+- [x] Wrap a throwing filter's error in one that names the connection, for ordinary steps, If and
   Switch exits, a container's Done connection and connections into a container's body. Unit tests
   for the message, cancellation, the retry handler and the classifier. Engine tests: the error
   names the right connection, and a Done filter that throws once and then passes runs the Done
@@ -65,6 +65,9 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 22-12-2026: Connections into a container's body are covered too, because they had the same
   unnamed error and take the same small change (change-build, plan, agent)
 
+- 22-12-2026: DefaultStepErrorClassifier unwraps the error as asked in the brief, although no connection filter's error reaches it today; it is a safeguard (change-build, task 1, agent)
+- 22-12-2026: A connection into a container's body whose target step no longer exists is named by the step's ID, because such an automation still compiles (change-build, task 1, agent)
+
 ## Follow-ups
 
 - A run whose connection filter throws doesn't show why: the run says "Workflow terminated", or
@@ -74,3 +77,5 @@ Choices made during the build that this file left open. Dated, with who decided.
 ## Log
 
 Demo site: https://localhost:44303, `dotnet run --launch-profile DemoSite` in `demos/v18/Umbraco.Automate.DemoSite`.
+
+- Task 1: `171bd405`. 4 of the 6 engine tests failed before the fix; unit 3092 and integration 319 pass. Demo site, Management API: a throwing filter after a step, on an If exit, on a Done connection and into a loop body; the site log named none of the connections before and each one after. Run status unchanged. Review: PASS
