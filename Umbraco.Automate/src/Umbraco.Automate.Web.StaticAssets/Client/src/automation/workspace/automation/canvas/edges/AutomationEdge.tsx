@@ -1,9 +1,10 @@
-import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
     BaseEdge,
     EdgeLabelRenderer,
     getSmoothStepPath,
     useReactFlow,
+    useStore,
     useStoreApi,
     type EdgeProps,
 } from "@xyflow/react";
@@ -15,9 +16,12 @@ import { toLogicalPosition } from "../utils/logical-space.js";
 
 // Grace period so the pointer can travel between the line and its toolbar without it hiding.
 const TOOLBAR_HIDE_DELAY_MS = 300;
+// While another line's toolbar is open, how long the pointer must stay on a line before it takes
+// over: crossing the 20 px hit band at 200 px/s, on the way to that toolbar, takes about 100 ms.
+const TAKEOVER_DELAY_MS = 150;
 
-// One line owns the toolbar at a time: a line the pointer enters takes it over at once, so two
-// lines whose bands or toolbars overlap (branch rows 32px apart) can't both claim the pointer.
+// One line owns the toolbar at a time, so two lines whose bands or toolbars overlap (branch rows
+// 32px apart) can't both claim the pointer. A line the pointer only crosses doesn't take it over.
 let activeEdgeId: string | undefined;
 const activeListeners = new Set<() => void>();
 function setActiveEdge(id: string | undefined) {
@@ -34,7 +38,9 @@ function subscribeActiveEdge(listener: () => void) {
 const getActiveEdge = () => activeEdgeId;
 
 // The toolbar opens where the pointer meets the line, not at its midpoint, and never under the
-// pointer: a click on the line must select it, not press a button.
+// pointer: a click on the line must select it, not press a button. A selected line's toolbar stays
+// on screen, so it rests beside the line too: where the hover put it, else placed from the midpoint.
+// Either way it may not rest on a handle or a "+", which must stay clickable.
 //
 // Placement rule: try candidate boxes around the point of the line nearest the pointer, oriented by
 // the segment the POINTER is on (above/below a horizontal run; along, then beside, a riser), and take
@@ -53,6 +59,10 @@ const NODE_PAD_START = 6;
 const NODE_PAD_SIDE = 6;
 // Cost of one sampled point of another line inside a candidate, against one px² of node overlap.
 const OTHER_LINE_COST = 60;
+// Outweighs any node overlap: a resting toolbar takes a handle or a "+" only if every spot does.
+const KEEP_CLEAR_COST = 1_000_000;
+// A resting toolbar would rather overlap a step than hide another line.
+const RESTING_LINE_WEIGHT = 20;
 
 type Rect = { left: number; top: number; right: number; bottom: number };
 type Size = { width: number; height: number };
@@ -109,17 +119,28 @@ function otherLinePoints(own: SVGPathElement, region: Rect): { x: number; y: num
     return points;
 }
 
+// The handles and "+" buttons as rendered, in flow space.
+function handlesAndAddButtons(path: SVGPathElement): Rect[] {
+    const matrix = path.getScreenCTM()?.inverse();
+    const found = path.closest(".react-flow")?.querySelectorAll(".react-flow__handle, .ua-node__add-action");
+    if (!matrix || !found) return [];
+    return Array.from(found, (el) => {
+        const box = el.getBoundingClientRect();
+        const from = new DOMPoint(box.left, box.top).matrixTransform(matrix);
+        const to = new DOMPoint(box.right, box.bottom).matrixTransform(matrix);
+        return { left: from.x, top: from.y, right: to.x, bottom: to.y };
+    });
+}
+
+/** `pointer` and the result are in flow space. `keepClear` is given for a resting toolbar. */
 function placeToolbar(
     path: SVGPathElement,
-    clientX: number,
-    clientY: number,
+    pointer: { x: number; y: number },
     size: Size,
     nodes: Rect[],
     sideSign: 1 | -1,
+    keepClear?: Rect[],
 ) {
-    const matrix = path.getScreenCTM();
-    if (!matrix) return undefined;
-    const pointer = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
     const total = path.getTotalLength();
     let at = 0;
     let bestDistance = Infinity;
@@ -165,10 +186,14 @@ function placeToolbar(
         if (contains(centredRect(centre.x, centre.y, size, POINTER_CLEARANCE), pointer.x, pointer.y)) continue;
         const box = centredRect(centre.x, centre.y, size);
         let cost = nodes.reduce((sum, node) => sum + overlapArea(box, node), 0);
-        if (cost === 0) {
+        cost += KEEP_CLEAR_COST * (keepClear?.reduce((sum, rect) => sum + overlapArea(box, rect), 0) ?? 0);
+        // A resting toolbar stays there, so it weighs the other lines even where it overlaps a step.
+        const lineWeight = keepClear ? RESTING_LINE_WEIGHT : 1;
+        if (cost === 0 || keepClear) {
             others ??= otherLinePoints(path, region);
             const band = centredRect(centre.x, centre.y, size, HIT_HALF);
-            cost = others.reduce((sum, p) => sum + (contains(band, p.x, p.y) ? OTHER_LINE_COST : 0), 0);
+            const crossed = others.filter((p) => contains(band, p.x, p.y)).length;
+            cost += lineWeight * OTHER_LINE_COST * crossed;
         }
         if (cost === 0) return centre;
         if (cost < bestCost) {
@@ -210,53 +235,110 @@ function AutomationEdge({
     const readOnly = useCanvasReadOnly();
     const store = useStoreApi();
     const toolbarRef = useRef<HTMLDivElement>(null);
+    const lineRef = useRef<SVGGElement>(null);
 
     // The toolbar renders in EdgeLabelRenderer's portal, outside the edge's DOM, so CSS :hover on
     // the edge can't reach it; visibility is driven from state instead.
     const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     // A per-edge snapshot, so a change re-renders only the two edges whose state flips.
     const isActive = useSyncExternalStore(subscribeActiveEdge, () => activeEdgeId === id);
-    const [anchor, setAnchor] = useState<{ x: number; y: number } | undefined>(undefined);
+    // The chosen spot, as an offset from the midpoint so it follows a moving line, and the shape of
+    // the line it was chosen for.
+    const [anchor, setAnchor] = useState<{ dx: number; dy: number; path: string } | undefined>(undefined);
+    const toolbarSize = () =>
+        toolbarRef.current
+            ? { width: toolbarRef.current.offsetWidth, height: toolbarRef.current.offsetHeight }
+            : FALLBACK_SIZE;
+    const linePath = () => lineRef.current?.querySelector<SVGPathElement>("path.react-flow__edge-interaction");
+    const sideSign = direction === "rtl" ? -1 : 1;
+    const anchorTo = (spot: { x: number; y: number } | undefined) =>
+        setAnchor(spot && { dx: spot.x - labelX, dy: spot.y - labelY, path: edgePath });
+    // Placing is too costly to repeat on every frame of a drag, or for every line of a large
+    // selection: the offset holds until the drop, and only a line selected on its own gets one.
+    const dragging = useStore((s) => !!(s.nodeLookup.get(source)?.dragging || s.nodeLookup.get(target)?.dragging));
+    const oneOfMany = useStore((s) => !!selected && s.edges.some((edge) => edge.selected && edge.id !== id));
+    const selectedAlone = !!selected && !oneOfMany;
+    // A selected line with no spot for its present shape (keyboard or box selection, or it has moved).
+    useLayoutEffect(() => {
+        const path = linePath();
+        if (selectedAlone && !dragging && anchor?.path !== edgePath && path) {
+            const midpoint = { x: labelX, y: labelY };
+            const nodes = nodeObstacles(store, direction);
+            anchorTo(placeToolbar(path, midpoint, toolbarSize(), nodes, sideSign, handlesAndAddButtons(path)));
+        }
+    }, [selectedAlone, dragging, anchor, edgePath]);
     const engage = useCallback(() => {
         clearTimeout(hideTimer.current);
         setActiveEdge(id);
     }, [id]);
-    const engageFromLine = useCallback(
-        (e: React.MouseEvent<SVGGElement>) => {
-            // Only the first touch places the toolbar; coming back onto the line from it keeps it put.
-            // A selected line's toolbar is already on screen, so it must not move away from a pointer
-            // that meets the line on the way to it.
-            if (!selected && getActiveEdge() !== id) {
-                const path = e.currentTarget.querySelector<SVGPathElement>("path.react-flow__edge-interaction");
-                const size = toolbarRef.current
-                    ? { width: toolbarRef.current.offsetWidth, height: toolbarRef.current.offsetHeight }
-                    : FALLBACK_SIZE;
-                setAnchor(
-                    path
-                        ? placeToolbar(path, e.clientX, e.clientY, size, nodeObstacles(store, direction), direction === "rtl" ? -1 : 1)
-                        : undefined,
-                );
-            }
-            engage();
-        },
-        [id, selected, engage, direction, store],
-    );
-    const release = useCallback(() => {
+    const openAt = (clientX: number, clientY: number) => {
+        // Only the first touch places the toolbar; coming back onto the line from it keeps it put.
+        // A selected line's toolbar is already on screen, so it must not move away from a pointer
+        // that meets the line on the way to it.
+        const path = linePath();
+        const matrix = path?.getScreenCTM();
+        if (!selectedAlone && getActiveEdge() !== id && path && matrix) {
+            const pointer = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
+            anchorTo(placeToolbar(path, pointer, toolbarSize(), nodeObstacles(store, direction), sideSign));
+        }
+        engage();
+    };
+    // A line waiting to take over from another, and where the pointer last was on it.
+    const takeover = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | undefined>(undefined);
+    const cancelTakeover = () => {
+        clearTimeout(takeover.current?.timer);
+        takeover.current = undefined;
+    };
+    const takeOverNow = () => {
+        const waiting = takeover.current;
+        if (!waiting) return;
+        cancelTakeover();
+        openAt(waiting.x, waiting.y);
+    };
+    // The timer calls the latest render's version, not the one that started it.
+    const takeOverRef = useRef(takeOverNow);
+    takeOverRef.current = takeOverNow;
+    const onLineEnter = (e: React.MouseEvent) => {
+        const active = getActiveEdge();
+        if (active === undefined || active === id) {
+            openAt(e.clientX, e.clientY);
+            return;
+        }
+        const timer = setTimeout(() => takeOverRef.current(), TAKEOVER_DELAY_MS);
+        takeover.current = { timer, x: e.clientX, y: e.clientY };
+    };
+    const onLineMove = (e: React.MouseEvent) => {
+        if (takeover.current) Object.assign(takeover.current, { x: e.clientX, y: e.clientY });
+    };
+    const onLineLeave = () => {
+        cancelTakeover();
+        release();
+    };
+    const release = () => {
         clearTimeout(hideTimer.current);
         hideTimer.current = setTimeout(() => {
             if (getActiveEdge() === id) setActiveEdge(undefined);
-            setAnchor(undefined);
+            // A selected line keeps its spot, unless that spot rests on a handle or a "+".
+            const path = linePath();
+            const toolbar =
+                anchor && centredRect(labelX + anchor.dx, labelY + anchor.dy, toolbarSize());
+            const covers = !!path && !!toolbar && handlesAndAddButtons(path).some((r) => overlapArea(toolbar, r) > 0);
+            if (!selectedAlone || covers) setAnchor(undefined);
         }, TOOLBAR_HIDE_DELAY_MS);
-    }, [id]);
+    };
     useEffect(
         () => () => {
             clearTimeout(hideTimer.current);
+            clearTimeout(takeover.current?.timer);
             if (getActiveEdge() === id) setActiveEdge(undefined);
         },
         [id],
     );
-    const showToolbar = !!selected || isActive;
-    const toolbarAt = anchor && isActive ? anchor : { x: labelX, y: labelY };
+    // Several selected lines show none: resting unplaced, they would cover handles and "+" buttons.
+    const showToolbar = selectedAlone || isActive;
+    // A hidden toolbar rests on the midpoint.
+    const offset = showToolbar ? anchor : undefined;
+    const toolbarAt = { x: labelX + (offset?.dx ?? 0), y: labelY + (offset?.dy ?? 0) };
 
     const onDelete = () => {
         deleteElements({ edges: [{ id }] });
@@ -303,7 +385,14 @@ function AutomationEdge({
 
     return (
         <>
-            <g onMouseEnter={engageFromLine} onMouseLeave={release}>
+            <g
+                ref={lineRef}
+                onMouseEnter={onLineEnter}
+                onMouseMove={onLineMove}
+                onMouseLeave={onLineLeave}
+                // A click selects at once, so it opens this line's toolbar at once too.
+                onClick={takeOverNow}
+            >
                 <BaseEdge id={id} path={edgePath} markerEnd={markerEnd} interactionWidth={EDGE_INTERACTION_WIDTH} />
             </g>
             {label && (
