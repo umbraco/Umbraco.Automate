@@ -20,6 +20,7 @@ using Umbraco.Automate.Core.Dispatch;
 using Umbraco.Automate.Core.Dispatch.Authorization;
 using Umbraco.Automate.Core.Execution;
 using Umbraco.Automate.Core.Execution.ControlFlow;
+using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Scripting;
 using Umbraco.Automate.Core.Security;
@@ -88,6 +89,8 @@ internal sealed class WorkflowEngineHost : IAsyncDisposable
             provider.GetRequiredService<ISectionAccessChecker>(),
             provider.GetRequiredService<TriggerDispatchAuthorizerCollection>(),
             provider.GetRequiredService<IOptionsMonitor<ExecutionOptions>>(),
+            Mock.Of<IOutboxStore>(),
+            provider.GetRequiredService<AutomateMetrics>(),
             provider.GetRequiredService<ILogger<TriggerEventHandler>>());
     }
 

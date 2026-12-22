@@ -57,6 +57,8 @@ internal static class OutboxDelivery
             services.GetRequiredService<ISectionAccessChecker>(),
             services.GetRequiredService<TriggerDispatchAuthorizerCollection>(),
             services.GetRequiredService<IOptionsMonitor<ExecutionOptions>>(),
+            store,
+            metrics,
             NullLogger<TriggerEventHandler>.Instance));
         using var dispatcher = new OutboxDispatcher(
             store, [handler], readiness, options, metrics, eligibility, NullLogger<OutboxDispatcher>.Instance);
