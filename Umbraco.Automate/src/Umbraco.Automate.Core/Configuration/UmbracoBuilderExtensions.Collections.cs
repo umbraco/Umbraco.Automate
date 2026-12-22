@@ -258,12 +258,7 @@ public static partial class UmbracoBuilderExtensions
         // A Retry step that retrying cannot fix (terminal category, exhausted budget) ends the run
         // through WorkflowCore's own Terminate handler instead of being retried.
         builder.Services.ReplaceWorkflowRetryHandler();
-        // Per-step cooperative cancellation: TerminateWorkflow alone races the executor's
-        // workflow lock and silently fails while a run is actively executing. AddMemoryCache
-        // is idempotent (TryAdd) — this backs the short-TTL run-status cache the middleware
-        // uses to avoid a DB read on every step of every run.
-        builder.Services.AddMemoryCache();
-        builder.Services.AddWorkflowStepMiddleware<RunCancellationStepMiddleware>();
+        builder.Services.AddAutomateStepMiddleware();
         builder.Services.AddSingleton<WorkflowDefinitionRecovery>();
         builder.Services.AddHostedService<WorkflowHostLifecycle>();
 

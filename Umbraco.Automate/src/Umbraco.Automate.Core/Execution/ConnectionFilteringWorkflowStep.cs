@@ -1,3 +1,4 @@
+using Umbraco.Automate.Core.Automations;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -10,6 +11,14 @@ namespace Umbraco.Automate.Core.Execution;
 /// </summary>
 internal abstract class ConnectionFilteringWorkflowStep : WorkflowStep
 {
+    protected ConnectionFilteringWorkflowStep(StepConfiguration configuration)
+    {
+        Configuration = configuration;
+    }
+
+    /// <summary>The automation step this step was compiled from.</summary>
+    public StepConfiguration Configuration { get; }
+
     protected abstract IStepBody ConstructInnerBody(IServiceProvider serviceProvider);
 
     public sealed override IStepBody ConstructBody(IServiceProvider serviceProvider)

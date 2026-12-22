@@ -74,18 +74,9 @@ public class AutomateRetryHandlerTests
     }
 
     [Fact]
-    public void UnknownBindingFilterInAConnectionFilter_TerminatesTheWorkflow()
+    public void FailureInAConnectionFilter_SchedulesARetry()
     {
-        var error = new UnknownBindingFilterException("uppercse", "trigger.name");
-
-        var (workflow, _) = Handle(new ConnectionFilterException("'next' (next)", error));
-
-        workflow.Status.ShouldBe(WorkflowStatus.Terminated);
-    }
-
-    [Fact]
-    public void OtherFailureInAConnectionFilter_SchedulesARetry()
-    {
+        // ConnectionFilterErrorMiddleware wraps the ones that retrying can't fix.
         var (_, pointer) = Handle(new ConnectionFilterException("'next' (next)", new HttpRequestException("unavailable")));
 
         pointer.RetryCount.ShouldBe(1);
