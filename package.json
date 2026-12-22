@@ -27,6 +27,6 @@
         "conventional-changelog-cli": "^5.0.0",
         "conventional-changelog-conventionalcommits": "^9.1.0",
         "prettier": "^3.8.1",
-        "worktree-dev-port": "^0.3.0"
+        "worktree-dev-port": "^0.4.1"
     }
 }
