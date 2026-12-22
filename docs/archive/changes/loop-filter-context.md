@@ -1,5 +1,7 @@
 # Connection filters inside a loop body see the loop context
 
+> **Status:** Shipped in #687 into `v18/dev`. Four follow-ups still open (below); the v19 and v17 ports are #707 and #706.
+
 Branch `v18/feature/loop-filter-context`, cut from `v18/dev`. Source: tracker issue #638.
 
 ## Problem

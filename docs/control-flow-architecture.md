@@ -25,7 +25,8 @@ in the backoffice, and that graph is persisted (`Automation`, `StepConfiguration
    steps inside a loop body can read them too: the source step's body evaluates its outgoing
    filters while its execution context still holds the iteration (`FilteredOutcomeStepBody`,
    matched by `FilteredConnectionOutcome`), because WorkflowCore outcome lambdas only see the
-   workflow data. Collection sources are
+   workflow data. A filter that throws there fails the source step, so its error behaviour
+   applies (under Retry the action runs again). Collection sources are
    binding expressions (`${ steps.x.output }`) that resolve to a JSON string at runtime, not
    in-memory `IEnumerable<T>` properties.
 
