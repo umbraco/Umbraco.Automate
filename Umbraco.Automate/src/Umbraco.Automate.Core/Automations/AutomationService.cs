@@ -6,6 +6,7 @@ using Umbraco.Automate.Core.Automations.Transfer;
 using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Connections;
 using Umbraco.Automate.Core.ControlFlow;
+using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Notifications;
 using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Runs;
@@ -47,6 +48,7 @@ internal sealed class AutomationService : IAutomationService
     private readonly IWorkspaceServiceAccountResolver _serviceAccountResolver;
     private readonly ICoreScopeProvider _scopeProvider;
     private readonly IAmbientWriteLock _writeLock;
+    private readonly IOutboxStore _outboxStore;
     private readonly IEventMessagesFactory _eventMessagesFactory;
     private readonly ActionCollection _actions;
     private readonly TriggerCollection _triggers;
@@ -65,6 +67,7 @@ internal sealed class AutomationService : IAutomationService
         IWorkspaceServiceAccountResolver serviceAccountResolver,
         ICoreScopeProvider scopeProvider,
         IAmbientWriteLock writeLock,
+        IOutboxStore outboxStore,
         IEventMessagesFactory eventMessagesFactory,
         ActionCollection actions,
         TriggerCollection triggers,
@@ -82,6 +85,7 @@ internal sealed class AutomationService : IAutomationService
         _serviceAccountResolver = serviceAccountResolver;
         _scopeProvider = scopeProvider;
         _writeLock = writeLock;
+        _outboxStore = outboxStore;
         _eventMessagesFactory = eventMessagesFactory;
         _actions = actions;
         _triggers = triggers;
@@ -189,6 +193,9 @@ internal sealed class AutomationService : IAutomationService
             throw new OperationCanceledException("Automation publish was cancelled by a notification handler.");
         }
 
+        // Before the status changes: it tells a first publish apart from a republish.
+        await SetPublishMarkerAsync(automation, cancellationToken);
+
         automation.PublishedVersion = automation.Version;
         automation.Status = AutomationStatus.Published;
 
@@ -198,6 +205,23 @@ internal sealed class AutomationService : IAutomationService
         scope.Complete();
 
         return saved;
+    }
+
+    /// <summary>
+    /// Records where the outbox stands, so that events raised before the automation was published
+    /// don't start it. Publishing an already published automation (an edit) leaves the marker alone:
+    /// it was live when the events still waiting were raised, and moving the marker would drop them.
+    /// </summary>
+    private async Task SetPublishMarkerAsync(Automation automation, CancellationToken cancellationToken)
+    {
+        if (automation.Status == AutomationStatus.Published)
+        {
+            return;
+        }
+
+        // An empty outbox gives no marker, which also clears one left from an earlier publish.
+        automation.PublishedAfterMessageId = await _outboxStore.GetNewestMessageIdAsync(cancellationToken);
+        automation.PublishMarkerSetUtc = automation.PublishedAfterMessageId is null ? null : DateTime.UtcNow;
     }
 
     private async Task ValidateForPublishAsync(Automation automation, CancellationToken cancellationToken)
