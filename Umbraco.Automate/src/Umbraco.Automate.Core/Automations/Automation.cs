@@ -38,6 +38,25 @@ public sealed class Automation : IPublishableEntity
     public int? PublishedVersion { get; set; }
 
     /// <summary>
+    /// Gets or sets the newest outbox message ID at the time the automation last went from not
+    /// published to published. Events up to this ID were raised before that and don't start it;
+    /// null means there is no marker.
+    /// </summary>
+    /// <remarks>
+    /// The ID only means something in this database, so it is never serialized: version
+    /// snapshots and exports don't carry it.
+    /// </remarks>
+    [JsonIgnore]
+    internal long? PublishedAfterMessageId { get; set; }
+
+    /// <summary>
+    /// Gets or sets when <see cref="PublishedAfterMessageId"/> was set. The two are set together,
+    /// and both are null when there is no marker.
+    /// </summary>
+    [JsonIgnore]
+    internal DateTime? PublishMarkerSetUtc { get; set; }
+
+    /// <summary>
     /// Gets or sets the workspace this automation belongs to.
     /// </summary>
     public Guid WorkspaceId { get; set; }
