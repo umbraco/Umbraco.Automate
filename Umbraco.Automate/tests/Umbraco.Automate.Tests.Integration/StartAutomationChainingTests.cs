@@ -1,39 +1,18 @@
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Umbraco.Automate.Core;
 using Umbraco.Automate.Core.Actions;
 using Umbraco.Automate.Core.Actions.BuiltIn;
-using Umbraco.Automate.Core.Actions.Middleware;
 using Umbraco.Automate.Core.Automations;
-using Umbraco.Automate.Core.Bindings;
-using Umbraco.Automate.Core.Conditions;
 using Umbraco.Automate.Core.Configuration;
-using Umbraco.Automate.Core.Connections;
-using Umbraco.Automate.Core.ControlFlow;
-using Umbraco.Automate.Core.Diagnostics;
-using Umbraco.Automate.Core.Dispatch;
-using Umbraco.Automate.Core.Dispatch.Authorization;
 using Umbraco.Automate.Core.Execution;
-using Umbraco.Automate.Core.Execution.ControlFlow;
-using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Runs;
-using Umbraco.Automate.Core.Scripting;
-using Umbraco.Automate.Core.Security;
-using Umbraco.Automate.Core.Settings;
 using Umbraco.Automate.Core.Triggers;
-using Umbraco.Automate.Core.Triggers.BuiltIn;
 using Umbraco.Automate.Core.Versioning;
 using Umbraco.Automate.Core.Workspaces;
-using Umbraco.Automate.Persistence.Runs;
 using Umbraco.Automate.Testing.Builders;
 using Umbraco.Automate.Tests.Common;
-using Umbraco.Automate.Tests.Common.Fixtures;
-using Umbraco.Cms.Core.Events;
-using Umbraco.Cms.Core.Models.Membership;
-using WorkflowCore.Interface;
 
 namespace Umbraco.Automate.Tests.Integration;
 
@@ -49,124 +28,33 @@ public class StartAutomationChainingTests : IAsyncLifetime
     private const string RunScriptAlias = "umbracoAutomate.runScript";
 
     private readonly Dictionary<Guid, Automation> _automations = [];
-    private ServiceProvider _provider = null!;
-    private IWorkflowHost _workflowHost = null!;
-    private EfCoreTestFixture _fixture = null!;
-    private TriggerEventHandler _handler = null!;
+    private WorkflowEngineHost _host = null!;
     private IAutomationRunRepository _runRepository = null!;
-    private Automation? _manuallyTriggered;
     private Guid _workspaceId;
 
     public async Task InitializeAsync()
     {
-        _fixture = new EfCoreTestFixture();
-        var dbContextFactory = new TestDbContextFactory(_fixture.CreateContext);
-        var configuration = new ConfigurationBuilder().Build();
+        // The actions are created on first use, by which time _host is set: the Start Automation
+        // action takes the host's own executor.
+        _host = await WorkflowEngineHost.StartAsync(deps =>
+        [
+            new StartAutomationAction(
+                deps,
+                _host.AutomationService.Object,
+                // No snapshots: the action falls back to the automation's current state.
+                Mock.Of<IEntityVersionService>(),
+                _host.Services.GetRequiredService<IAutomationExecutor>(),
+                _host.Services.GetRequiredService<IOptionsMonitor<ExecutionOptions>>(),
+                _host.Services.GetRequiredService<ILogger<StartAutomationAction>>()),
+            WorkflowEngineHost.RunScript(deps),
+        ]);
+        _runRepository = _host.RunRepository;
+        _workspaceId = _host.Workspace.Id;
 
-        var modelResolver = new EditableModelResolver(new ConfigurationReferenceResolver(configuration));
-        var loggerFactory = LoggerFactory.Create(b => b.AddDebug());
-
-        var automationService = new Mock<IAutomationService>();
         // Only the automation under test answers the manual trigger; the chained one is reached
-        // exclusively through the Start Automation step.
-        automationService.Setup(s => s.GetAllAutomationsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => _manuallyTriggered is null ? [] : new[] { _manuallyTriggered });
-        automationService.Setup(s => s.GetAutomationAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+        // exclusively through the Start Automation step, which looks it up here.
+        _host.AutomationService.Setup(s => s.GetAutomationAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => _automations.GetValueOrDefault(id));
-
-        // The collection is lazy, so the Start Automation action can take the real executor from
-        // the provider built below.
-        var actions = new ActionCollection(() =>
-        {
-            var deps = new ActionInfrastructure(modelResolver);
-            return new IAction[]
-            {
-                new StartAutomationAction(
-                    deps,
-                    automationService.Object,
-                    // No snapshots: the action falls back to the automation's current state.
-                    Mock.Of<IEntityVersionService>(),
-                    _provider.GetRequiredService<IAutomationExecutor>(),
-                    _provider.GetRequiredService<IOptionsMonitor<ExecutionOptions>>(),
-                    loggerFactory.CreateLogger<StartAutomationAction>()),
-                new RunScriptAction(
-                    deps,
-                    new ScriptExecutor(Mock.Of<IHttpClientFactory>(), loggerFactory.CreateLogger<ScriptExecutor>()),
-                    new ScriptValidator(),
-                    Options.Create(new ScriptingOptions()),
-                    Options.Create(new ExecutionOptions()),
-                    loggerFactory.CreateLogger<RunScriptAction>()),
-            };
-        });
-
-        var triggers = new TriggerCollection(() =>
-        {
-            var deps = new TriggerInfrastructure(modelResolver);
-            return new ITrigger[] { new ManualTrigger(deps) };
-        });
-
-        var services = new ServiceCollection();
-        services.AddLogging(b => b.AddDebug());
-        services.AddWorkflow();
-
-        _runRepository = new EFCoreAutomationRunRepository(dbContextFactory);
-        services.AddSingleton(_runRepository);
-
-        services.AddSingleton(actions);
-        services.AddSingleton(triggers);
-        services.AddSingleton(new ActionMiddlewareCollection(Array.Empty<IActionMiddleware>));
-        services.AddSingleton(new ControlFlowCollection(Enumerable.Empty<IControlFlow>));
-        services.AddSingleton(new BindingEvaluator(new BindingFilterCollection(Array.Empty<IBindingFilter>)));
-        services.AddSingleton<ForEachCollectionCache>();
-        services.AddSingleton<StepOutputHydrationCache>();
-        services.AddSingleton<SettingsBindingResolver>();
-        services.AddSingleton<ConditionEvaluator>();
-        services.AddSingleton<ActionMiddlewarePipeline>();
-        services.AddMetrics();
-        services.AddSingleton<AutomateMetrics>();
-
-        var workspace = new WorkspaceBuilder().WithName("Chaining Test Workspace").Build();
-        _workspaceId = workspace.Id;
-        var workspaceService = new Mock<IWorkspaceService>();
-        workspaceService.Setup(w => w.GetWorkspaceAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(workspace);
-        services.AddSingleton(workspaceService.Object);
-
-        var serviceAccountResolver = new Mock<IWorkspaceServiceAccountResolver>();
-        serviceAccountResolver.Setup(r => r.GetServiceAccountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Mock.Of<IUser>(u => u.AllowedSections == new[] { "content", "media", "members", "users" }));
-        services.AddSingleton(serviceAccountResolver.Object);
-        services.AddSingleton<ISectionAccessChecker, SectionAccessChecker>();
-        services.AddSingleton(new TriggerDispatchAuthorizerCollection(Array.Empty<ITriggerDispatchAuthorizer>));
-        services.AddSingleton(Mock.Of<IConnectionService>());
-        services.Configure<RateLimitingOptions>(o => o.Enabled = false);
-        services.AddSingleton<IRateLimitService, RateLimitService>();
-        services.AddSingleton<IStepErrorClassifier, DefaultStepErrorClassifier>();
-        services.AddSingleton<IWorkflowCompiler, WorkflowCompiler>();
-        services.AddSingleton<ICircuitBreakerService, StubCircuitBreakerService>();
-        services.AddSingleton<IEventAggregator>(Mock.Of<IEventAggregator>());
-        services.AddSingleton<AutomateReadinessSignal>();
-        services.AddSingleton<IAutomationExecutor, AutomationExecutor>();
-
-        _provider = services.BuildServiceProvider();
-
-        _workflowHost = _provider.GetRequiredService<IWorkflowHost>();
-        await _workflowHost.StartAsync(CancellationToken.None);
-
-        var nodeEligibility = new Mock<IExecutionNodeEligibility>();
-        nodeEligibility.Setup(e => e.CanExecuteWorkflows()).Returns(true);
-
-        _handler = new TriggerEventHandler(
-            automationService.Object,
-            Mock.Of<IEntityVersionService>(),
-            _provider.GetRequiredService<IAutomationExecutor>(),
-            nodeEligibility.Object,
-            triggers,
-            _provider.GetRequiredService<IWorkspaceServiceAccountResolver>(),
-            _provider.GetRequiredService<ISectionAccessChecker>(),
-            _provider.GetRequiredService<TriggerDispatchAuthorizerCollection>(),
-            _provider.GetRequiredService<IOptionsMonitor<ExecutionOptions>>(),
-            _provider.GetRequiredService<ILogger<TriggerEventHandler>>());
     }
 
     [Fact]
@@ -189,9 +77,8 @@ public class StartAutomationChainingTests : IAsyncLifetime
             .WithSetting("triggerData", """{ "greeting": "hello from the parent" }""")
             .Build();
         var parent = BuildAutomation("parent", startChild);
-        _manuallyTriggered = parent;
 
-        await TriggerManuallyAsync();
+        await _host.TriggerAsync(parent, initiatorType: "user");
 
         var parentRun = await WaitForRunAsync(parent.Id, expectedStepRuns: 1);
         var startStep = parentRun.StepRuns.Single();
@@ -221,8 +108,7 @@ public class StartAutomationChainingTests : IAsyncLifetime
         // The origin chain is not a run column; it travels in the workflow's execution context,
         // which is what a grandchild Start Automation step would read.
         childRun.WorkflowInstanceId.ShouldNotBeNull();
-        var instance = await _provider.GetRequiredService<IPersistenceProvider>()
-            .GetWorkflowInstance(childRun.WorkflowInstanceId!);
+        var instance = await _host.Persistence.GetWorkflowInstance(childRun.WorkflowInstanceId!);
         var data = instance.Data.ShouldBeOfType<AutomationWorkflowData>();
         data.ExecutionContext.ShouldNotBeNull();
         data.ExecutionContext!.OriginChain.ShouldBe([parent.Id]);
@@ -250,9 +136,8 @@ public class StartAutomationChainingTests : IAsyncLifetime
                 .WithSetting("automationKey", a.Id.ToString())
                 .Build(),
             id: secondId);
-        _manuallyTriggered = a;
 
-        await TriggerManuallyAsync();
+        await _host.TriggerAsync(a, initiatorType: "user");
 
         var aRun = await WaitForRunAsync(a.Id, expectedStepRuns: 1);
         aRun.StepRuns.Single().Status.ShouldBe(StepRunStatus.Completed, aRun.StepRuns.Single().Error);
@@ -285,17 +170,6 @@ public class StartAutomationChainingTests : IAsyncLifetime
         return automation;
     }
 
-    private async Task TriggerManuallyAsync()
-    {
-        var triggerMessage = new TriggerEventMessage
-        {
-            TriggerAlias = "umbracoAutomate.manual",
-            InitiatorType = "user",
-        };
-
-        await _handler.HandleAsync(JsonSerializer.Serialize(triggerMessage, JsonOptions.Default), CancellationToken.None);
-    }
-
     private async Task<AutomationRun> WaitForRunAsync(Guid automationId, int expectedStepRuns)
     {
         var timeout = TestTimeouts.WorkflowWait;
@@ -320,10 +194,5 @@ public class StartAutomationChainingTests : IAsyncLifetime
         throw new TimeoutException($"Run of automation {automationId} did not complete within {timeout}.");
     }
 
-    public async Task DisposeAsync()
-    {
-        await _workflowHost.StopAsync(CancellationToken.None);
-        await _provider.DisposeAsync();
-        _fixture.Dispose();
-    }
+    public async Task DisposeAsync() => await _host.DisposeAsync();
 }
