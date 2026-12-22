@@ -46,7 +46,7 @@ statements) move to a shared helper, so both paths follow one rule. No migration
 ## Tasks
 
 - [x] Fail an abandoned run when its lease is taken over, with the two-node test that shows the step running once
-- [ ] Clean up runs whose instance has ended, and steps whose run has ended, from a recurring background job
+- [x] Clean up runs whose instance has ended, and steps whose run has ended, from a recurring background job
 
 ## Out of scope
 
@@ -64,9 +64,14 @@ statements) move to a shared helper, so both paths follow one rule. No migration
 - 22-12-2026: A live node whose renewals failed for longer than the lease loses its run to the survivor: the run is Failed and no further step runs. Its in-flight step still finishes once (change-build, task 1, agent)
 - 22-12-2026: No completed notification is published, the same as startup recovery (change-build, task 1, agent)
 - 22-12-2026: Acquiring a lease ignores cancellation once it has started, and a renewal no longer revives a released lease: either would leave a lease nobody holds, which would now fail a healthy run (change-build, task 1, agent)
+- 22-12-2026: The clean-up is its own hourly job. RunCleanupBackgroundJob runs every 12 hours and stops when run retention is off, and OutboxCleanupBackgroundJob stops when outbox retention is off (change-build, task 2, agent)
+- 22-12-2026: A step whose run has ended is left alone while a node holds the lease on the run's instance, because a cancelled run's step can still be finishing there (change-build, task 2, agent)
+- 22-12-2026: A run whose workflow finished but whose final status was never saved is marked Failed within about an hour, as startup recovery already does at the next restart (change-build, task 2, agent)
+- 22-12-2026: A finished run with no completion time is aged from its start time (change-build, task 2, agent)
 
 ## Follow-ups
 
 ## Log
 
 - Task 1: `5f73aa7d`. Two-node test red before (step ran on both nodes), green after; Integration 390, Unit 3115 passed. Two demo site processes on one SQL Server LocalDB database: before, the survivor repeated the HTTP call 7 s after the kill; after, one call, run Failed, instance Terminated
+- Task 2: `17b49acf`. Integration 419, Unit 3115 passed. Unfixed and fixed sites side by side on SQL Server LocalDB with leftovers planted after startup: the unfixed site left the run and steps Running, the fixed one failed them on the job's first pass, 5 minutes after start
