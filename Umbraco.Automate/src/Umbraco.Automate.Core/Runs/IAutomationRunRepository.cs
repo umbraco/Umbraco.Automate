@@ -39,6 +39,7 @@ internal interface IAutomationRunRepository
 
     /// <summary>
     /// Saves a run (insert or update). Does not cascade to step runs.
+    /// An update without a <see cref="AutomationRun.WorkflowInstanceId"/> keeps the stored one.
     /// </summary>
     Task<AutomationRun> SaveAsync(AutomationRun run, CancellationToken cancellationToken = default);
 
