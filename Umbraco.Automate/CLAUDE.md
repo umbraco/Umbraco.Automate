@@ -20,7 +20,9 @@ Umbraco.Automate/
 └── tests/
     ├── Umbraco.Automate.Tests.Common/       # Shared test utilities
     ├── Umbraco.Automate.Tests.Unit/         # Unit tests (xUnit + Shouldly + Moq)
-    └── Umbraco.Automate.Tests.Integration/  # Integration tests
+    ├── Umbraco.Automate.Tests.Integration/  # Integration tests
+    ├── Umbraco.Automate.Tests.CmsIntegration/  # Tests on a booted CMS (NUnit + Umbraco.Cms.Tests.Integration)
+    └── Umbraco.Automate.Tests.AcceptanceTests/  # Playwright acceptance tests (see its own CLAUDE.md)
 ```
 
 ## Build & Test
