@@ -5,6 +5,7 @@ import {
     delayStep,
     ifStep,
     renderCanvas,
+    settled,
     step,
     unmountCanvases,
     type EdgeSpot,
@@ -100,6 +101,32 @@ describe("canvas line toolbar", () => {
             const box = button.getBoundingClientRect();
             const atButton = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
             expect(atButton?.closest('[title="Delete connection"]')).to.equal(button);
+        });
+    });
+
+    describe("coming back to a selected line", () => {
+        it("keeps its toolbar where it is when the pointer meets the line beside it", async () => {
+            const canvas = await renderCanvas({
+                steps: [delayStep("a", { x: 300, y: 100 }), delayStep("b", { x: 900, y: 100 })],
+                connections: [connect("trigger", "a"), connect("a", "b")],
+            });
+            const path = canvas.edge(1).querySelector("path.react-flow__edge-interaction")!;
+            const position = () => {
+                const box = canvas.container.querySelector(".ua-edge__actions--visible")!.getBoundingClientRect();
+                return `${Math.round(box.x)},${Math.round(box.y)}`;
+            };
+            await canvas.hoverEdge(1, { fraction: 0.5 });
+            const hoveredAt = position();
+            path.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            await waitUntil(() => canvas.edge(1).classList.contains("selected"), "the line was not selected");
+            path.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));
+            await waitUntil(() => position() !== hoveredAt, "the toolbar did not go back to its resting spot");
+            await settled(position);
+            const resting = position();
+
+            await canvas.hoverEdge(1, { fraction: 0.15 });
+
+            expect(position()).to.equal(resting);
         });
     });
 

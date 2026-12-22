@@ -1292,7 +1292,12 @@ export class AutomateUiHelper {
    * out; an automation with several filtered edges needs a locator scoped to `canvasEdge()`.
    */
   async openActiveEdgeFilter() {
-    await this.page.locator('.ua-edge__actions .ua-action-bar__btn--active').click({ force: true });
+    const button = this.page.locator('.ua-edge__actions .ua-action-bar__btn--active');
+    // The toolbar is hidden until its line is hovered, and rests on the line's midpoint: point
+    // there as a person would, then click the button where the toolbar opens.
+    await button.hover({ force: true });
+    await expect(this.page.locator('.ua-edge__actions--visible .ua-action-bar__btn--active')).toBeVisible();
+    await button.click();
     await this.edgeFilterModal.waitFor({ state: 'visible' });
     // The first click into this modal is usually a small icon button (Remove group), and
     // `clickInModal`'s in-viewport check passes while the modal is still sliding, so a forced

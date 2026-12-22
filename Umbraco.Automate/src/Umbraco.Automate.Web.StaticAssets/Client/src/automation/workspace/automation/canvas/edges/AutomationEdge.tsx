@@ -224,7 +224,9 @@ function AutomationEdge({
     const engageFromLine = useCallback(
         (e: React.MouseEvent<SVGGElement>) => {
             // Only the first touch places the toolbar; coming back onto the line from it keeps it put.
-            if (getActiveEdge() !== id) {
+            // A selected line's toolbar is already on screen, so it must not move away from a pointer
+            // that meets the line on the way to it.
+            if (!selected && getActiveEdge() !== id) {
                 const path = e.currentTarget.querySelector<SVGPathElement>("path.react-flow__edge-interaction");
                 const size = toolbarRef.current
                     ? { width: toolbarRef.current.offsetWidth, height: toolbarRef.current.offsetHeight }
@@ -237,7 +239,7 @@ function AutomationEdge({
             }
             engage();
         },
-        [id, engage, direction, store],
+        [id, selected, engage, direction, store],
     );
     const release = useCallback(() => {
         clearTimeout(hideTimer.current);
