@@ -1,5 +1,5 @@
 import { ApiHelpers } from '@umbraco-cms/acceptance-test-helpers';
-import { ensureOk } from './ApiResponse';
+import { ensureDeleted, ensureOk } from './ApiResponse';
 import { ConstantHelper } from './ConstantHelper';
 import { toAlias } from './TestData';
 
@@ -73,7 +73,7 @@ export class ConnectionApiHelper {
 
   async deleteById(id: string) {
     const requestUrl = this.api.baseUrl + this.basePath + 'connections/' + id;
-    return await this.api.delete(requestUrl);
+    await ensureDeleted(await this.api.delete(requestUrl), `Deleting connection ${id}`);
   }
 
   async ensureNameNotExists(name: string) {

@@ -55,6 +55,12 @@ namespace Umbraco.Automate.Persistence.Sqlite.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("PublishMarkerSetUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("PublishedAfterMessageId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("PublishedVersion")
                         .HasColumnType("INTEGER");
 

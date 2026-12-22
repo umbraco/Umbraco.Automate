@@ -44,5 +44,3 @@ Once configured, create a Slack connection in a workspace from the backoffice an
 ## License
 
 MIT - See [LICENSE](../LICENSE) for details.
-</content>
-</invoke>
