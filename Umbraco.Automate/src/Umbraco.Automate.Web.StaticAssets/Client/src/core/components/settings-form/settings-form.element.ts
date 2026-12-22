@@ -1,6 +1,8 @@
 import { css, html, customElement, nothing, property, repeat, state } from "@umbraco-cms/backoffice/external/lit";
 import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import { UmbTextStyles } from "@umbraco-cms/backoffice/style";
+import { UMB_VALIDATION_EMPTY_LOCALIZATION_KEY } from "@umbraco-cms/backoffice/validation";
+import { UaRequiredFieldValidator } from "./required-field.validator.js";
 import type { UmbPropertyValueData, UmbPropertyDatasetElement } from "@umbraco-cms/backoffice/property";
 import type { EditableModelFieldDescriptorModel } from "../../../api/types.gen.js";
 import type { BindingSource } from "../../utils/binding-context.utils.js";
@@ -86,6 +88,15 @@ export class UaSettingsFormElement extends UmbLitElement {
      */
     #lastEmittedSettings: Record<string, unknown> | null = null;
 
+    /**
+     * One validator per visible required field, keyed by field. The `mandatory` flag on
+     * `umb-property` only reaches editors that implement it, and the CMS's own Document Type,
+     * Media Type and Media Entity pickers don't, so without these an empty required pick passes
+     * the dialog's validation. For editors that do honour `mandatory` the validator reports the
+     * same state. Empty means undefined, null or "" (an emptied picker emits undefined; "" is
+     * the stored default); an empty list is valid, as it is on the server.
+     */
+    #requiredValidators = new Map<string, UaRequiredFieldValidator>();
     /** The values as they were when the form last loaded them; never updated by user edits. */
     #loadedValues: Record<string, unknown> = {};
 
@@ -136,6 +147,46 @@ export class UaSettingsFormElement extends UmbLitElement {
             this.#populatePropertyValues();
             this.#isInitialized = true;
         }
+
+        this.#syncRequiredValidators();
+    }
+
+    #syncRequiredValidators() {
+        // Hidden fields are not rendered, so (like the editors' own mandatory validation) they
+        // are not required while hidden. Destroying a validator also clears its message.
+        const required = new Set(this.fields.filter((f) => f.isRequired && this.#isVisible(f)).map((f) => f.key));
+
+        for (const [key, validator] of this.#requiredValidators) {
+            if (required.has(key)) continue;
+            validator.destroy();
+            this.#requiredValidators.delete(key);
+        }
+
+        for (const key of required) {
+            let validator = this.#requiredValidators.get(key);
+            if (!validator) {
+                validator = new UaRequiredFieldValidator(this, `$.${key}`, () => this.#focusField(key));
+                this.#requiredValidators.set(key, validator);
+            }
+            validator.value = this._currentValues[key];
+        }
+    }
+
+    /** Does for a required field what umb-property's own validator does for a form control. */
+    #focusField(key: string) {
+        const property = this.renderRoot.querySelector<HTMLElement>(`umb-property[alias="${CSS.escape(key)}"]`);
+        if (!property) return;
+
+        const editor = property.shadowRoot?.querySelector("#editor")?.lastElementChild as
+            | (Element & { focusFirstInvalidElement?: () => void })
+            | null
+            | undefined;
+        if (editor?.focusFirstInvalidElement) {
+            editor.focusFirstInvalidElement();
+            return;
+        }
+
+        property.scrollIntoView({ block: "center" });
     }
 
     #populatePropertyValues() {
@@ -326,7 +377,7 @@ export class UaSettingsFormElement extends UmbLitElement {
                 .validation=${{
                 mandatory: field.isRequired,
                 mandatoryMessage: field.isRequired
-                    ? this.localize.string("This field is required")
+                    ? UMB_VALIDATION_EMPTY_LOCALIZATION_KEY
                     : undefined,
             }}
             >
