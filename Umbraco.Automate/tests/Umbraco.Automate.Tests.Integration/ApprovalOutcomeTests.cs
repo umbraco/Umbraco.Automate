@@ -353,6 +353,37 @@ public class ApprovalOutcomeTests : IAsyncLifetime
         resumed!.Status.ShouldBe(AutomationRunStatus.Running);
     }
 
+    [Fact]
+    public async Task Run_WaitingBeforeItsWorkflowIdIsStored_CanStillBeTerminated()
+    {
+        // A fast run reaches the approval while the executor is still storing the workflow ID. The
+        // step then marks the run Suspended from a copy that has no ID; saving that copy must not
+        // clear the stored ID, or the run can no longer be terminated.
+        var approvalStep = ApprovalStep();
+
+        var automation = new AutomationBuilder()
+            .WithAlias("test-approval-late-workflow-id")
+            .WithName("test-approval-late-workflow-id")
+            .WithManualTrigger()
+            .AddStep(approvalStep)
+            .WithTriggerConnection(approvalStep.Id)
+            .Build();
+
+        _runRepositoryHook.StoreWorkflowIdDuringSuspendSave = true;
+
+        var run = await RunToApprovalAsync(automation, approvalStep);
+        await WaitForRunStatusAsync(run, AutomationRunStatus.Suspended, TestTimeouts.WorkflowWait);
+
+        var runService = new AutomationRunService(
+            _runRepository,
+            Mock.Of<IRunDataSanitizer>(),
+            _workflowHost,
+            _provider.GetRequiredService<IEventAggregator>(),
+            _provider.GetRequiredService<ILogger<AutomationRunService>>());
+
+        (await runService.TerminateRunAsync(run.Id)).ShouldBe(RunLifecycleResult.Success);
+    }
+
     // --- Re-run: the decision was saved on the step run, the workflow was not ---
     // (For the same window across a restart, see TerminalStepFailureTests and StuckRunRecoveryTests, #467.)
 
@@ -616,7 +647,9 @@ public class ApprovalOutcomeTests : IAsyncLifetime
     /// <summary>
     /// Passes every call through to the real repository, and runs <see cref="OnWaitingForInput"/>
     /// once a step run has been saved as <see cref="StepRunStatus.WaitingForInput"/>, before the
-    /// step body carries on.
+    /// step body carries on. With <see cref="StoreWorkflowIdDuringSuspendSave"/>, the executor's
+    /// write of the workflow ID lands after the step has loaded the run and before it saves the run
+    /// as <see cref="AutomationRunStatus.Suspended"/>.
     /// </summary>
     internal class WaitingForInputHookProxy : DispatchProxy
     {
@@ -624,8 +657,27 @@ public class ApprovalOutcomeTests : IAsyncLifetime
 
         public Func<StepRun, Task>? OnWaitingForInput { get; set; }
 
+        public bool StoreWorkflowIdDuringSuspendSave { get; set; }
+
+        private readonly TaskCompletionSource _suspendSaveReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _workflowIdStored = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
+            if (StoreWorkflowIdDuringSuspendSave)
+            {
+                if (targetMethod!.Name == nameof(IAutomationRunRepository.SetWorkflowInstanceIdAsync))
+                {
+                    return StoreWorkflowIdAsync(() => (Task)targetMethod.Invoke(Inner, args)!);
+                }
+
+                if (targetMethod.Name == nameof(IAutomationRunRepository.SaveAsync)
+                    && args?[0] is AutomationRun { Status: AutomationRunStatus.Suspended })
+                {
+                    return SaveSuspendedAsync(() => (Task<AutomationRun>)targetMethod.Invoke(Inner, args)!);
+                }
+            }
+
             var result = targetMethod!.Invoke(Inner, args);
 
             if (targetMethod.Name != nameof(IAutomationRunRepository.UpdateStepRunAsync)
@@ -636,6 +688,20 @@ public class ApprovalOutcomeTests : IAsyncLifetime
             }
 
             return AfterSaveAsync((Task<StepRun>)result!, stepRun, hook);
+        }
+
+        private async Task StoreWorkflowIdAsync(Func<Task> store)
+        {
+            await _suspendSaveReached.Task.WaitAsync(TestTimeouts.WorkflowWait);
+            await store();
+            _workflowIdStored.TrySetResult();
+        }
+
+        private async Task<AutomationRun> SaveSuspendedAsync(Func<Task<AutomationRun>> save)
+        {
+            _suspendSaveReached.TrySetResult();
+            await _workflowIdStored.Task.WaitAsync(TestTimeouts.WorkflowWait);
+            return await save();
         }
 
         private static async Task<StepRun> AfterSaveAsync(Task<StepRun> save, StepRun stepRun, Func<StepRun, Task> hook)
