@@ -44,7 +44,8 @@ internal sealed record ContainerBranchEdge(Guid TargetStepId, ConditionSet? Filt
     public static bool AnyEdgePasses(
         IReadOnlyList<ContainerBranchEdge> edges,
         ConditionEvaluator evaluator,
-        IReadOnlyDictionary<string, object?> bindingData)
+        IReadOnlyDictionary<string, object?> bindingData,
+        CancellationToken cancellationToken)
     {
         if (edges.Count == 0 || !AnyHaveFilter(edges))
         {
@@ -54,7 +55,10 @@ internal sealed record ContainerBranchEdge(Guid TargetStepId, ConditionSet? Filt
         foreach (var edge in edges)
         {
             if (edge.Filter is null
-                || ConnectionFilterException.Evaluate(edge.Target, () => evaluator.Evaluate(edge.Filter, bindingData)))
+                || ConnectionFilterException.Evaluate(
+                    edge.Target,
+                    () => evaluator.Evaluate(edge.Filter, bindingData),
+                    cancellationToken))
             {
                 return true;
             }

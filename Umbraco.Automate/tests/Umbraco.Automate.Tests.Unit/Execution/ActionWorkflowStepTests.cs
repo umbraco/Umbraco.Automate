@@ -47,8 +47,8 @@ public class ActionWorkflowStepTests
 
     private static void PrimeForRetry(ExecutionPointer pointer)
     {
-        // The step body is never invoked by PrimeForRetry, so none of its collaborators matter.
-        var step = new ActionWorkflowStep(null!);
+        // PrimeForRetry uses neither the step body nor its configuration.
+        var step = new ActionWorkflowStep(null!, null!);
         step.PrimeForRetry(pointer);
     }
 }
