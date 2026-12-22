@@ -41,7 +41,19 @@ internal sealed class AmbientSqliteWriteLock : IAmbientWriteLock
 
         // No transaction means no ambient scope, or Automate has its own database. Either way there is
         // no snapshot to protect.
-        if (_ambientConnection.Transaction is not { Connection: { } connection } transaction)
+        if (_ambientConnection.Transaction is { } transaction)
+        {
+            Take(transaction);
+        }
+    }
+
+    /// <summary>
+    /// Takes the write lock in <paramref name="transaction"/>, which must be on a SQLite Umbraco database.
+    /// </summary>
+    internal static void Take(DbTransaction transaction)
+    {
+        // A transaction that has already ended has no connection.
+        if (transaction.Connection is not { } connection)
         {
             return;
         }
