@@ -1,5 +1,7 @@
 # Share the helpers the content, media and element actions each copy
 
+> **Status:** Shipped in #705 into `v18/dev` on 22-12-2026. One follow-up still open (below).
+
 Branch `v18/feature/shared-action-helpers`, cut from `v18/dev`. Source: tracker issue #578.
 
 ## Problem

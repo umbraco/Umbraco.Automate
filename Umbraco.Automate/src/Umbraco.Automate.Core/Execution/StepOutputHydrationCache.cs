@@ -23,11 +23,11 @@ namespace Umbraco.Automate.Core.Execution;
 /// non-async binding path-traversal engine (<c>BindingEvaluator.ResolvePath</c>) requires.
 /// That engine, and its caller <c>BindingDataBuilder.Build</c>, are invoked from dozens of
 /// synchronous call sites across the codebase (every action's settings resolution via
-/// <c>SettingsBindingResolver</c>, <c>ConditionEvaluator</c>, <c>WorkflowCompiler</c>'s
-/// <c>Func&lt;AutomationWorkflowData, object&gt;</c> outcome lambdas, and more) — turning
-/// hydration fully async would mean making that whole traversal engine async and touching
-/// every one of those call sites, several of which (e.g. the WorkflowCore outcome lambda
-/// delegate shape) cannot accept a <see cref="Task"/> at all. That refactor was judged too
+/// <c>SettingsBindingResolver</c>, <c>ConditionEvaluator</c>, the connection filters evaluated by
+/// <c>FilteredOutcomeStepBody</c>, and more) — turning hydration fully async would mean making
+/// that whole traversal engine async and touching every one of those call sites, several of
+/// which (e.g. the WorkflowCore outcome matching delegates) cannot accept a <see cref="Task"/>
+/// at all. That refactor was judged too
 /// broad and risky to fold into this change; a <see cref="CancellationToken"/> is still
 /// threaded through so the blocking read can at least be cancelled.
 /// </remarks>

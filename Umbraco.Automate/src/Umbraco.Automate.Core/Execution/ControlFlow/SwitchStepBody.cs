@@ -18,6 +18,7 @@ internal sealed class SwitchStepBody : StepBody
     private readonly StepConfiguration _stepConfig;
     private readonly SwitchControlFlowSettings _settings;
     private readonly ConditionEvaluator _conditionEvaluator;
+    private readonly ForEachCollectionCache _collectionCache;
     private readonly StepOutputHydrationCache _hydrationCache;
     private readonly IAutomationRunRepository _runRepository;
 
@@ -25,12 +26,14 @@ internal sealed class SwitchStepBody : StepBody
         StepConfiguration stepConfig,
         SwitchControlFlowSettings settings,
         ConditionEvaluator conditionEvaluator,
+        ForEachCollectionCache collectionCache,
         StepOutputHydrationCache hydrationCache,
         IAutomationRunRepository runRepository)
     {
         _stepConfig = stepConfig;
         _settings = settings;
         _conditionEvaluator = conditionEvaluator;
+        _collectionCache = collectionCache;
         _hydrationCache = hydrationCache;
         _runRepository = runRepository;
     }
@@ -38,7 +41,12 @@ internal sealed class SwitchStepBody : StepBody
     public override ExecutionResult Run(IStepExecutionContext context)
     {
         var data = (AutomationWorkflowData)context.Workflow.Data;
-        var bindingData = BindingDataBuilder.Build(data, hydrationCache: _hydrationCache, cancellationToken: context.CancellationToken);
+        var bindingData = BindingDataBuilder.Build(
+            data,
+            context.Item as ForEachIterationContext,
+            _collectionCache,
+            _hydrationCache,
+            context.CancellationToken);
 
         string outcome = "default";
         foreach (var switchCase in _settings.Cases)

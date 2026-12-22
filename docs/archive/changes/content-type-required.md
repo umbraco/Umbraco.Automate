@@ -1,5 +1,7 @@
 # Enforce "required" on Create Content's Content Type and Create Media's Media Type
 
+> **Status:** Shipped in #686 into `v18/dev` on 22-12-2026. One follow-up still open (below).
+
 Branch `v18/feature/content-type-required`, cut from `v18/dev`. Source: tracker issue #576.
 
 ## Problem

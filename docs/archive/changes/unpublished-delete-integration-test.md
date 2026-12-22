@@ -1,5 +1,7 @@
 # Pin delete-skips-Unpublished with a CMS integration test
 
+> **Status:** Shipped in #720 into `v18/dev`. Not covered: deleting an element type that has published elements.
+
 Branch `v18/feature/unpublished-delete-integration-test`, cut from `v18/dev`. Source: tracker
 issue #715, a follow-up from #584's fix (PR #694, ported in #701 and #703).
 

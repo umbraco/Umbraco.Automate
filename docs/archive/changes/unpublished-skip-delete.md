@@ -1,5 +1,7 @@
 # Unpublished triggers skip deletes
 
+> **Status:** Shipped in #694 into `v18/dev` on 21-12-2026. One follow-up still open (below).
+
 Branch `v18/feature/unpublished-skip-delete`, cut from `v18/dev`. Source: tracker issue #584
 (option B, agreed 21-12-2026).
 

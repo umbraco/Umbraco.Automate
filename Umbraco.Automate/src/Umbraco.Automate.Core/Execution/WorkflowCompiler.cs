@@ -119,7 +119,12 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
         // Container steps are excluded — their child relationships are handled via Children + Branch(),
         // and any filters on edges leaving a container are honoured by the container body itself
         // (see ContainerBranchEdge plumbing above).
-        WireTransitions(definition, automation.Connections, stepIdToIndex, containerStepIds, _conditionEvaluator, _hydrationCache);
+        WireTransitions(
+            definition,
+            automation.Connections,
+            stepIdToIndex,
+            containerStepIds,
+            new ConnectionFilterEvaluator(_conditionEvaluator, _collectionCache, _hydrationCache));
 
         // Wire up container children and convergence outcomes — must happen after all steps are indexed.
         WireContainerChildren(definition, containerScopes, stepIdToIndex);
@@ -243,13 +248,13 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
             case IfControlFlow:
             {
                 var settings = ResolveSettings<IfControlFlowSettings>(stepConfig, controlFlow) ?? new IfControlFlowSettings();
-                return new ControlFlowWorkflowStep(new IfStepBody(stepConfig, settings, _conditionEvaluator, _hydrationCache, _runRepository));
+                return new ControlFlowWorkflowStep(new IfStepBody(stepConfig, settings, _conditionEvaluator, _collectionCache, _hydrationCache, _runRepository));
             }
 
             case SwitchControlFlow:
             {
                 var settings = ResolveSettings<SwitchControlFlowSettings>(stepConfig, controlFlow) ?? new SwitchControlFlowSettings();
-                return new ControlFlowWorkflowStep(new SwitchStepBody(stepConfig, settings, _conditionEvaluator, _hydrationCache, _runRepository));
+                return new ControlFlowWorkflowStep(new SwitchStepBody(stepConfig, settings, _conditionEvaluator, _collectionCache, _hydrationCache, _runRepository));
             }
 
             case ForEachControlFlow:
@@ -304,83 +309,72 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
         workflowStep.RetryInterval = stepConfig.RetryInterval ?? executionOptions.DefaultRetryInterval;
     }
 
-    /// <summary>
-    /// Sentinel returned by a filtered outcome's <see cref="ValueOutcome.Value"/> lambda when the
-    /// filter evaluates to false — guaranteed not to equal any real outcome value (null,
-    /// branch label, etc.) so WorkflowCore won't take the transition.
-    /// </summary>
-    private static readonly object FilterFailedSentinel = new();
-
     private static void WireTransitions(
         WorkflowDefinition definition,
         IList<StepConnection> connections,
         Dictionary<Guid, int> stepIdToIndex,
         IReadOnlySet<Guid> containerStepIds,
-        ConditionEvaluator conditionEvaluator,
-        StepOutputHydrationCache hydrationCache)
+        ConnectionFilterEvaluator filterEvaluator)
     {
-        if (connections.Count > 0)
-        {
-            // Connection-aware wiring: use outcome values from connections.
-            foreach (var connection in connections)
-            {
-                // Skip connections originating from container steps — their transitions
-                // are handled by WireContainerChildren via Children + Branch().
-                if (containerStepIds.Contains(connection.SourceStepId))
-                {
-                    continue;
-                }
-
-                if (!stepIdToIndex.TryGetValue(connection.SourceStepId, out var sourceIndex) ||
-                    !stepIdToIndex.TryGetValue(connection.TargetStepId, out var targetIndex))
-                {
-                    continue;
-                }
-
-                var outcome = new ValueOutcome { NextStep = targetIndex };
-                var outcomeValue = connection.Outcome;
-                var filter = connection.Filter;
-
-                if (filter is null && outcomeValue is null)
-                {
-                    // Plain default edge — Value stays null and matches any outcome.
-                }
-                else if (filter is null)
-                {
-                    // Branch outcome only (existing behaviour).
-                    Expression<Func<AutomationWorkflowData, object>> expr = _ => outcomeValue!;
-                    outcome.Value = expr;
-                }
-                else
-                {
-                    // Filtered edge: outcome lambda returns the matching value when the
-                    // filter passes, or a sentinel that won't match any real outcome value
-                    // when it fails (so WorkflowCore skips the transition).
-                    //
-                    // NOTE: BindingDataBuilder.Build(data) here has no ForEach iteration
-                    // context — filters wired through ValueOutcome can reference
-                    // trigger/steps/previous bindings but not loop.* (the iteration context
-                    // lives on IStepExecutionContext, which outcome lambdas don't see).
-                    // Filters that need loop.* belong on edges leaving a container; those
-                    // are intercepted before this loop and applied by the container body
-                    // itself via ContainerBranchEdge plumbing in WorkflowCompiler.Compile.
-                    Expression<Func<AutomationWorkflowData, object>> expr = data =>
-                        conditionEvaluator.Evaluate(filter, BindingDataBuilder.Build(data, null, null, hydrationCache))
-                            ? outcomeValue!
-                            : FilterFailedSentinel;
-                    outcome.Value = expr;
-                }
-
-                definition.Steps.FindById(sourceIndex).Outcomes.Add(outcome);
-            }
-        }
-        else
+        if (connections.Count == 0)
         {
             // Sequential fallback: each step goes to the next.
             for (var i = 0; i < definition.Steps.Count - 1; i++)
             {
                 definition.Steps.FindById(i).Outcomes.Add(new ValueOutcome { NextStep = i + 1 });
             }
+
+            return;
+        }
+
+        // Connection-aware wiring: use outcome values from connections. Skip connections
+        // originating from container steps — their transitions are handled by
+        // WireContainerChildren via Children + Branch().
+        var wired = connections
+            .Where(c => !containerStepIds.Contains(c.SourceStepId)
+                && stepIdToIndex.ContainsKey(c.SourceStepId)
+                && stepIdToIndex.ContainsKey(c.TargetStepId))
+            .ToList();
+
+        // A step with any filtered connection evaluates all of its connections' filters itself
+        // (see FilteredOutcomeStepBody), because only the step's execution context carries the
+        // loop iteration that loop.* and the iteration's step outputs need. All of its
+        // connections then use FilteredConnectionOutcome, so a plain ValueOutcome carrying a
+        // branch value never meets a wrapped outcome value.
+        var filteringSources = wired
+            .Where(c => c.Filter is not null)
+            .Select(c => c.SourceStepId)
+            .ToHashSet();
+
+        foreach (var connection in wired)
+        {
+            var sourceStep = definition.Steps.FindById(stepIdToIndex[connection.SourceStepId]);
+            var targetIndex = stepIdToIndex[connection.TargetStepId];
+
+            if (filteringSources.Contains(connection.SourceStepId))
+            {
+                if (sourceStep is not ConnectionFilteringWorkflowStep)
+                {
+                    throw new InvalidOperationException(
+                        $"Step {connection.SourceStepId} has a filtered connection but cannot evaluate it.");
+                }
+
+                sourceStep.Outcomes.Add(
+                    new FilteredConnectionOutcome(targetIndex, connection.Outcome, connection.Filter, filterEvaluator));
+                continue;
+            }
+
+            var outcome = new ValueOutcome { NextStep = targetIndex };
+            var outcomeValue = connection.Outcome;
+
+            // No outcome means a plain default edge: Value stays null and matches any outcome.
+            if (outcomeValue is not null)
+            {
+                Expression<Func<AutomationWorkflowData, object>> expr = _ => outcomeValue;
+                outcome.Value = expr;
+            }
+
+            sourceStep.Outcomes.Add(outcome);
         }
     }
 
