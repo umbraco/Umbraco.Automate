@@ -15,7 +15,7 @@ log line.
 
 ## Approach
 
-Add a new NUnit test project, `Umbraco.Automate.Tests.Integration.Cms`, on Umbraco's own
+Add a new NUnit test project, `Umbraco.Automate.Tests.CmsIntegration` (the name v19 already uses for its CMS-hosted tests), on Umbraco's own
 integration test package (`Umbraco.Cms.Tests.Integration`, same version as `Umbraco.Cms.Core`)
 and `UmbracoIntegrationTest`, so the tests boot a real CMS with a real SQLite database. The
 existing `Umbraco.Automate.Tests.Integration` is xUnit with no CMS host, so it can't hold
@@ -56,7 +56,7 @@ package management. No production code changes.
       (control); deleting a content type with published items (`DeleteOfTypes`, through
       `IContentTypeService`) queues neither. Revert the `DeleteDate` check in both content
       triggers and see the delete tests fail, then restore it.
-- [ ] Element: tests through `IElementService`: deleting a published Library element queues no
+- [x] Element: tests through `IElementService`: deleting a published Library element queues no
       Element Unpublished event; a real unpublish queues one (control). Revert the
       `DeleteDate` check in `ElementUnpublishedTrigger` and see the delete test fail, then
       restore it.
@@ -77,13 +77,15 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 22-12-2026: Observe queued events through a recording `ITriggerDispatcher` with an
   all-subscribed `ITriggerSubscriptionRegistry`, not real outbox rows: same boundary, no
   Automate schema or engine in the CMS test host (issue-resolve runner, agent).
-- 22-12-2026: A new NUnit project `Umbraco.Automate.Tests.Integration.Cms` rather than mixing
+- 22-12-2026: A new NUnit project `Umbraco.Automate.Tests.CmsIntegration` rather than mixing
   NUnit into the xUnit integration project (issue-resolve runner, agent).
 
 - 22-12-2026: The real RegisterTriggerNotificationHandlers registration works in the CMS test host; no explicit fallback (change-build, task 1, agent)
 - 22-12-2026: The harness removes UmbracoAutomateMigrationPlan: left pending, it holds the runtime at Upgrading, where the trigger handler dispatches nothing (change-build, task 1, agent)
 - 22-12-2026: Microsoft.NET.Test.Sdk VersionOverride 18.8.1 in the new project only, NUnit 3.14.0 and adapter 4.6.0: the CMS test package's nuspec and release-18.1.0 tests require them; the xUnit projects stay on 17.13.0 (change-build, task 1, agent)
 - 22-12-2026: NewSchemaPerTest on a shared TriggerIntegrationTest base; each test first checks a publish was recorded, so a 'no event' result can't pass on dead wiring (change-build, task 1, agent)
+- 22-12-2026: Renamed the project to Umbraco.Automate.Tests.CmsIntegration, the name v19 already uses for its CMS-hosted tests, so the v19 port lands in the existing project (issue-resolve runner, agent)
+- 22-12-2026: Element delete goes through IElementService.Delete; IElementEditingService.DeleteAsync ends in the same call (change-build, task 2, agent)
 
 ## Follow-ups
 
@@ -95,3 +97,4 @@ Demo site: not used. The real entry point is the CMS integration test host itsel
 revert-and-fail run is the smoke.
 
 - Task 1: `48cafdb7`. New project Umbraco.Automate.Tests.Integration.Cms: 3 passed. With the DeleteDate check removed from both content triggers: 2 failed (content delete got 1 event, content type delete got 2), unpublish control passed; restored, 3 passed. Reviewer PASS round 1 (reran 3/3). Pre-review checks exit 0. Umbraco.Automate.slnx builds; root slnx build hit disk-full on D: (unrelated to the change).
+- Task 2: `1d68420e`. CmsIntegration project: 5 passed. With the DeleteDate check removed from ElementUnpublishedTrigger: 1 failed (element delete got 1 event), element unpublish control passed; restored, 5 passed. Reviewer PASS round 1 (reran 5/5; checked IElementService.Delete → PublishableContentServiceBase.Delete raises ElementUnpublishedNotification before DeleteLocked sets DeleteDate, release-18.1.0). Pre-review checks exit 0. Project renamed to Umbraco.Automate.Tests.CmsIntegration in the commit before this one.
