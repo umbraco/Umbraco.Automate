@@ -1,5 +1,7 @@
 # Share the required check that Automate's picker wrappers each repeat
 
+> **Status:** Shipped in #761 into `v18/dev`. Nothing left; the v19 and v17 ports are #762 and #763.
+
 Branch `v18/feature/picker-required-mixin`, cut from `v18/dev`. Source: tracker issue #716.
 
 ## Problem
