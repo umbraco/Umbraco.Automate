@@ -58,6 +58,26 @@ public class ReplayRunControllerTests
     }
 
     [Fact]
+    public async Task ReplayRun_WorkspaceMissing_Returns409()
+    {
+        var error = new AutomationWorkspaceNotFoundException(Guid.NewGuid(), "Order confirmation");
+        _executor
+            .Setup(e => e.ExecuteAsync(
+                It.IsAny<Automation>(),
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<Dictionary<string, object?>?>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<IReadOnlyList<Guid>?>()))
+            .ThrowsAsync(error);
+
+        var result = await Controller().ReplayRun(_run.Id);
+
+        result.ShouldBeOfType<ConflictObjectResult>()
+            .Value.ShouldBeOfType<ProblemDetails>().Detail.ShouldBe(error.Message);
+    }
+
+    [Fact]
     public async Task Replay_redispatches_stored_webhook_data_without_credential_headers()
     {
         var run = new AutomationRunBuilder()
