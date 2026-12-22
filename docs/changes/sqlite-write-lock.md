@@ -46,7 +46,7 @@ saves wait for each other on SQL Server, which doesn't have the bug.
 
 ## Tasks
 
-- [ ] Take SQLite's write lock before the first read in the automation, connection, workspace and workspace group services, with a forced-race regression test for each
+- [x] Take SQLite's write lock before the first read in the automation, connection, workspace and workspace group services, with a forced-race regression test for each
 - [ ] Share one service account across the acceptance suite, run every clean-up step even if one fails, and check delete responses
 
 ## Out of scope
@@ -59,7 +59,8 @@ saves wait for each other on SQL Server, which doesn't have the bug.
 
 - 22-12-2026: No lock row, so there is no migration. A missing row can't break a save, on an upgraded or restored site or with migrations deferred. `umbracoLock` itself is in every Umbraco database, and the helper only runs when Automate uses that database (change-build, agent)
 - 22-12-2026: SQLite only. SQL Server runs no extra statement and gains no lock (change-build, agent)
-- 22-12-2026: The lock is taken before the "saving" and "deleting" notifications, not after. Handlers often read, and a read before the lock brings the bug back. The cost: on SQLite, a handler that writes on a separate connection now waits for the lock and fails. For update, publish and delete, that handler already made the save fail (change-build, agent)
+- 22-12-2026: The lock is taken before the "saving", "publishing" and "deleting" notifications, not after. Handlers often read, and a read before the lock brings the bug back. The cost, on SQLite only: a third-party handler that writes to the same database on its own separate connection, outside the Umbraco scope, now waits for the command timeout and fails every time. That worked before when nothing had been read in the scope yet: creating and updating automations and workspaces, creating connections (and updating them without OpenIddict installed), and creating, updating and deleting workspace groups. For the other operations it already made the save fail. No handler in Automate or its add-ons does this (change-build, agent)
+- 22-12-2026: On SQLite, publishing holds the lock while the publish checks run, so a slow third-party check delays other writers. Before, any commit during a check made the publish fail (change-build, agent)
 - 22-12-2026: Nested scopes keep a gap. If a caller opened a scope and read in it before calling Automate, the snapshot is already fixed and the lock can't help, so the save can still fail. A caller that has already written, such as a Deploy restore, holds the lock and isn't affected (change-build, agent)
 
 ## Follow-ups
@@ -67,3 +68,5 @@ saves wait for each other on SQL Server, which doesn't have the bug.
 - `CreateElementAction` opens a scope around two CMS calls that read before they write, so it can fail the same way on SQLite. The CMS's own editing services do this too.
 
 ## Log
+
+- 22-12-2026: Task 1 done in edef109e. Verified: 18 forced-race tests, 14 failing with SQLite error 5 (extended 517) without the lock and 4 failing when it is taken after the notification; all pass with it. Unit 3071 and integration 327 pass. Reviewer: PASS after one round of findings.
