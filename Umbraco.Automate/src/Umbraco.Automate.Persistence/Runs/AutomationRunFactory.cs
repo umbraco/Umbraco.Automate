@@ -54,6 +54,9 @@ internal static class AutomationRunFactory
         entity.StartedUtc = run.StartedUtc;
         entity.CompletedUtc = run.CompletedUtc;
         entity.Error = run.Error;
-        entity.WorkflowInstanceId = run.WorkflowInstanceId;
+
+        // Stored separately by SetWorkflowInstanceIdAsync, which can land after the caller loaded this
+        // run. Saving a copy from before that must not clear the stored ID.
+        entity.WorkflowInstanceId = run.WorkflowInstanceId ?? entity.WorkflowInstanceId;
     }
 }
