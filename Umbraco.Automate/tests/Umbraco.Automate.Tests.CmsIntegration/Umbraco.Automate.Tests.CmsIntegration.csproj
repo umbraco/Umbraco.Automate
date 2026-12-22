@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Shouldly" />
     <PackageReference Include="Umbraco.Cms.Tests.Integration" />
     <PackageReference Include="NUnit3TestAdapter" />
     <!-- Umbraco.Code (pulled in by the CMS test packages) asks for Workspaces 5.0.0, while the CMS pins
@@ -24,6 +25,11 @@
 
   <ItemGroup>
     <Content Include="appsettings.Tests.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="NUnit.Framework" />
+    <Using Include="Shouldly" />
   </ItemGroup>
 
 </Project>
