@@ -127,8 +127,8 @@ None so far.
   ID with row versioning.
 - Overlap with community PR #628: `IOutboxStore.cs` and `EFCoreOutboxStore.cs` each gain one method here
   (`GetNewestMessageIdAsync`), next to the ones that PR adds. No shared lines are changed.
-- Task 1: `0880618c`. Its tests fail without the storage code (8 of 11) and pass with it.
-- Task 2: `341e3be3`. The six skip tests fail without the handler change and pass with it. The
+- Task 1: `7e329f28`. Its tests fail without the storage code (8 of 11) and pass with it.
+- Task 2: `d3705e32`. The six skip tests fail without the handler change and pass with it. The
   restarted-numbering test failed against the first version of the check.
 - Review of tasks 1 and 2: passed, after one finding (the check for restarted numbering) was fixed.
 - Acceptance specs `automation.library-element-triggers.spec.ts` :330 and :366 carry no workaround on
@@ -146,6 +146,6 @@ None so far.
 
 - Whole-branch review: passed. Its suggestions (wording, one assertion, an unused project reference,
   the known limit above) are in.
-- Task 3: `971440ba`. Five of the nine end-to-end tests and five unit tests fail without the marker being
+- Task 3: `a1a791f4`. Five of the nine end-to-end tests and five unit tests fail without the marker being
   set, and pass with it. The nine also pass on SQL Server (LocalDB), run by hand. So does a message
   committed by another connection while the publish transaction is open, with row versioning on and off.
