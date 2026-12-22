@@ -49,7 +49,7 @@ package management. No production code changes.
 
 ## Tasks
 
-- [ ] Content: the new test project, its setup and harness (recording dispatcher, subscribed
+- [x] Content: the new test project, its setup and harness (recording dispatcher, subscribed
       registry, real trigger registration), the slnx/pipeline/`InternalsVisibleTo` wiring, and
       content tests through `IContentService`: deleting a published item queues no Content
       Unpublished and no Content Batch Unpublished event; a real unpublish queues one of each
@@ -80,9 +80,18 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 22-12-2026: A new NUnit project `Umbraco.Automate.Tests.Integration.Cms` rather than mixing
   NUnit into the xUnit integration project (issue-resolve runner, agent).
 
+- 22-12-2026: The real RegisterTriggerNotificationHandlers registration works in the CMS test host; no explicit fallback (change-build, task 1, agent)
+- 22-12-2026: The harness removes UmbracoAutomateMigrationPlan: left pending, it holds the runtime at Upgrading, where the trigger handler dispatches nothing (change-build, task 1, agent)
+- 22-12-2026: Microsoft.NET.Test.Sdk VersionOverride 18.8.1 in the new project only, NUnit 3.14.0 and adapter 4.6.0: the CMS test package's nuspec and release-18.1.0 tests require them; the xUnit projects stay on 17.13.0 (change-build, task 1, agent)
+- 22-12-2026: NewSchemaPerTest on a shared TriggerIntegrationTest base; each test first checks a publish was recorded, so a 'no event' result can't pass on dead wiring (change-build, task 1, agent)
+
 ## Follow-ups
 
 ## Log
 
+PR: https://github.com/umbraco/Umbraco.Automate/pull/720
+
 Demo site: not used. The real entry point is the CMS integration test host itself; the
 revert-and-fail run is the smoke.
+
+- Task 1: `48cafdb7`. New project Umbraco.Automate.Tests.Integration.Cms: 3 passed. With the DeleteDate check removed from both content triggers: 2 failed (content delete got 1 event, content type delete got 2), unpublish control passed; restored, 3 passed. Reviewer PASS round 1 (reran 3/3). Pre-review checks exit 0. Umbraco.Automate.slnx builds; root slnx build hit disk-full on D: (unrelated to the change).
