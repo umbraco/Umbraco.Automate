@@ -1,6 +1,6 @@
 # Build log
 
-Screenshots named below were taken during the build and are attached to the PR, not committed.
+Screenshots named below were taken during the build and are not committed. The PR has a final set, retaken on the finished canvas.
 
 Demo site: https://127.0.0.1:44300 — started detached from `demos/v19/Umbraco.Automate.DemoSite` with PowerShell `Start-Process dotnet -ArgumentList 'run','--launch-profile','DemoSite'`, output to `demosite.log` in the orchestrator's session scratchpad (outside the repo).
 
