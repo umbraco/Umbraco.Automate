@@ -1,5 +1,6 @@
 import { ApiHelpers } from '@umbraco-cms/acceptance-test-helpers';
-import { ensureOk } from './ApiResponse';
+import { deleteCmsItem, ensureOk } from './ApiResponse';
+import { runAllSteps } from './CleanUp';
 import { uniqueName } from './TestData';
 
 export type TestPage = { id: string; name: string };
@@ -114,21 +115,27 @@ export class CmsContentApiHelper {
   /**
    * Removes everything this helper created, whether it is live or in the recycle bin.
    *
-   * Each item is removed from both places, because a spec may have trashed it, and failures are
-   * ignored: an item the spec already deleted is not an error here.
+   * Each item is removed from both places, because a spec may have trashed it. An item that is
+   * already gone is not an error, and a failed delete only warns.
    */
   async cleanUp() {
-    const base = `${this.api.baseUrl}/umbraco/management/api/v1`;
-    for (const id of this.documentIds) {
-      await this.api.document.delete(id);
-      await this.api.delete(`${base}/recycle-bin/document/${id}`);
-    }
-    for (const id of this.mediaIds) {
-      await this.api.media.delete(id);
-      await this.api.delete(`${base}/recycle-bin/media/${id}`);
-    }
-    if (this.documentTypeName !== null) {
-      await this.api.documentType.ensureNameNotExists(this.documentTypeName);
-    }
+    const recycleBin = `${this.api.baseUrl}/umbraco/management/api/v1/recycle-bin`;
+    const typeName = this.documentTypeName;
+    const typeId = this.documentTypeId;
+    await runAllSteps(
+      ...this.documentIds.flatMap((id) => [
+        () => deleteCmsItem(`document ${id}`, () => this.api.document.delete(id)),
+        () => deleteCmsItem(`trashed document ${id}`, () => this.api.delete(`${recycleBin}/document/${id}`))
+      ]),
+      ...this.mediaIds.flatMap((id) => [
+        () => deleteCmsItem(`media ${id}`, () => this.api.media.delete(id)),
+        () => deleteCmsItem(`trashed media ${id}`, () => this.api.delete(`${recycleBin}/media/${id}`))
+      ]),
+      async () => {
+        if (typeId !== null) {
+          await deleteCmsItem(`document type "${typeName}"`, () => this.api.documentType.delete(typeId));
+        }
+      }
+    );
   }
 }

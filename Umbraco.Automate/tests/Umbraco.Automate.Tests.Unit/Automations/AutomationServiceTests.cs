@@ -8,6 +8,7 @@ using Umbraco.Automate.Core.Connections;
 using Umbraco.Automate.Core.ControlFlow;
 using Umbraco.Automate.Core.Notifications;
 using Umbraco.Automate.Core.Notifications.Channels;
+using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Security;
 using Umbraco.Automate.Core.Settings;
@@ -68,6 +69,7 @@ public class AutomationServiceTests
             Mock.Of<IConnectionService>(),
             serviceAccountResolver.Object,
             _scopeProvider.Object,
+            Mock.Of<IAmbientWriteLock>(),
             Mock.Of<IEventMessagesFactory>(),
             actions,
             triggers,
