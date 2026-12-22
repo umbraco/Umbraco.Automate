@@ -182,7 +182,18 @@ internal sealed class AutomationExecutor : IAutomationExecutor
         // WorkflowCore step), so evaluate them here against trigger data only.
         // If the entry edge's filter rejects the run, complete it without starting
         // the workflow at all.
-        if (!EvaluateTriggerFilter(automation, workflowData))
+        bool proceed;
+        try
+        {
+            proceed = EvaluateTriggerFilter(automation, workflowData, cancellationToken);
+        }
+        catch (ConnectionFilterException ex)
+        {
+            await FailRunBeforeStartAsync(automation, run, ex.Message, ex, cancellationToken);
+            return run.Id;
+        }
+
+        if (!proceed)
         {
             run.Status = AutomationRunStatus.Completed;
             run.CompletedUtc = DateTime.UtcNow;
@@ -250,7 +261,7 @@ internal sealed class AutomationExecutor : IAutomationExecutor
             return false;
         }
 
-        await FailRunBeforeStartAsync(automation, run, string.Join(" ", errors), cancellationToken);
+        await FailRunBeforeStartAsync(automation, run, string.Join(" ", errors), null, cancellationToken);
         return true;
     }
 
@@ -264,9 +275,11 @@ internal sealed class AutomationExecutor : IAutomationExecutor
         Automation automation,
         AutomationRun run,
         string error,
+        Exception? exception,
         CancellationToken cancellationToken)
     {
         _logger.LogError(
+            exception,
             "Run {RunId} for automation {AutomationName} failed before it started: {Error}",
             run.Id, automation.Name, error);
 
@@ -293,7 +306,11 @@ internal sealed class AutomationExecutor : IAutomationExecutor
     /// — at least one trigger-edge filter passes.
     /// Returns false only when every trigger-edge has a filter and all of them fail.
     /// </summary>
-    private bool EvaluateTriggerFilter(Automation automation, AutomationWorkflowData workflowData)
+    /// <exception cref="ConnectionFilterException">A filter threw before any edge let the run proceed.</exception>
+    private bool EvaluateTriggerFilter(
+        Automation automation,
+        AutomationWorkflowData workflowData,
+        CancellationToken cancellationToken)
     {
         var triggerEdges = automation.Connections
             .Where(c => c.SourceStepId == Guid.Empty)
@@ -317,7 +334,10 @@ internal sealed class AutomationExecutor : IAutomationExecutor
             }
 
             any = true;
-            if (_conditionEvaluator.Evaluate(edge.Filter, bindingData))
+            var target = WorkflowCompiler.DescribeTarget(
+                automation.Steps.FirstOrDefault(s => s.Id == edge.TargetStepId), edge.TargetStepId);
+            if (ConnectionFilterException.Evaluate(
+                target, () => _conditionEvaluator.Evaluate(edge.Filter, bindingData), cancellationToken))
             {
                 passed = true;
                 break;
