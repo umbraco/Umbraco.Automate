@@ -93,7 +93,7 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
         var targets = new Dictionary<Guid, string>();
         foreach (var step in automation.Steps)
         {
-            targets[step.Id] = DescribeStep(step);
+            targets[step.Id] = DescribeTarget(step, step.Id);
         }
 
         // Build the per-container outgoing edge list (target + optional filter). Containers
@@ -171,17 +171,22 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
                 result[connection.SourceStepId] = list;
             }
 
-            // A connection to a step that isn't there still compiles; its ID is all there is to name it by.
-            var target = targets.GetValueOrDefault(connection.TargetStepId) ?? $"'{connection.TargetStepId}'";
+            // A connection to a step that isn't there still compiles.
+            var target = targets.GetValueOrDefault(connection.TargetStepId) ?? DescribeTarget(null, connection.TargetStepId);
             list.Add(new ContainerBranchEdge(connection.TargetStepId, connection.Filter, target));
         }
 
         return result.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<ContainerBranchEdge>)kv.Value);
     }
 
-    // Step names can repeat but aliases can't, so both are given.
-    private static string DescribeStep(StepConfiguration step)
-        => string.IsNullOrEmpty(step.Alias) ? $"'{step.Name}'" : $"'{step.Name}' ({step.Alias})";
+    /// <summary>
+    /// How the error of a connection's filter names the step the connection goes to. Step names can
+    /// repeat but aliases can't, so both are given. A step that isn't there only has its ID.
+    /// </summary>
+    internal static string DescribeTarget(StepConfiguration? step, Guid stepId)
+        => step is null ? $"'{stepId}'"
+            : string.IsNullOrEmpty(step.Alias) ? $"'{step.Name}'"
+            : $"'{step.Name}' ({step.Alias})";
 
     private HashSet<Guid> IdentifyContainerSteps(IList<StepConfiguration> steps)
     {
