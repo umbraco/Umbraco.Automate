@@ -12,6 +12,8 @@ internal static class InterruptedRuns
 {
     public const string InterruptedError = "Recovered after application restart — workflow was interrupted";
 
+    public const string OrphanedStepError = "Recovered after application restart — parent run already completed";
+
     public static readonly int[] NonTerminalStatuses =
     [
         (int)AutomationRunStatus.Running,
@@ -88,6 +90,23 @@ internal static class InterruptedRuns
         RunsWithUnroutedEvents(db).ToListAsync(cancellationToken);
 
     /// <summary>
+    /// Drops the runs that can still resume: those with a waiting step or an unrouted event. Only
+    /// the given runs are looked at.
+    /// </summary>
+    public static async Task<List<Guid>> ExceptResumableAsync(
+        UmbracoAutomateDbContext db, List<Guid> runIds, CancellationToken cancellationToken)
+    {
+        var waitingRunIds = await RunsWithWaitingSteps(db)
+            .Where(id => runIds.Contains(id))
+            .ToListAsync(cancellationToken);
+        var unroutedEventRunIds = await RunsWithUnroutedEvents(db)
+            .Where(id => runIds.Contains(id))
+            .ToListAsync(cancellationToken);
+
+        return runIds.Except(waitingRunIds).Except(unroutedEventRunIds).ToList();
+    }
+
+    /// <summary>
     /// Fails the run of a workflow instance whose node stopped partway through a pass, unless the
     /// run can still resume or is no longer in flight.
     /// </summary>
@@ -116,13 +135,7 @@ internal static class InterruptedRuns
         }
 
         // Narrowed to these runs: this transaction holds the lock row, so it must not scan the step runs.
-        var waitingRunIds = await RunsWithWaitingSteps(db)
-            .Where(id => runIds.Contains(id))
-            .ToListAsync(cancellationToken);
-        var unroutedEventRunIds = await RunsWithUnroutedEvents(db)
-            .Where(id => runIds.Contains(id))
-            .ToListAsync(cancellationToken);
-        runIds = runIds.Except(waitingRunIds).Except(unroutedEventRunIds).ToList();
+        runIds = await ExceptResumableAsync(db, runIds, cancellationToken);
 
         if (runIds.Count == 0)
         {

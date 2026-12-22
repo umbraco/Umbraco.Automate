@@ -157,7 +157,7 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
                 s => s
                     .SetProperty(sr => sr.Status, (int)StepRunStatus.Failed)
                     .SetProperty(sr => sr.CompletedUtc, now)
-                    .SetProperty(sr => sr.Error, "Recovered after application restart — parent run already completed"),
+                    .SetProperty(sr => sr.Error, OrphanedStepError),
                 cancellationToken);
 
         recoveredSteps += orphanedSteps;

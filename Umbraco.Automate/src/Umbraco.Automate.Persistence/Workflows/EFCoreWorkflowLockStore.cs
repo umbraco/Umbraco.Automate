@@ -106,8 +106,8 @@ internal sealed class EFCoreWorkflowLockStore : IWorkflowLockStore
     }
 
     /// <summary>
-    /// Whether the row already carries exactly the lease being asked for, which only this call can
-    /// have written.
+    /// Whether the row already carries exactly the lease being asked for, which only this call (or
+    /// another on this node asking in the same clock tick) can have written.
     /// </summary>
     private static Task<bool> HoldsAsync(
         UmbracoAutomateDbContext db, string lockId, Guid ownerToken, DateTime expiresUtc) =>
