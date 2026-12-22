@@ -1,5 +1,7 @@
 # Update Property actions honour the property's own variation
 
+> **Status:** Shipped in #685 into `v18/dev` on 21-12-2026. Nothing left undone.
+
 Branch `v18/feature/update-property-variance`, cut from `v18/dev`. Source: tracker issue #575.
 
 ## Problem

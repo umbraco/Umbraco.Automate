@@ -626,6 +626,13 @@ public class CreateMediaActionTests
         return parentKey;
     }
 
+    // The CMS media type picker ignores a required field, so this one enforces it.
+    [Fact]
+    public void MediaTypeField_UsesTheMediaTypePickerThatEnforcesRequired()
+        => typeof(CreateMediaSettings).GetProperty(nameof(CreateMediaSettings.MediaType))!
+            .GetCustomAttributes(typeof(FieldAttribute), false).Cast<FieldAttribute>().Single()
+            .EditorUiAlias.ShouldBe(Umbraco.Automate.Core.Constants.EditorUiAliases.MediaTypePicker);
+
     private static ActionContext CreateContext(CreateMediaSettings settings, Guid? serviceAccountKey = null)
         => new()
         {

@@ -21,7 +21,12 @@ in the backoffice, and that graph is persisted (`Automation`, `StepConfiguration
    automation and per version. There is no C# class describing a specific workflow's shape.
 2. **Edges can carry filters that reference iteration context.** A connection leaving a
    loop can be gated by a filter expression that reads `loop.item` / `loop.index`
-   (`StepConnection.Filter`, evaluated via `ContainerBranchEdge`). Collection sources are
+   (`StepConnection.Filter`, evaluated via `ContainerBranchEdge`). A connection between two
+   steps inside a loop body can read them too: the source step's body evaluates its outgoing
+   filters while its execution context still holds the iteration (`FilteredOutcomeStepBody`,
+   matched by `FilteredConnectionOutcome`), because WorkflowCore outcome lambdas only see the
+   workflow data. A filter that throws there fails the source step, so its error behaviour
+   applies (under Retry the action runs again). Collection sources are
    binding expressions (`${ steps.x.output }`) that resolve to a JSON string at runtime, not
    in-memory `IEnumerable<T>` properties.
 

@@ -171,12 +171,58 @@ public class ContentUnpublishedTriggerTests
         output.Cultures.ShouldBe(new[] { "fr-FR" });
     }
 
+    [Fact]
+    public void MapEvent_DeletedItem_ProducesNoEvents()
+    {
+        // Deleting a published item raises ContentUnpublishedNotification too; the CMS has
+        // already set DeleteDate on the instance by the time the notification is handled.
+        var content = CreateContent(Guid.NewGuid(), "Deleted", "blogPost", deleteDate: DateTime.UtcNow);
+
+        var notification = new ContentUnpublishedNotification(new[] { content }, new EventMessages());
+
+        _trigger.MapEvent(notification).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void MapEvent_MixOfDeletedAndUnpublished_ProducesEventOnlyForUnpublished()
+    {
+        var deleted = CreateContent(Guid.NewGuid(), "Deleted", "blogPost", deleteDate: DateTime.UtcNow);
+        var unpublished = CreateContent(Guid.NewGuid(), "Unpublished", "article");
+
+        var notification = new ContentUnpublishedNotification(new[] { deleted, unpublished }, new EventMessages());
+
+        var output = _trigger.MapEvent(notification)
+            .ShouldHaveSingleItem()
+            .ShouldBeOfType<TriggerEvent<ContentUnpublishedTriggerOutput>>()
+            .Output;
+
+        output.ContentName.ShouldBe("Unpublished");
+    }
+
+    [Fact]
+    public void MapEvent_TrashedUndeletedItem_StillProducesEvent()
+    {
+        // Unpublishing an item in or restored from the recycle bin has no DeleteDate, so it still fires.
+        var content = CreateContent(Guid.NewGuid(), "Trashed", "blogPost", trashed: true);
+
+        var notification = new ContentUnpublishedNotification(new[] { content }, new EventMessages());
+
+        var output = _trigger.MapEvent(notification)
+            .ShouldHaveSingleItem()
+            .ShouldBeOfType<TriggerEvent<ContentUnpublishedTriggerOutput>>()
+            .Output;
+
+        output.ContentName.ShouldBe("Trashed");
+    }
+
     private static IContent CreateContent(
         Guid key,
         string name,
         string contentTypeAlias,
         ContentVariation variations = ContentVariation.Nothing,
-        ContentCultureInfosCollection? publishCultureInfos = null)
+        ContentCultureInfosCollection? publishCultureInfos = null,
+        DateTime? deleteDate = null,
+        bool trashed = false)
     {
         var contentType = new Mock<ISimpleContentType>();
         contentType.SetupGet(ct => ct.Alias).Returns(contentTypeAlias);
@@ -187,6 +233,8 @@ public class ContentUnpublishedTriggerTests
         content.SetupGet(c => c.Name).Returns(name);
         content.SetupGet(c => c.ContentType).Returns(contentType.Object);
         content.SetupGet(c => c.PublishCultureInfos).Returns(publishCultureInfos);
+        content.SetupGet(c => c.DeleteDate).Returns(deleteDate);
+        content.SetupGet(c => c.Trashed).Returns(trashed);
 
         return content.Object;
     }
