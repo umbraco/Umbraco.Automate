@@ -63,4 +63,6 @@ None.
 
 ## Log
 
-- Task 1: `8f51cac4`. Client npm test: 30 passed on the old element code with the new media key and element key picker tests; mixin test failed before the mixin existed; 40 passed after, document type and media type picker tests unchanged. Review PASS round 1 (its two suggestions folded in). Demo site https://localhost:44307, old build then new build, all four pickers in step settings: saved empty (refused, 'This field is required'), filled, cleared and saved again (refused), filled and saved (closes), plus the live picker in 24 combinations of required, read-only, value and message: results identical. Existing acceptance tests for required fields: 12 passed on the new build
+PR: https://github.com/umbraco/Umbraco.Automate/pull/761
+
+- Task 1: `8f51cac4`. Client npm test: 30 passed on the old element code with the new media key and element key picker tests; mixin test failed before the mixin existed; 40 passed after, document type and media type picker tests unchanged. Review PASS round 1 (its two suggestions folded in). Demo site https://localhost:44307, old build then new build, all four pickers in step settings: saved empty (refused, 'This field is required'), filled, cleared and saved again (refused), filled and saved (closes), plus the live picker in 24 combinations of required, read-only, value and message: results identical. Existing acceptance tests for empty and required fields: 11 passed on the new build. Demo site stopped
