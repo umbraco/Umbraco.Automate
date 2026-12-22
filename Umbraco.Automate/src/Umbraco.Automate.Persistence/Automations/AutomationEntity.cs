@@ -21,6 +21,10 @@ internal sealed class AutomationEntity
 
     public Guid? GroupId { get; set; }
 
+    public long? PublishedAfterMessageId { get; set; }
+
+    public DateTime? PublishMarkerSetUtc { get; set; }
+
     /// <summary>
     /// Trigger, steps, connections, and canvas state serialised as a single JSON document.
     /// </summary>
