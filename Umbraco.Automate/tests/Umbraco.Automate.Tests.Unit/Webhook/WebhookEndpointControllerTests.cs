@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -23,6 +24,7 @@ public class WebhookEndpointControllerTests
 {
     private readonly Mock<IAutomationService> _automationService = new();
     private readonly Mock<ITriggerDispatcher> _dispatcher = new();
+    private readonly Mock<ILogger<WebhookEndpointController>> _logger = new();
     private readonly WebhookEndpointController _controller;
 
     public WebhookEndpointControllerTests()
@@ -49,7 +51,7 @@ public class WebhookEndpointControllerTests
             authenticators,
             modelResolver,
             Options.Create(new WebhookOptions()),
-            Mock.Of<ILogger<WebhookEndpointController>>());
+            _logger.Object);
 
         _controller.ControllerContext = new ControllerContext
         {
@@ -634,6 +636,55 @@ public class WebhookEndpointControllerTests
         var result = await _controller.ReceiveWebhook(automation.Id, CancellationToken.None);
 
         result.ShouldBeOfType<AcceptedResult>();
+    }
+
+    [Fact]
+    public async Task ReceiveWebhook_TriggerSettingsUseAMissingConfigurationKey_Returns503AndLogsTheReason()
+    {
+        var automation = CreateAutomationWithSecret("tok");
+        automation.Trigger!.Settings["allowedMethod"] = $"${MissingConfigurationKey}";
+
+        await ShouldAnswer503WithoutSayingWhyAsync(automation);
+    }
+
+    [Fact]
+    public async Task ReceiveWebhook_AuthenticatorSettingsUseAMissingConfigurationKey_Returns503AndLogsTheReason()
+    {
+        var automation = CreateAutomationWithSecret($"${MissingConfigurationKey}");
+
+        await ShouldAnswer503WithoutSayingWhyAsync(automation);
+    }
+
+    private const string MissingConfigurationKey = "Umbraco:Automate:Secrets:Missing";
+
+    private async Task ShouldAnswer503WithoutSayingWhyAsync(Automation automation)
+    {
+        automation.Name = "Order confirmation";
+        automation.Alias = "orderConfirmation";
+        _automationService.Setup(s => s.GetAutomationAsync(automation.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(automation);
+
+        // No credential: the settings are resolved before the caller can be authenticated.
+        var result = await _controller.ReceiveWebhook(automation.Id, CancellationToken.None);
+
+        var response = result.ShouldBeOfType<ObjectResult>();
+        response.StatusCode.ShouldBe(503);
+        var problem = response.Value.ShouldBeOfType<ProblemDetails>();
+        problem.Status.ShouldBe(503);
+        var body = JsonSerializer.Serialize(problem);
+        body.ShouldNotContain("Missing");
+        body.ShouldNotContain("configuration", Case.Insensitive);
+        body.ShouldNotContain(automation.Name);
+        body.ShouldNotContain(automation.Alias);
+        body.ShouldNotContain(automation.Id.ToString());
+        _dispatcher.VerifyNoOtherCalls();
+
+        _logger.Verify(l => l.Log(
+            LogLevel.Error,
+            It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains(automation.Id.ToString())),
+            It.Is<Exception>(e => e is SettingsResolutionException && e.Message.Contains(MissingConfigurationKey)),
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()));
     }
 
     private Func<WebhookTriggerOutput?> CaptureDispatchedOutput()

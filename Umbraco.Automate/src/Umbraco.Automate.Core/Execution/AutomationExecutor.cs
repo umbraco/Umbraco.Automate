@@ -101,7 +101,7 @@ internal sealed class AutomationExecutor : IAutomationExecutor
 
         // Resolve workspace and service account.
         var workspace = await _workspaceService.GetWorkspaceAsync(automation.WorkspaceId, cancellationToken)
-            ?? throw new InvalidOperationException($"Workspace '{automation.WorkspaceId}' not found for automation '{automation.Name}'.");
+            ?? throw new AutomationWorkspaceNotFoundException(automation.WorkspaceId, automation.Name);
 
         // Serialized once and reused: it is both the run's persisted TriggerData and the size
         // measurement that decides whether the workflow data carries the payload inline or only
