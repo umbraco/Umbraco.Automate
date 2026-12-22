@@ -4,7 +4,6 @@ using UmbracoConstants = Umbraco.Cms.Core.Constants;
 using Umbraco.Cms.Core.Actions;
 using Umbraco.Cms.Core.Security;
 using Umbraco.Cms.Core.Services;
-using Umbraco.Cms.Core.Services.OperationStatus;
 using Umbraco.Cms.Core.Web;
 
 namespace Umbraco.Automate.Core.Actions.BuiltIn;
@@ -80,9 +79,7 @@ public sealed class MoveContentAction : ActionBase<MoveContentSettings, MoveCont
             "Automation {AutomationId} / Run {RunId}: Moving content {ContentKey} to parent {TargetParentKey}",
             context.AutomationId, context.RunId, contentKey, targetParentKey?.ToString() ?? "<root>");
 
-        var userKey = _backOfficeSecurityAccessor.BackOfficeSecurity?.CurrentUser?.Key
-            ?? context.ExecutionContext?.ServiceAccountKey
-            ?? throw new InvalidOperationException("No backoffice identity available. Ensure the automation is running within a workspace with a valid service account.");
+        var userKey = BuiltInActionHelpers.GetActingUserKey(_backOfficeSecurityAccessor, context);
 
         // Required when running from the outbox dispatcher, which has no HTTP request
         // scope. The move raises notifications (e.g. webhook delivery) that resolve
@@ -104,7 +101,7 @@ public sealed class MoveContentAction : ActionBase<MoveContentSettings, MoveCont
         }
 
         var status = result.Status;
-        var errorCategory = MapErrorCategory(status);
+        var errorCategory = BuiltInActionHelpers.MapMoveErrorCategory(status);
 
         return ActionResult.Failed(
             new InvalidOperationException($"Failed to move content '{contentKey}': {status}"),
@@ -132,16 +129,4 @@ public sealed class MoveContentAction : ActionBase<MoveContentSettings, MoveCont
         targetParentKey = parsed;
         return true;
     }
-
-    private static StepRunErrorCategory MapErrorCategory(ContentEditingOperationStatus status) => status switch
-    {
-        ContentEditingOperationStatus.NotFound => StepRunErrorCategory.Validation,
-        ContentEditingOperationStatus.InvalidKey => StepRunErrorCategory.Validation,
-        ContentEditingOperationStatus.ParentNotFound => StepRunErrorCategory.Validation,
-        ContentEditingOperationStatus.ParentInvalid => StepRunErrorCategory.Validation,
-        ContentEditingOperationStatus.NotAllowed => StepRunErrorCategory.Validation,
-        ContentEditingOperationStatus.InTrash => StepRunErrorCategory.Validation,
-        ContentEditingOperationStatus.CancelledByNotification => StepRunErrorCategory.Cancelled,
-        _ => StepRunErrorCategory.Unknown,
-    };
 }

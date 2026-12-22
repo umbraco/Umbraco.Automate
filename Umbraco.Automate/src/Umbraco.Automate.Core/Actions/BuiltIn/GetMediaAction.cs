@@ -129,7 +129,7 @@ public sealed class GetMediaAction : ActionBase<GetMediaSettings, GetMediaOutput
             return SuccessWithOutcome(OutcomeNotFound, new GetMediaOutput { MediaKey = mediaKey });
         }
 
-        var culture = NormaliseCulture(settings.Culture, media);
+        var culture = BuiltInActionHelpers.NormaliseCulture(settings.Culture, media);
         var creatorKey = await TryResolveUserKeyAsync(media.CreatorId);
         var writerKey = await TryResolveUserKeyAsync(media.WriterId);
 
@@ -149,18 +149,6 @@ public sealed class GetMediaAction : ActionBase<GetMediaSettings, GetMediaOutput
     {
         var attempt = await _userIdKeyResolver.TryGetAsync(userId);
         return attempt.Success ? attempt.Result : null;
-    }
-
-    private static string? NormaliseCulture(string? requested, IPublishedContent media)
-    {
-        if (!media.ContentType.VariesByCulture())
-        {
-            return null;
-        }
-
-        return !string.IsNullOrWhiteSpace(requested)
-            ? requested
-            : media.Cultures.Keys.FirstOrDefault();
     }
 
     private GetMediaOutput Project(IPublishedContent media, string? culture, Guid? creatorKey, Guid? writerKey)
