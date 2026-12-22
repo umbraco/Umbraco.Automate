@@ -57,6 +57,8 @@ statements) move to a shared helper, so both paths follow one rule. No migration
 - Publishing the completed notification for runs failed this way. Startup recovery doesn't
   publish it, and the takeover doesn't either.
 - A run whose node died before its workflow instance ID was saved to the run.
+- A node that shuts down cleanly in the middle of a step. It hands its leases back while the step
+  may still be running, so another node can still repeat that step.
 
 ## Decisions
 
@@ -68,10 +70,18 @@ statements) move to a shared helper, so both paths follow one rule. No migration
 - 22-12-2026: A step whose run has ended is left alone while a node holds the lease on the run's instance, because a cancelled run's step can still be finishing there (change-build, task 2, agent)
 - 22-12-2026: A run whose workflow finished but whose final status was never saved is marked Failed within about an hour, as startup recovery already does at the next restart (change-build, task 2, agent)
 - 22-12-2026: A finished run with no completion time is aged from its start time (change-build, task 2, agent)
+- 22-12-2026: A node whose clock is ahead by about 20 seconds or more (default settings) takes over, and now fails, runs another node is still executing. Before, it repeated their steps. The LeaseDuration docs now say clocks must agree (change-build, whole-change review, agent)
+- 22-12-2026: A lock taken again on the same node while it is being released keeps being renewed; it used to run out (change-build, whole-change review, agent)
 
 ## Follow-ups
+
+- A clean shutdown in the middle of a step can still make another node repeat it.
+- A node that has never run an automation can't take it over: it logs "is not registered" over and over.
+- Two first triggers of an automation at the same moment can fail with "already registered".
+- Steps waiting for approval stay on the pending approvals list after their run has failed.
 
 ## Log
 
 - Task 1: `5f73aa7d`. Two-node test red before (step ran on both nodes), green after; Integration 390, Unit 3115 passed. Two demo site processes on one SQL Server LocalDB database: before, the survivor repeated the HTTP call 7 s after the kill; after, one call, run Failed, instance Terminated
 - Task 2: `17b49acf`. Integration 419, Unit 3115 passed. Unfixed and fixed sites side by side on SQL Server LocalDB with leftovers planted after startup: the unfixed site left the run and steps Running, the fixed one failed them on the job's first pass, 5 minutes after start
+- Whole-change review: `9bccd520`. Unit 3115, Integration 421 passed. The two-process check and the hourly job were repeated on SQL Server LocalDB with both tasks committed: one call, run Failed, instance Terminated; leftovers cleaned.
