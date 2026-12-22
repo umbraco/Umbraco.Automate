@@ -22,14 +22,14 @@ public sealed class CreateMediaSettings
     public string? ParentKey { get; set; }
 
     /// <summary>
-    /// Gets or sets the media type to create, as a media-type GUID produced by the
-    /// <c>MediaTypePicker</c> property editor. Capped at a single selection.
+    /// Gets or sets the media type to create, as a media-type GUID produced by
+    /// the Automate media type picker, which enforces a required field. Capped at a single selection.
     /// </summary>
     [Field(
         Label = "Media Type",
         Description = "The media type to create.",
         SortOrder = 1,
-        EditorUiAlias = "Umb.PropertyEditorUi.MediaTypePicker",
+        EditorUiAlias = Constants.EditorUiAliases.MediaTypePicker,
         EditorConfig = """[{ "alias": "validationLimit", "value": { "min": 1, "max": 1 } }]""")]
     public string MediaType { get; set; } = string.Empty;
 

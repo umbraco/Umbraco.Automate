@@ -8,6 +8,7 @@ using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Security;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Web;
+using Umbraco.Extensions;
 
 namespace Umbraco.Automate.Core.Actions.BuiltIn;
 
@@ -153,8 +154,11 @@ public sealed class UpdateMediaPropertyAction : ActionBase<UpdateMediaPropertySe
             });
         }
 
-        var culture = NormaliseCulture(settings.Culture, media);
-        var segment = string.IsNullOrWhiteSpace(settings.Segment) ? null : settings.Segment;
+        // The property's own variation decides, not the media type's: an invariant property on a
+        // culture-variant type rejects any culture or segment.
+        var propertyType = media.Properties[settings.PropertyAlias]!.PropertyType;
+        var culture = ResolveCulture(settings.Culture, propertyType, media);
+        var segment = ResolveSegment(settings.Segment, propertyType);
 
         var previousValue = media.GetValue(settings.PropertyAlias, culture, segment);
 
@@ -207,10 +211,9 @@ public sealed class UpdateMediaPropertyAction : ActionBase<UpdateMediaPropertySe
             : description;
     }
 
-    private static string? NormaliseCulture(string? requested, IMedia media)
+    private static string? ResolveCulture(string? requested, IPropertyType propertyType, IMedia media)
     {
-        var variesByCulture = (media.ContentType.Variations & ContentVariation.Culture) != 0;
-        if (!variesByCulture)
+        if (!propertyType.VariesByCulture())
         {
             return null;
         }
@@ -218,6 +221,16 @@ public sealed class UpdateMediaPropertyAction : ActionBase<UpdateMediaPropertySe
         return !string.IsNullOrWhiteSpace(requested)
             ? requested
             : media.AvailableCultures.FirstOrDefault();
+    }
+
+    private static string? ResolveSegment(string? requested, IPropertyType propertyType)
+    {
+        if (!propertyType.VariesBySegment() || string.IsNullOrWhiteSpace(requested))
+        {
+            return null;
+        }
+
+        return requested;
     }
 
     private static StepRunErrorCategory MapErrorCategory(OperationResultType status) => status switch
