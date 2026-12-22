@@ -1,5 +1,6 @@
 using Umbraco.Automate.Core.Automations;
 using Umbraco.Automate.Core.Notifications;
+using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Cms.Core.Events;
 using Umbraco.Cms.Core.Scoping;
 
@@ -16,6 +17,7 @@ internal sealed class WorkspaceGroupService : IWorkspaceGroupService
     private readonly IAutomationRepository _automationRepository;
     private readonly IWorkspaceService _workspaceService;
     private readonly ICoreScopeProvider _scopeProvider;
+    private readonly IAmbientWriteLock _writeLock;
     private readonly IEventMessagesFactory _eventMessagesFactory;
 
     public WorkspaceGroupService(
@@ -24,6 +26,7 @@ internal sealed class WorkspaceGroupService : IWorkspaceGroupService
         IAutomationRepository automationRepository,
         IWorkspaceService workspaceService,
         ICoreScopeProvider scopeProvider,
+        IAmbientWriteLock writeLock,
         IEventMessagesFactory eventMessagesFactory)
     {
         _groupRepository = groupRepository;
@@ -31,6 +34,7 @@ internal sealed class WorkspaceGroupService : IWorkspaceGroupService
         _automationRepository = automationRepository;
         _workspaceService = workspaceService;
         _scopeProvider = scopeProvider;
+        _writeLock = writeLock;
         _eventMessagesFactory = eventMessagesFactory;
     }
 
@@ -55,6 +59,7 @@ internal sealed class WorkspaceGroupService : IWorkspaceGroupService
         await ValidateUniqueNameAsync(group.WorkspaceId, group.ParentId, group.Name, excludeId: null, cancellationToken);
 
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var eventMessages = _eventMessagesFactory.Get();
 
@@ -84,6 +89,7 @@ internal sealed class WorkspaceGroupService : IWorkspaceGroupService
         existing.ParentId = group.ParentId;
 
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var eventMessages = _eventMessagesFactory.Get();
 
@@ -144,6 +150,7 @@ internal sealed class WorkspaceGroupService : IWorkspaceGroupService
         }
 
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var eventMessages = _eventMessagesFactory.Get();
 
