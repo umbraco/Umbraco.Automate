@@ -132,7 +132,20 @@ None so far.
   restarted-numbering test failed against the first version of the check.
 - Review of tasks 1 and 2: passed, after one finding (the check for restarted numbering) was fixed.
 - Acceptance specs `automation.library-element-triggers.spec.ts` :330 and :366 carry no workaround on
-  v18 or v19, so there is nothing to remove. v17 doesn't have the file.
+  v18 or v19, so there is nothing to remove. v17 doesn't have the file. They only hit the bug when
+  another published automation already listens for Element Saved, which is why CI passes.
+- Repro on the v18 demo site (22-12-2026, SQLite, through the Management API, poll interval 8 s so the
+  event is still waiting), same database before and after, so the upgrade ran on a real site too:
+
+  | Case | Runs before | Runs after |
+  | --- | --- | --- |
+  | Element saved, then the automation published | 1 | 0 |
+  | Element saved, then an edit of the published automation published | 1 | 1 |
+  | Element saved, then unpublished and published again | 1 | 0 |
+  | Specs :330 and :366, with another automation on Element Saved | both fail (2 runs, 1 expected) | both pass |
+
+- Whole-branch review: passed. Its suggestions (wording, one assertion, an unused project reference,
+  the known limit above) are in.
 - Task 3: `971440ba`. Five of the nine end-to-end tests and five unit tests fail without the marker being
   set, and pass with it. The nine also pass on SQL Server (LocalDB), run by hand. So does a message
   committed by another connection while the publish transaction is open, with row versioning on and off.
