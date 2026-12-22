@@ -1,5 +1,7 @@
 # Move demo site tooling to WorktreeDevPort 0.4.1
 
+> **Status:** Shipped in #704 into `v18/dev`. Two follow-ups still open (below); the v19 and v17 ports are #709 and #710.
+
 Branch `v18/feature/worktree-dev-port-041`, cut from `v18/dev`. Source: asked in chat
 (Rick: "upgrade in a PR for all three lines"). Ports to `v19/dev` and `v17/dev` follow.
 
