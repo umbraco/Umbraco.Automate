@@ -1,5 +1,7 @@
 # An error in a connection's filter says which connection it is
 
+> **Status:** Shipped in #753 into `v18/dev`. One follow-up still open (below); the v19 and v17 ports are #754 and #755.
+
 Branch `v18/feature/filter-error-names-connection`, cut from `v18/feature/done-connection-filter`
 (#748). Source: tracker issue #734.
 
