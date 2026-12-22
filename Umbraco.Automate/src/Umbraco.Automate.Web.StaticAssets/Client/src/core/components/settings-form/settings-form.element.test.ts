@@ -1,4 +1,4 @@
-import { expect, fixture, html, waitUntil } from "@open-wc/testing";
+import { expect, fixture, html, nextFrame, waitUntil } from "@open-wc/testing";
 import { customElement, html as litHtml, property } from "@umbraco-cms/backoffice/external/lit";
 import { UmbChangeEvent } from "@umbraco-cms/backoffice/event";
 import { umbExtensionsRegistry } from "@umbraco-cms/backoffice/extension-registry";
@@ -310,8 +310,44 @@ describe("ua-settings-form required fields", () => {
             umbProperty.scrollIntoView = (options) => (scrolledTo = options);
 
             await passes();
+            await nextFrame();
 
             expect(scrolledTo).to.deep.equal({ block: "center" });
+        });
+
+        it("scrolls to a field whose editor is a form control with nothing to focus", async () => {
+            const { form, passes } = await renderForm([
+                field("target", { editorUiAlias: ENFORCING_EDITOR_UI_ALIAS }),
+            ]);
+            const umbProperty = form.shadowRoot!.querySelector<HTMLElement>('umb-property[alias="target"]')!;
+            let scrolledTo: unknown;
+            umbProperty.scrollIntoView = (options) => (scrolledTo = options);
+
+            await passes();
+            await nextFrame();
+
+            expect(scrolledTo).to.deep.equal({ block: "center" });
+        });
+
+        it("does not scroll to a field whose editor takes focus after a render", async () => {
+            const { form, passes } = await renderForm([
+                field("target", { editorUiAlias: ENFORCING_EDITOR_UI_ALIAS }),
+            ]);
+            const umbProperty = form.shadowRoot!.querySelector<HTMLElement>('umb-property[alias="target"]')!;
+            const editor = editorFor(form, "target") as EnforcingEditorElement;
+            const input = editor.shadowRoot!.appendChild(document.createElement("input"));
+            // uui-input waits for its own render before it focuses.
+            editor.focusFirstInvalidElement = async () => {
+                await editor.updateComplete;
+                input.focus();
+            };
+            let scrolled = false;
+            umbProperty.scrollIntoView = () => (scrolled = true);
+
+            await passes();
+            await nextFrame();
+
+            expect(scrolled).to.equal(false);
         });
     });
 
