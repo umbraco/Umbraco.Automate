@@ -1,4 +1,5 @@
 using Umbraco.Automate.Core.Notifications;
+using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Versioning;
 using Umbraco.Cms.Core.Events;
 using Umbraco.Cms.Core.Models.Membership;
@@ -19,6 +20,7 @@ internal sealed class WorkspaceService : IWorkspaceService
     private readonly IWorkspaceGroupRepository _groupRepository;
     private readonly IEntityVersionService _versionService;
     private readonly ICoreScopeProvider _scopeProvider;
+    private readonly IAmbientWriteLock _writeLock;
     private readonly IEventMessagesFactory _eventMessagesFactory;
     private readonly IUserService _userService;
 
@@ -27,6 +29,7 @@ internal sealed class WorkspaceService : IWorkspaceService
         IWorkspaceGroupRepository groupRepository,
         IEntityVersionService versionService,
         ICoreScopeProvider scopeProvider,
+        IAmbientWriteLock writeLock,
         IEventMessagesFactory eventMessagesFactory,
         IUserService userService)
     {
@@ -34,6 +37,7 @@ internal sealed class WorkspaceService : IWorkspaceService
         _groupRepository = groupRepository;
         _versionService = versionService;
         _scopeProvider = scopeProvider;
+        _writeLock = writeLock;
         _eventMessagesFactory = eventMessagesFactory;
         _userService = userService;
     }
@@ -65,6 +69,7 @@ internal sealed class WorkspaceService : IWorkspaceService
         await ValidateServiceAccountAsync(workspace);
 
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var eventMessages = _eventMessagesFactory.Get();
 
@@ -89,6 +94,7 @@ internal sealed class WorkspaceService : IWorkspaceService
         await ValidateServiceAccountAsync(workspace);
 
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var eventMessages = _eventMessagesFactory.Get();
 
@@ -111,6 +117,7 @@ internal sealed class WorkspaceService : IWorkspaceService
     public async Task<bool> DeleteWorkspaceAsync(Guid id, CancellationToken cancellationToken = default)
     {
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var workspace = await _workspaceRepository.GetAsync(id, cancellationToken);
         if (workspace is null)

@@ -7,6 +7,7 @@ using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Connections;
 using Umbraco.Automate.Core.ControlFlow;
 using Umbraco.Automate.Core.Notifications;
+using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Security;
 using Umbraco.Automate.Core.Settings;
@@ -45,6 +46,7 @@ internal sealed class AutomationService : IAutomationService
     private readonly IConnectionService _connectionService;
     private readonly IWorkspaceServiceAccountResolver _serviceAccountResolver;
     private readonly ICoreScopeProvider _scopeProvider;
+    private readonly IAmbientWriteLock _writeLock;
     private readonly IEventMessagesFactory _eventMessagesFactory;
     private readonly ActionCollection _actions;
     private readonly TriggerCollection _triggers;
@@ -62,6 +64,7 @@ internal sealed class AutomationService : IAutomationService
         IConnectionService connectionService,
         IWorkspaceServiceAccountResolver serviceAccountResolver,
         ICoreScopeProvider scopeProvider,
+        IAmbientWriteLock writeLock,
         IEventMessagesFactory eventMessagesFactory,
         ActionCollection actions,
         TriggerCollection triggers,
@@ -78,6 +81,7 @@ internal sealed class AutomationService : IAutomationService
         _connectionService = connectionService;
         _serviceAccountResolver = serviceAccountResolver;
         _scopeProvider = scopeProvider;
+        _writeLock = writeLock;
         _eventMessagesFactory = eventMessagesFactory;
         _actions = actions;
         _triggers = triggers;
@@ -120,6 +124,7 @@ internal sealed class AutomationService : IAutomationService
         await ValidateForSaveAsync(automation, cancellationToken);
 
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var eventMessages = _eventMessagesFactory.Get();
 
@@ -145,6 +150,7 @@ internal sealed class AutomationService : IAutomationService
         await ValidateForSaveAsync(automation, cancellationToken);
 
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var eventMessages = _eventMessagesFactory.Get();
 
@@ -167,6 +173,7 @@ internal sealed class AutomationService : IAutomationService
     public async Task<Automation> PublishAutomationAsync(Guid id, Guid? userId = null, CancellationToken cancellationToken = default)
     {
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var automation = await _automationRepository.GetAsync(id, cancellationToken)
             ?? throw new InvalidOperationException($"Automation '{id}' not found.");
@@ -668,6 +675,7 @@ internal sealed class AutomationService : IAutomationService
     public async Task<Automation> UnpublishAutomationAsync(Guid id, Guid? userId = null, CancellationToken cancellationToken = default)
     {
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var automation = await _automationRepository.GetAsync(id, cancellationToken)
             ?? throw new InvalidOperationException($"Automation '{id}' not found.");
@@ -700,6 +708,7 @@ internal sealed class AutomationService : IAutomationService
     public async Task<bool> DeleteAutomationAsync(Guid id, CancellationToken cancellationToken = default)
     {
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var automation = await _automationRepository.GetAsync(id, cancellationToken);
         if (automation is null)

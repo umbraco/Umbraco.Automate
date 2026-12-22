@@ -1,5 +1,6 @@
 using System.Data;
 using Umbraco.Automate.Core.Notifications;
+using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Versioning;
 using Umbraco.Automate.Core.Workspaces;
 using Umbraco.Cms.Core.Events;
@@ -40,6 +41,7 @@ public class WorkspaceServiceTests
             Mock.Of<IWorkspaceGroupRepository>(),
             Mock.Of<IEntityVersionService>(),
             _scopeProvider.Object,
+            Mock.Of<IAmbientWriteLock>(),
             Mock.Of<IEventMessagesFactory>(),
             _userService.Object);
     }
