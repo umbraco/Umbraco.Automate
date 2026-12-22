@@ -129,7 +129,14 @@ internal sealed class AutomationRunService : IAutomationRunService
             return RunLifecycleResult.NoWorkflowInstance;
         }
 
-        await _workflowHost.SuspendWorkflow(run.WorkflowInstanceId);
+        // A refusal can mean the call itself took over an abandoned lease, which fails the run. Saving
+        // the copy read above would then bring the run back as Suspended.
+        if (!await _workflowHost.SuspendWorkflow(run.WorkflowInstanceId)
+            && (await _runRepository.GetAsync(runId, cancellationToken))?.Status is not AutomationRunStatus.Running)
+        {
+            _logger.LogWarning("Cannot suspend run {RunId}: it ended while being suspended", runId);
+            return RunLifecycleResult.InvalidState;
+        }
 
         run.Status = AutomationRunStatus.Suspended;
         await _runRepository.SaveAsync(run, cancellationToken);
