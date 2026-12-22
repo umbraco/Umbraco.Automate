@@ -90,12 +90,11 @@ export class UaSettingsFormElement extends UmbLitElement {
 
     /**
      * One validator per visible required field, keyed by field. The `mandatory` flag on
-     * `umb-property` only reaches editors that implement it, and the Document Type, Media Type
-     * and Media pickers don't, so without these an empty required pick passes the dialog's
-     * validation. For editors that do honour `mandatory` the validator reports the same state.
-     * Empty means undefined, null or "" (an emptied picker emits undefined; "" is the stored
-     * default); an empty list is valid,
-     * as it is on the server.
+     * `umb-property` only reaches editors that implement it, and the CMS's own Document Type,
+     * Media Type and Media Entity pickers don't, so without these an empty required pick passes
+     * the dialog's validation. For editors that do honour `mandatory` the validator reports the
+     * same state. Empty means undefined, null or "" (an emptied picker emits undefined; "" is
+     * the stored default); an empty list is valid, as it is on the server.
      */
     #requiredValidators = new Map<string, UaRequiredFieldValidator>();
     /** The values as they were when the form last loaded them; never updated by user edits. */
@@ -166,11 +165,31 @@ export class UaSettingsFormElement extends UmbLitElement {
         for (const key of required) {
             let validator = this.#requiredValidators.get(key);
             if (!validator) {
-                validator = new UaRequiredFieldValidator(this, `$.${key}`);
+                validator = new UaRequiredFieldValidator(this, `$.${key}`, () => this.#focusField(key));
                 this.#requiredValidators.set(key, validator);
             }
             validator.value = this._currentValues[key];
         }
+    }
+
+    /** Does for a required field what umb-property's own validator does for a form control. */
+    #focusField(key: string) {
+        const property = this.renderRoot.querySelector<HTMLElement>(`umb-property[alias="${CSS.escape(key)}"]`);
+        if (!property) return;
+
+        const editor = property.shadowRoot?.querySelector("#editor")?.lastElementChild as
+            | (Element & { focusFirstInvalidElement?: () => void })
+            | null
+            | undefined;
+        editor?.focusFirstInvalidElement?.();
+
+        // An editor can have the method and nothing in it to focus: the pickers and the code editor.
+        // Others focus after a render, so look a frame later.
+        requestAnimationFrame(() => {
+            if (!property.matches(":focus-within")) {
+                property.scrollIntoView({ block: "center" });
+            }
+        });
     }
 
     #populatePropertyValues() {

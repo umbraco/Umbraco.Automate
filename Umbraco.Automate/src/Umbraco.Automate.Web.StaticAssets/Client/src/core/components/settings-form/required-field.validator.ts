@@ -19,12 +19,19 @@ export class UaRequiredFieldValidator extends UmbControllerBase implements UmbVa
     #validationMode = false;
     #dataPath: string;
     #value?: unknown;
+    #focusField: () => void;
+    // An editor's message can have the same type, path and text as ours (a required toggle that
+    // is off), so ours is told apart by its key. The key comes from the path, so the validator of
+    // a rebuilt form (after a tab switch) can remove the message an earlier one left behind.
+    #messageKey: string;
 
     isValid = false;
 
-    constructor(host: UmbControllerHost, dataPath: string) {
+    constructor(host: UmbControllerHost, dataPath: string, focusField: () => void) {
         super(host);
         this.#dataPath = dataPath;
+        this.#messageKey = `ua-required:${dataPath}`;
+        this.#focusField = focusField;
 
         this.consumeContext(UMB_VALIDATION_CONTEXT, (context) => {
             if (this.#context === context) return;
@@ -47,9 +54,15 @@ export class UaRequiredFieldValidator extends UmbControllerBase implements UmbVa
         if (!this.#context) return;
 
         if (this.isValid) {
-            this.#context.messages.removeMessagesByTypeAndPath("client", this.#dataPath);
+            // Only ours: an editor that is invalid for another reason doesn't add its message again.
+            this.#context.messages.removeMessageByKeys([this.#messageKey]);
         } else {
-            this.#context.messages.addMessage("client", this.#dataPath, UMB_VALIDATION_EMPTY_LOCALIZATION_KEY);
+            this.#context.messages.addMessage(
+                "client",
+                this.#dataPath,
+                UMB_VALIDATION_EMPTY_LOCALIZATION_KEY,
+                this.#messageKey,
+            );
         }
     }
 
@@ -63,12 +76,15 @@ export class UaRequiredFieldValidator extends UmbControllerBase implements UmbVa
         this.#validationMode = false;
     }
 
-    focusFirstInvalidElement(): void {}
+    // The context only focuses its first invalid validator, so this one has to lead to the field.
+    focusFirstInvalidElement(): void {
+        this.#focusField();
+    }
 
     override destroy(): void {
-        if (!this.isValid && this.#validationMode) {
-            this.#context?.messages.removeMessagesByTypeAndPath("client", this.#dataPath);
-        }
+        // The field is gone, so the editor's messages go too: it leaves them behind, and they
+        // would block the save with nothing on screen.
+        this.#context?.messages.removeMessagesByTypeAndPath("client", this.#dataPath);
         this.#context?.removeValidator(this);
         this.#context = undefined;
         super.destroy();
