@@ -130,6 +130,79 @@ public class WorkflowLockProviderTests
     }
 
     [Fact]
+    public async Task ReleaseLock_StopsRenewingTheReleasedLock()
+    {
+        var store = new Mock<IWorkflowLockStore>();
+        store.Setup(s => s.TryAcquireAsync(
+                It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var provider = CreateProvider(
+            store,
+            new FakeTimeProvider(DateTimeOffset.UtcNow),
+            new WorkflowLockOptions { RenewalInterval = TimeSpan.FromMilliseconds(30) });
+
+        await provider.AcquireLock("released", CancellationToken.None);
+        await provider.AcquireLock("kept", CancellationToken.None);
+        await provider.ReleaseLock("released");
+
+        (await FirstRenewalAsync(provider, store)).ShouldBe(["kept"]);
+    }
+
+    [Fact]
+    public async Task ReleaseLock_LockAcquiredAgainWhileReleasing_KeepsRenewingTheNewLease()
+    {
+        var store = new Mock<IWorkflowLockStore>();
+        store.Setup(s => s.TryAcquireAsync(
+                It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var provider = CreateProvider(
+            store,
+            new FakeTimeProvider(DateTimeOffset.UtcNow),
+            new WorkflowLockOptions { RenewalInterval = TimeSpan.FromMilliseconds(30) });
+
+        // Another worker on this node takes the lock once the row is free, before the release returns.
+        var reacquired = false;
+        store.Setup(s => s.ReleaseAsync("lock-1", It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                if (!reacquired)
+                {
+                    reacquired = true;
+                    await provider.AcquireLock("lock-1", CancellationToken.None);
+                }
+            });
+
+        await provider.AcquireLock("lock-1", CancellationToken.None);
+        await provider.ReleaseLock("lock-1");
+
+        reacquired.ShouldBeTrue();
+        (await FirstRenewalAsync(provider, store)).ShouldBe(["lock-1"]);
+    }
+
+    /// <summary>Runs the provider until it renews, and returns the IDs of that renewal.</summary>
+    private static async Task<IReadOnlyCollection<string>?> FirstRenewalAsync(
+        WorkflowLockProvider provider, Mock<IWorkflowLockStore> store)
+    {
+        var renewal = new TaskCompletionSource<IReadOnlyCollection<string>>();
+        store.Setup(s => s.RenewAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyCollection<string>, Guid, DateTime, CancellationToken>((ids, _, _, _) => renewal.TrySetResult(ids))
+            .Returns(Task.CompletedTask);
+
+        await provider.Start();
+        try
+        {
+            // Real time: PeriodicTimer isn't driven by the fake TimeProvider.
+            return await Task.WhenAny(renewal.Task, Task.Delay(TimeSpan.FromSeconds(5))) == renewal.Task
+                ? await renewal.Task
+                : null;
+        }
+        finally
+        {
+            await provider.Stop();
+        }
+    }
+
+    [Fact]
     public async Task Start_PeriodicallyRenews_OnlyIdsCurrentlyOwned()
     {
         var timeProvider = new FakeTimeProvider(DateTimeOffset.UtcNow);

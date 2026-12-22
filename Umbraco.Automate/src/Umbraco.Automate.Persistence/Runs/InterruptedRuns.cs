@@ -169,8 +169,8 @@ internal static class InterruptedRuns
         CancellationToken cancellationToken)
     {
         // Terminate the engine instances first: if a later update fails, the worst case is a run
-        // that still reads Running over a stopped instance — which the next startup recovers —
-        // rather than a Failed run whose instance the engine is about to resume.
+        // that still reads Running over a stopped instance — which the hourly clean-up or the next
+        // startup recovers — rather than a Failed run whose instance the engine is about to resume.
         var terminatedInstances = 0;
 
         if (instanceIds.Count > 0)

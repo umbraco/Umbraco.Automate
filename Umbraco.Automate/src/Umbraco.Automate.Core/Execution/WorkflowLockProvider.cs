@@ -25,7 +25,10 @@ internal sealed class WorkflowLockProvider : IDistributedLockProvider
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<WorkflowLockProvider> _logger;
     private readonly Guid _ownerToken = Guid.NewGuid();
-    private readonly ConcurrentDictionary<string, byte> _owned = new();
+
+    // The value identifies the acquisition, so a release only forgets the one it released.
+    private readonly ConcurrentDictionary<string, long> _owned = new();
+    private long _acquisitions;
 
     private CancellationTokenSource? _renewalCts;
     private Task? _renewalLoop;
@@ -55,7 +58,7 @@ internal sealed class WorkflowLockProvider : IDistributedLockProvider
         var acquired = await _store.TryAcquireAsync(Id, _ownerToken, now, expiresUtc, cancellationToken);
         if (acquired)
         {
-            _owned[Id] = 0;
+            _owned[Id] = Interlocked.Increment(ref _acquisitions);
         }
 
         return acquired;
@@ -63,8 +66,16 @@ internal sealed class WorkflowLockProvider : IDistributedLockProvider
 
     public async Task ReleaseLock(string Id)
     {
+        // Read before the row is freed: another worker may acquire the lock before the release returns,
+        // and its lease must go on being renewed.
+        var isOwned = _owned.TryGetValue(Id, out var acquisition);
+
         await _store.ReleaseAsync(Id, _ownerToken, CancellationToken.None);
-        _owned.TryRemove(Id, out _);
+
+        if (isOwned)
+        {
+            _owned.TryRemove(KeyValuePair.Create(Id, acquisition));
+        }
     }
 
     public Task Start()
