@@ -25,9 +25,9 @@ internal interface IWorkflowLockStore
     Task ReleaseAsync(string lockId, Guid ownerToken, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Pushes the expiry forward to <paramref name="expiresUtc"/> for every id in
-    /// <paramref name="lockIds"/> still held by <paramref name="ownerToken"/>, so an in-use lease
-    /// doesn't lapse mid-step.
+    /// Moves the expiry to <paramref name="expiresUtc"/> for every id in
+    /// <paramref name="lockIds"/> still held by <paramref name="ownerToken"/>: forward so an in-use
+    /// lease doesn't lapse mid-step, or to now for one its owner abandons.
     /// </summary>
     Task RenewAsync(
         IReadOnlyCollection<string> lockIds, Guid ownerToken, DateTime expiresUtc, CancellationToken cancellationToken);

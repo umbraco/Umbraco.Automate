@@ -21,6 +21,7 @@ internal sealed class DefinitionBuildingWorkflowExecutor : IWorkflowExecutor
     private readonly IWorkflowRegistry _registry;
     private readonly IServiceProvider _serviceProvider;
     private readonly TimeProvider _timeProvider;
+    private readonly WorkflowEngineShutdown _shutdown;
     private readonly ILogger<DefinitionBuildingWorkflowExecutor> _logger;
     private readonly TimeSpan _retryInterval;
 
@@ -33,12 +34,14 @@ internal sealed class DefinitionBuildingWorkflowExecutor : IWorkflowExecutor
         IServiceProvider serviceProvider,
         IOptions<ExecutionOptions> executionOptions,
         TimeProvider timeProvider,
+        WorkflowEngineShutdown shutdown,
         ILogger<DefinitionBuildingWorkflowExecutor> logger)
     {
         Inner = inner;
         _registry = registry;
         _serviceProvider = serviceProvider;
         _timeProvider = timeProvider;
+        _shutdown = shutdown;
         _logger = logger;
 
         var options = executionOptions.Value;
@@ -64,6 +67,10 @@ internal sealed class DefinitionBuildingWorkflowExecutor : IWorkflowExecutor
             return Postpone(workflow);
         }
 
+        // Building stops when the server starts shutting down. No step is running yet, and a pass still
+        // going when the time for running steps is up has its run marked as failed.
+        using var building = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Begun);
+
         WorkflowDefinitionRegistration registration;
         try
         {
@@ -71,9 +78,9 @@ internal sealed class DefinitionBuildingWorkflowExecutor : IWorkflowExecutor
             // depend on IWorkflowHost, which depends on this executor.
             var registrar = _serviceProvider.GetRequiredService<WorkflowDefinitionRegistrar>();
             registration = await registrar.TryRegisterAsync(
-                workflowId, workflow.Version, requireStepTypes: true, cancellationToken);
+                workflowId, workflow.Version, requireStepTypes: true, building.Token);
         }
-        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        catch (Exception) when (building.IsCancellationRequested)
         {
             // Left as it was, so it goes back in the queue. Throwing makes WorkflowCore persist without a result.
             return new WorkflowExecutorResult();
