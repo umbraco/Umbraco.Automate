@@ -339,6 +339,21 @@ public class AutomationExecutorTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_StartsTheWorkflow_WhenAnotherStartRegisteredItFirst()
+    {
+        // Two starts at the same moment both find nothing registered, and WorkflowCore refuses the second.
+        _workflowRegistry.SetupSequence(r => r.GetDefinition(It.IsAny<string>(), It.IsAny<int?>()))
+            .Returns((WorkflowDefinition?)null)
+            .Returns(new WorkflowDefinition());
+        _workflowRegistry.Setup(r => r.RegisterWorkflow(It.IsAny<WorkflowDefinition>()))
+            .Throws(new InvalidOperationException("Workflow is already registered"));
+
+        var runId = await _executor.ExecuteAsync(CreateAutomation("testAction"), "user", null, null, CancellationToken.None);
+
+        _runRepo.Verify(r => r.SetWorkflowInstanceIdAsync(runId, "instance-1", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_FailsTheRun_WhenTheWorkflowCannotBeStarted()
     {
         var saves = CaptureSaves();
