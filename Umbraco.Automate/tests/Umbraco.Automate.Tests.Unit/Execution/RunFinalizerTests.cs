@@ -190,6 +190,32 @@ public class RunFinalizerTests
     }
 
     [Fact]
+    public async Task Terminated_CancelsStepsWaitingForInput()
+    {
+        // An approval in one branch must not stay on the pending approvals list after a step in
+        // another branch ended the run.
+        var run = BuildRun(AutomationRunStatus.Suspended);
+        var waiting = new StepRun
+        {
+            Id = Guid.NewGuid(),
+            RunId = run.Id,
+            StepId = Guid.NewGuid(),
+            ActionAlias = "umbracoAutomate.requestApproval",
+            Status = StepRunStatus.WaitingForInput,
+            StartedUtc = DateTime.UtcNow,
+        };
+        run.StepRuns.Add(waiting);
+        _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(run);
+
+        await _finalizer.TryFinalizeAsync(BuildWorkflow(WorkflowStatus.Terminated, Guid.NewGuid()), CancellationToken.None);
+
+        waiting.Status.ShouldBe(StepRunStatus.Cancelled);
+        waiting.CompletedUtc.ShouldBe(run.CompletedUtc);
+        _runRepo.Verify(r => r.UpdateStepRunAsync(waiting, It.IsAny<CancellationToken>()), Times.Once);
+        run.Error.ShouldBe("Workflow terminated");
+    }
+
+    [Fact]
     public async Task Terminated_FallsBackWhenTheFailedStepHasNoError()
     {
         var run = BuildRun(AutomationRunStatus.Running);

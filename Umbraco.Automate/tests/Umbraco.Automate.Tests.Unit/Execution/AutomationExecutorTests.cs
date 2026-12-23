@@ -379,13 +379,16 @@ public class AutomationExecutorTests
     public async Task ExecuteAsync_LeavesTheRunRunning_WhenTheQueueIsFull()
     {
         var saved = CaptureSavedRuns();
-        StartWorkflowThrows(new OutboxBackpressureException(10, 10));
+        StartWorkflowThrows(new WorkflowNotQueuedException("instance-1", new OutboxBackpressureException(10, 10)));
 
         var runId = await _executor.ExecuteAsync(CreateAutomation("testAction"), "user", null, null, CancellationToken.None);
 
         var run = saved.ShouldHaveSingleItem();
         run.Id.ShouldBe(runId);
         run.Status.ShouldBe(AutomationRunStatus.Running);
+
+        // Without it the run can't be suspended or terminated once it goes ahead.
+        _runRepo.Verify(r => r.SetWorkflowInstanceIdAsync(runId, "instance-1", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

@@ -118,6 +118,17 @@ internal sealed class RunFinalizer
             await _runRepository.UpdateStepRunAsync(stepRun, cancellationToken);
         }
 
+        // A step in another branch can end the run while this one waits for input. Nobody can answer
+        // it any more, so cancel it, or it stays on the pending approvals list.
+        foreach (var stepRun in run.StepRuns.Where(sr => sr.Status == StepRunStatus.WaitingForInput))
+        {
+            stepRun.Status = StepRunStatus.Cancelled;
+            stepRun.CompletedUtc = now;
+            stepRun.Duration = stepRun.CompletedUtc - stepRun.StartedUtc;
+            stepRun.Error = "Step was awaiting input when the run ended";
+            await _runRepository.UpdateStepRunAsync(stepRun, cancellationToken);
+        }
+
         var hasFailedStep = run.StepRuns.Any(sr => sr.Status == StepRunStatus.Failed);
         var hasRejectedStep = run.StepRuns.Any(sr => sr.Status == StepRunStatus.Rejected);
 
