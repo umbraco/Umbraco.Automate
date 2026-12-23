@@ -235,23 +235,35 @@ public class AutomationRunServiceTests
 
         result.ShouldBe(RunLifecycleResult.Success);
         _workflowHost.Verify(h => h.SuspendWorkflow("instance-1"), Times.Once);
-        run.Status.ShouldBe(AutomationRunStatus.Suspended);
-        _runRepo.Verify(r => r.SaveAsync(run, It.IsAny<CancellationToken>()), Times.Once);
+        ShouldHaveWritten(new StatusUpdate(AutomationRunStatus.Running, AutomationRunStatus.Suspended, null));
     }
 
     [Fact]
-    public async Task SuspendRun_RunEndedWhileTheEngineDeclined_ReturnsInvalidStateAndSavesNothing()
+    public async Task SuspendRun_EngineSuspendsTheWorkflow_LeavesTheRunToRunFinalizer()
+    {
+        // Writing the status here as well could undo a resume that came straight after.
+        _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BuildRun(AutomationRunStatus.Running));
+        _workflowHost.Setup(h => h.SuspendWorkflow("instance-1")).ReturnsAsync(true);
+
+        var result = await _service.SuspendRunAsync(Guid.NewGuid());
+
+        result.ShouldBe(RunLifecycleResult.Success);
+        ShouldHaveWritten();
+    }
+
+    [Fact]
+    public async Task SuspendRun_RunEndedWhileTheEngineDeclined_ReturnsInvalidState()
     {
         // The suspend call can itself take over an abandoned lease, which fails the run.
-        _runRepo.SetupSequence(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BuildRun(AutomationRunStatus.Running))
-            .ReturnsAsync(BuildRun(AutomationRunStatus.Failed));
+        GivenStatusChangedMeanwhile();
+        _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BuildRun(AutomationRunStatus.Running));
         _workflowHost.Setup(h => h.SuspendWorkflow("instance-1")).ReturnsAsync(false);
 
         var result = await _service.SuspendRunAsync(Guid.NewGuid());
 
         result.ShouldBe(RunLifecycleResult.InvalidState);
-        _runRepo.Verify(r => r.SaveAsync(It.IsAny<AutomationRun>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // --- Resume ---
@@ -481,6 +493,28 @@ public class AutomationRunServiceTests
     }
 
     [Fact]
+    public async Task TerminateRun_RunEndedMeanwhile_ReturnsInvalidStateAndTouchesNothingElse()
+    {
+        GivenStatusChangedMeanwhile();
+        var run = BuildRun(AutomationRunStatus.Running);
+        run.StepRuns.Add(new StepRun
+        {
+            Id = Guid.NewGuid(),
+            RunId = run.Id,
+            StepId = Guid.NewGuid(),
+            ActionAlias = "Umbraco.Automate.RequestApproval",
+            Status = StepRunStatus.WaitingForInput,
+        });
+        _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(run);
+
+        var result = await _service.TerminateRunAsync(Guid.NewGuid());
+
+        result.ShouldBe(RunLifecycleResult.InvalidState);
+        _runRepo.Verify(r => r.UpdateStepRunAsync(It.IsAny<StepRun>(), It.IsAny<CancellationToken>()), Times.Never);
+        _workflowHost.Verify(h => h.TerminateWorkflow(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
     public async Task TerminateRun_WritesCancelledBeforeCallingWorkflowHost()
     {
         // If we called TerminateWorkflow first, RunFinalizer would observe the run as
@@ -492,9 +526,9 @@ public class AutomationRunServiceTests
 
         var callOrder = new List<string>();
         _runRepo
-            .Setup(r => r.SaveAsync(It.IsAny<AutomationRun>(), It.IsAny<CancellationToken>()))
-            .Callback<AutomationRun, CancellationToken>((r, _) => callOrder.Add($"save:{r.Status}"))
-            .ReturnsAsync(run);
+            .Setup(r => r.TryUpdateStatusAsync(It.IsAny<AutomationRun>(), It.IsAny<IReadOnlyCollection<AutomationRunStatus>>(), It.IsAny<CancellationToken>()))
+            .Callback((AutomationRun r, IReadOnlyCollection<AutomationRunStatus> _, CancellationToken _) => callOrder.Add($"save:{r.Status}"))
+            .ReturnsAsync(true);
         _workflowHost
             .Setup(h => h.TerminateWorkflow(It.IsAny<string>()))
             .Callback<string>(_ => callOrder.Add("terminate"))
