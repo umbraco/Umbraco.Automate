@@ -11,7 +11,9 @@ public sealed class WorkflowLockOptions
     /// <summary>
     /// How long an acquired lease is valid before another node may steal it. Bounds how long a
     /// crashed holder can block other nodes from processing the same workflow instance, and how long
-    /// a starting node waits for another node's heartbeat before treating that node as gone.
+    /// a starting node waits for another node's heartbeat before treating that node as gone. A run whose
+    /// lease ran out is marked failed when another node takes it over, so node clocks must agree to
+    /// well within this duration.
     /// </summary>
     public TimeSpan LeaseDuration { get; set; } = TimeSpan.FromSeconds(30);
 
