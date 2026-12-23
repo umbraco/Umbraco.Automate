@@ -180,7 +180,14 @@ internal sealed class AutomationExecutor : IAutomationExecutor
         if (existing is null)
         {
             var definition = _compiler.Compile(automation, workflowId);
-            _workflowRegistry.RegisterWorkflow(definition);
+            try
+            {
+                _workflowRegistry.RegisterWorkflow(definition);
+            }
+            catch (InvalidOperationException) when (_workflowRegistry.GetDefinition(workflowId) is not null)
+            {
+                // Another start of the same version registered it since the check above. Use that one.
+            }
         }
 
         // Start the workflow with our data. Trigger output starts out inline so the trigger-edge

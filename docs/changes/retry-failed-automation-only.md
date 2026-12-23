@@ -116,6 +116,7 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 22-12-2026: Whether an automation already has a retry is looked up for every event that isn't aimed at one automation, one indexed query each, because a second delivery can't be told from a first (change-build, task 2, agent)
 - 22-12-2026: Accepted: two servers that handle the same message at the same moment can both write a retry for the failed automation, because the key's index isn't unique. It takes a delivery longer than the 5 minutes after which a claim counts as abandoned (change-build, task 2, agent)
 - 22-12-2026: The webhook's 503 is logged as an error, and an unauthenticated caller can tell from it that a webhook automation has that ID, as it could from the 500 (change-build, task 3, agent)
+- 23-12-2026: Two starts of the same version at the same moment both compiled it, and the second one threw "already registered". With errors no longer retried, that would have lost the event, so the second start now uses the definition the first one registered (review of the PR, agent)
 
 ## Follow-ups
 
@@ -134,4 +135,5 @@ Demo site: https://127.0.0.1:44306, `dotnet run --launch-profile DemoSite` in `d
 - Task 2: `0ef2a030`. 16 unit and 7 integration tests failed before the fix. The integration tests also pass on SQL Server (LocalDB), run by hand. Review: PASS.
 - Task 3: `90ef1a23`. 5 controller tests and 1 integration test failed before the fix. Review: PASS.
 - After the fix, on the demo site, the same steps: both good automations ran once, and the broken one's own message was dead-lettered after 3 attempts. With the For Each step there is one Failed run that names the missing key, and no retry. The webhook answers 503 without the reason, Run now 400 with it, and Run now and replay 409 for the missing workspace.
+- Review of the PR: two starts at once no longer fail the second run. The new unit test failed before the fix.
 - Final source: unit 3192 and integration 396 pass
