@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Headers;
 using System.Reflection;
 using Umbraco.Automate.Core.Connections;
 using Umbraco.Automate.OpenIddict.Credentials;
@@ -94,6 +96,86 @@ public abstract class OAuthConnectionTypeBase<TSettings> : ConnectionTypeBase<TS
         return ConnectionValidationResult.Success(
             $"{ProviderName} access token is valid.");
     }
+
+    /// <summary>
+    /// Sends a request to the external service with the credential's access token as the bearer token. When
+    /// the service rejects the token (see <see cref="IsAccessTokenRejectedAsync"/>), the token is refreshed
+    /// once and the request is sent once more, so a token that stopped working before its known expiry, or
+    /// that has none, doesn't need the account authenticated again.
+    /// </summary>
+    /// <param name="credentialsId">The credential ID from the connection settings.</param>
+    /// <param name="httpClient">The client to send with. It must not set its own <c>Authorization</c> header.</param>
+    /// <param name="createRequest">
+    /// Builds the request. Called once per attempt, and must return a new request with new content each
+    /// time, because a request that was sent can't be sent again. Any <c>Authorization</c> header is replaced.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// The service's response, which the caller disposes. It is the original rejection when the token could
+    /// not be refreshed. Null when there is no valid access token to send, in which case nothing was sent
+    /// and the account must be authenticated again.
+    /// </returns>
+    public async Task<HttpResponseMessage?> SendWithAccessTokenAsync(
+        Guid credentialsId,
+        HttpClient httpClient,
+        Func<HttpRequestMessage> createRequest,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(httpClient);
+        ArgumentNullException.ThrowIfNull(createRequest);
+
+        var accessToken = await CredentialsService.GetValidAccessTokenAsync(credentialsId, cancellationToken);
+        if (string.IsNullOrEmpty(accessToken))
+        {
+            return null;
+        }
+
+        var response = await SendAsync(accessToken);
+        string? newAccessToken;
+        try
+        {
+            if (!await IsAccessTokenRejectedAsync(response, cancellationToken))
+            {
+                return response;
+            }
+
+            newAccessToken = await CredentialsService.RefreshAccessTokenAsync(credentialsId, accessToken, cancellationToken);
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+
+        if (string.IsNullOrEmpty(newAccessToken))
+        {
+            return response;
+        }
+
+        response.Dispose();
+        return await SendAsync(newAccessToken);
+
+        async Task<HttpResponseMessage> SendAsync(string token)
+        {
+            using var request = createRequest();
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return await httpClient.SendAsync(request, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Decides whether a response means the service rejected the access token, and a new one could help.
+    /// Defaults to HTTP 401. Override it for a service that reports a rejected token another way, such as an
+    /// error code in the body. Return false for a rejection that a refresh can't fix.
+    /// </summary>
+    /// <param name="response">
+    /// The response. The caller of <see cref="SendWithAccessTokenAsync"/> reads it afterwards, so read the
+    /// body with <see cref="HttpContent.ReadAsStringAsync(CancellationToken)"/>, which can be repeated, and
+    /// not as a stream.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    protected virtual ValueTask<bool> IsAccessTokenRejectedAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+        => ValueTask.FromResult(response.StatusCode == HttpStatusCode.Unauthorized);
 
     /// <summary>
     /// Reads the <c>OAuthCredentialsId</c> property off the settings POCO by convention.

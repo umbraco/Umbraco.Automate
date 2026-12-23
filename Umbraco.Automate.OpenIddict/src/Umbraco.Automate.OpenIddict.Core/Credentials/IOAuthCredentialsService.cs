@@ -42,4 +42,31 @@ public interface IOAuthCredentialsService
     /// Returns null if the credentials don't exist or the token cannot be refreshed.
     /// </summary>
     Task<string?> GetValidAccessTokenAsync(Guid credentialsId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets a new access token after the external service rejected the current one, whatever its stored
+    /// expiry says. Connection types usually don't call this themselves: see
+    /// <c>OAuthConnectionTypeBase.SendWithAccessTokenAsync</c>.
+    /// </summary>
+    /// <param name="credentialsId">The credential ID.</param>
+    /// <param name="rejectedAccessToken">
+    /// The access token the service rejected. The credentials are only refreshed while this is still the
+    /// stored token. If another caller has renewed them in the meantime, the new token is returned as is.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Stops this caller waiting. A refresh that has started still completes and is stored, because the
+    /// service may already have used up the refresh token.
+    /// </param>
+    /// <returns>
+    /// The new access token, or null if there is none: the credentials don't exist, they have no refresh
+    /// token, the refresh failed, or the rejected token is the
+    /// <see cref="OAuthCredentials.UserAccessToken"/>, which can't be refreshed.
+    /// </returns>
+    /// <remarks>
+    /// The default implementation returns null, so with a custom implementation that does not override it
+    /// a rejected token stays rejected.
+    /// </remarks>
+    // TODO (V20): Remove the default implementation.
+    Task<string?> RefreshAccessTokenAsync(Guid credentialsId, string rejectedAccessToken, CancellationToken cancellationToken = default)
+        => Task.FromResult<string?>(null);
 }
