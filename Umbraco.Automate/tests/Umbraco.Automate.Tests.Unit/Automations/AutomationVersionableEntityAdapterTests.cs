@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Umbraco.Automate.Core.Automations;
+using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Versioning;
 using static Umbraco.Automate.Tests.Unit.Automations.SensitiveSettingsTestHelper;
 
@@ -7,10 +8,18 @@ namespace Umbraco.Automate.Tests.Unit.Automations;
 
 public class AutomationVersionableEntityAdapterTests
 {
-    private readonly IVersionableEntityAdapter _adapter = new AutomationVersionableEntityAdapter(
-        Mock.Of<IAutomationService>(),
-        CreateSettingsProtector(),
-        NullLogger<AutomationVersionableEntityAdapter>.Instance);
+    private readonly Mock<IAutomationService> _automationService = new();
+    private readonly Mock<IAutomationRunService> _runService = new();
+    private readonly IVersionableEntityAdapter _adapter;
+
+    public AutomationVersionableEntityAdapterTests()
+    {
+        _adapter = new AutomationVersionableEntityAdapter(
+            _automationService.Object,
+            _runService.Object,
+            CreateSettingsProtector(),
+            NullLogger<AutomationVersionableEntityAdapter>.Instance);
+    }
 
     private static Automation BuildAutomation(string stepSecret, string webhookSecret, string channelSecret, Guid? stepId = null)
     {
@@ -25,6 +34,42 @@ public class AutomationVersionableEntityAdapterTests
             Steps = [step],
             NotificationSettings = Channels(channelSecret),
         };
+    }
+
+    [Fact]
+    public async Task GetProtectedVersions_ReturnsPublishedVersionsAndThoseOfUnfinishedRuns()
+    {
+        var automationId = Guid.NewGuid();
+        _automationService
+            .Setup(s => s.GetPublishedVersionReferencesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([(automationId, 3)]);
+        _runService
+            .Setup(s => s.GetUnfinishedRunVersionReferencesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([(automationId, 1)]);
+
+        var protectedVersions = await _adapter.GetProtectedVersionsAsync();
+
+        protectedVersions.ShouldBe(
+            [new ProtectedVersion(automationId, 3), new ProtectedVersion(automationId, 1)],
+            ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task GetProtectedVersions_ReadsThePublishedVersionsBeforeTheRuns()
+    {
+        var reads = new List<string>();
+        _automationService
+            .Setup(s => s.GetPublishedVersionReferencesAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => reads.Add("published"))
+            .ReturnsAsync([]);
+        _runService
+            .Setup(s => s.GetUnfinishedRunVersionReferencesAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => reads.Add("runs"))
+            .ReturnsAsync([]);
+
+        await _adapter.GetProtectedVersionsAsync();
+
+        reads.ShouldBe(["published", "runs"]);
     }
 
     [Fact]

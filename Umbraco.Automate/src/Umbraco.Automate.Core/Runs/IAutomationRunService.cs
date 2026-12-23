@@ -1,3 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
+using Umbraco.Cms.Core.DependencyInjection;
+
 namespace Umbraco.Automate.Core.Runs;
 
 /// <summary>
@@ -102,6 +105,21 @@ public interface IAutomationRunService
         DateTime? to = null,
         int take = 10,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets each automation version that an unfinished run (Pending, Running or Suspended) uses, once.
+    /// The version is the one the engine runs, which can differ from
+    /// <see cref="AutomationRun.AutomationVersion"/>, or the run's own version when it has no workflow
+    /// instance yet.
+    /// </summary>
+    // TODO (V20): Remove the default implementation.
+    // The default keeps existing implementations of this interface compiling. It resolves the
+    // internal repository through StaticServiceProvider, which is temporary and goes with the
+    // default implementation.
+    Task<IReadOnlyCollection<(Guid AutomationId, int Version)>> GetUnfinishedRunVersionReferencesAsync(
+        CancellationToken cancellationToken = default)
+        => StaticServiceProvider.Instance.GetRequiredService<IAutomationRunRepository>()
+            .GetRunVersionReferencesByStatusAsync(AutomationRunService.UnfinishedStatuses, cancellationToken);
 
     /// <summary>
     /// Suspends a running workflow, pausing it until <see cref="ResumeRunAsync"/> is called.

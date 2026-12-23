@@ -224,7 +224,7 @@ internal sealed class EntityVersionService : IEntityVersionService
             };
         }
 
-        // Collect protected versions from all adapters (e.g. published automation versions).
+        // Collect protected versions from all adapters (e.g. published automation versions and those in use by runs).
         var protectedVersions = await CollectProtectedVersionsAsync(cancellationToken);
 
         var deletedByAge = 0;

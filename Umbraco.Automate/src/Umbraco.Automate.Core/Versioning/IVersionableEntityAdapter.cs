@@ -76,7 +76,7 @@ public interface IVersionableEntityAdapter
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
     /// A collection of (EntityId, Version) pairs that must not be deleted during version cleanup.
-    /// For example, the published version of an automation should be protected.
+    /// For example, the published version of an automation and the versions its unfinished runs use.
     /// </returns>
     /// <remarks>
     /// The version cleanup system calls this method on all registered adapters before performing

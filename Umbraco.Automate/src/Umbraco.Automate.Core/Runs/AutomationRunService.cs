@@ -115,6 +115,10 @@ internal sealed class AutomationRunService : IAutomationRunService
         CancellationToken cancellationToken = default)
         => _runRepository.GetRunCountsByAutomationAsync(workspaceIds, from, to, take, cancellationToken);
 
+    public Task<IReadOnlyCollection<(Guid AutomationId, int Version)>> GetUnfinishedRunVersionReferencesAsync(
+        CancellationToken cancellationToken = default)
+        => _runRepository.GetRunVersionReferencesByStatusAsync(UnfinishedStatuses, cancellationToken);
+
     public async Task<RunLifecycleResult> SuspendRunAsync(Guid runId, CancellationToken cancellationToken = default)
     {
         var run = await _runRepository.GetAsync(runId, cancellationToken);
