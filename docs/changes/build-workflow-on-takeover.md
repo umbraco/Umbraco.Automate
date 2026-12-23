@@ -64,7 +64,7 @@ isn't an option, because WorkflowCore then calls the persistence provider with n
 
 ## Tasks
 
-- [ ] Keep wake-ups for postponed instances on time and single: `GetRunnableInstances` compares in
+- [x] Keep wake-ups for postponed instances on time and single: `GetRunnableInstances` compares in
       UTC, and `ScheduleCommand` skips a future command when the same item already has one that is
       still ahead and no later
 - [ ] Build an unknown definition before the engine executes an instance, with the four outcomes
@@ -95,4 +95,7 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 ## Log
 
+PR: https://github.com/umbraco/Umbraco.Automate/pull/812, comments read 23-12-2026 at the start
+
 - Repro: with the registration lines removed, the test times out after 30 seconds.
+- Task 1: `f21f9028`. Red 3 of 24, then green 24/24 in WorkflowPersistenceProviderTests; in-memory provider 12/12; TwoNodeTakeoverTests 3/3; review passed in round 1
