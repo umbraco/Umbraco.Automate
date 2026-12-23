@@ -1,0 +1,84 @@
+# A clean shutdown no longer makes a step run twice
+
+Branch `v18/feature/clean-shutdown-step`, cut from `v18/dev`. Source: tracker issue #800.
+
+## Problem
+
+When a server shuts down cleanly in the middle of a step, for example during a deployment, another
+server runs that step again. An email or HTTP request can be sent twice. On a site with one server
+the step isn't repeated, but the run is always marked Failed after the restart.
+
+## Repro
+
+`CleanShutdownTests`: real servers on one database, started and stopped by `WorkflowHostLifecycle`.
+
+1. Start a run on server B, whose first step is still busy, then start server A.
+2. Shut server B down.
+3. Expected: the step runs once. Actual: `B:first, A:first`.
+
+## Cause
+
+- `Core/Execution/WorkflowHostLifecycle.cs` stops WorkflowCore as soon as shutdown begins. That cancels
+  the running step, and saving the step run and the workflow fails on the same cancelled token.
+  WorkflowCore doesn't wait for any of it: `QueueConsumer.Stop` waits for a task that has long ended.
+- The workflow's lock is then released all the same, by WorkflowCore's `finally` and by
+  `WorkflowLockProvider.Stop`. A released lock tells the next server that it is safe to carry on, so it
+  starts from the last saved state: before the step.
+- After a restart with no other server, `EFCoreStuckRunRecovery` fails every run that is Running, also
+  one that was saved neatly between two steps.
+
+## Approach
+
+**Wait before stopping WorkflowCore, not after.** `WorkflowHostLifecycle` waits up to 20 seconds until
+this server holds no workflow locks, and only then stops the engine. The engine's token isn't cancelled
+until then, so a step that finishes is saved in the ordinary way. A lock covers the whole pass,
+including the save. The wait begins when the application starts stopping, because the .NET host
+stops its services one after another within one time limit (30 seconds by default).
+
+| While shutting down | How |
+| --- | --- |
+| No new step starts | `ShutdownStepMiddleware` leaves the step's pointer as it was, to be run later |
+| No new pass or poll starts | `WorkflowLockProvider` refuses new locks, as if another server held them |
+| No new work is taken from the outbox | `ExecutionNodeEligibility` says no, so messages stay for another server |
+| Starting servers leave this one's runs alone | The heartbeat goes on until the engine has stopped |
+
+**A step that takes longer** is cancelled. Its lock is expired instead of released, which is what a
+crash leaves behind, so the next server marks the run as Failed.
+
+**After a restart** a run is carried on if its workflow can run, its lock was released and none of its
+steps was cut short.
+
+Waiting around the engine's executor instead would miss the save that follows it.
+
+## Tasks
+
+- [ ] Leave a run that was saved between two steps alone at startup, so the engine carries it on
+- [ ] Give running steps time to finish at shutdown, start nothing new, and leave the lock of a step that
+  doesn't finish as after a crash
+
+## Out of scope
+
+- A setting for the 20 seconds.
+- A host that is killed before the 20 seconds are over. The run then fails, as after a crash.
+
+## Decisions
+
+Choices made during the build that this file left open. Dated, with who decided.
+
+- 23-12-2026: A step gets 20 seconds to finish, and a run whose step takes longer fails (change-build, plan, user)
+- 23-12-2026: The time counts from when the application starts stopping, not from this service's turn
+  to stop (change-build, plan, agent)
+- 23-12-2026: A run that stopped between two steps is carried on after a crash too, not only after a
+  clean shutdown. The database can't tell the two apart, and no step is repeated either way
+  (change-build, plan, agent)
+- 23-12-2026: Suspending, resuming or terminating a run is refused by the engine during shutdown, as when
+  another server is busy with it (change-build, plan, agent)
+
+## Follow-ups
+
+- If saving a workflow fails because of a database error, WorkflowCore still releases its lock, so the
+  step runs again
+- A run that was created but hadn't started its first step is still marked Failed after a restart with
+  no other server
+
+## Log
