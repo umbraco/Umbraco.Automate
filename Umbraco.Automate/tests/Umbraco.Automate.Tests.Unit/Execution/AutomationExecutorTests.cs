@@ -37,6 +37,7 @@ public class AutomationExecutorTests
     private readonly Mock<IBindingFilter> _explode = new();
     private readonly Umbraco.Automate.Core.Configuration.ExecutionOptions _executionOptions = new();
     private readonly Umbraco.Automate.Core.AutomateReadinessSignal _readinessSignal = new();
+    private readonly StartupRunTracker _startupRuns = new();
     private readonly AutomationExecutor _executor;
 
     private readonly Workspace _defaultWorkspace;
@@ -130,6 +131,7 @@ public class AutomationExecutorTests
             Microsoft.Extensions.Options.Options.Create(_executionOptions),
             metrics,
             _readinessSignal,
+            _startupRuns,
             _eventAggregator.Object,
             _logger.Object);
     }
@@ -171,6 +173,20 @@ public class AutomationExecutorTests
                 run.WorkspaceId == _defaultWorkspace.Id &&
                 run.ServiceAccountKey == _defaultWorkspace.ServiceAccountKey),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // Startup recovery can read the run as soon as it is saved.
+    [Fact]
+    public async Task ExecuteAsync_TracksTheRun_BeforeSavingIt()
+    {
+        bool? trackedWhenSaved = null;
+        _runRepo.Setup(r => r.SaveAsync(It.IsAny<AutomationRun>(), It.IsAny<CancellationToken>()))
+            .Callback((AutomationRun run, CancellationToken _) => trackedWhenSaved ??= _startupRuns.IsTracked(run.Id))
+            .ReturnsAsync((AutomationRun run, CancellationToken _) => run);
+
+        await _executor.ExecuteAsync(CreateAutomation("testAction"), "user", null, null, CancellationToken.None);
+
+        trackedWhenSaved.ShouldBe(true);
     }
 
     [Theory]

@@ -234,6 +234,7 @@ public static partial class UmbracoBuilderExtensions
         builder.Services.AddSingleton<ForEachCollectionCache>();
         builder.Services.AddSingleton<StepOutputHydrationCache>();
         builder.Services.AddSingleton<IWorkflowCompiler, WorkflowCompiler>();
+        builder.Services.AddSingleton<StartupRunTracker>();
         builder.Services.AddSingleton<IAutomationExecutor, AutomationExecutor>();
         builder.Services.AddSingleton<IStepErrorClassifier, DefaultStepErrorClassifier>();
         builder.Services.AddSingleton<RunFinalizer>();
