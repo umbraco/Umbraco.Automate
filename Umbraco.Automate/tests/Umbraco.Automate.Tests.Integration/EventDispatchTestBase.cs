@@ -201,6 +201,28 @@ public abstract class EventDispatchTestBase : IAsyncLifetime
             new TriggerEvent { TriggerAlias = TriggerAlias, InitiatorType = "test" },
             CancellationToken.None);
 
+    protected async Task EditAsync(Guid id)
+    {
+        Automation automation = (await Service.GetAutomationAsync(id))!;
+        automation.Name = "Renamed";
+
+        await Service.UpdateAutomationAsync(automation);
+    }
+
+    /// <summary>Claims and handles each waiting message the way OutboxDispatcher does, without its polling.</summary>
+    protected async Task<int> DispatchWaitingEventsAsync()
+    {
+        var handled = 0;
+        while (await OutboxStore.ClaimNextAsync([Handler.Topic], "test", CancellationToken.None) is { } message)
+        {
+            await Handler.HandleAsync(message, CancellationToken.None);
+            await OutboxStore.MarkCompletedAsync(message.Id, CancellationToken.None);
+            handled++;
+        }
+
+        return handled;
+    }
+
     // The real store, with a hook so a test can commit a message in the middle of a publish.
     private IOutboxStore OutboxAsPublishSeesIt()
     {

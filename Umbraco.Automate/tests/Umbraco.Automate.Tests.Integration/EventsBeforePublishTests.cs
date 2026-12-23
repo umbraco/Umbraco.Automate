@@ -144,32 +144,10 @@ public sealed class EventsBeforePublishTests : EventDispatchTestBase
         (await ReadMarkerAsync(result.AutomationId!.Value)).ShouldBe((null, null));
     }
 
-    private async Task EditAsync(Guid id)
-    {
-        Automation automation = (await Service.GetAutomationAsync(id))!;
-        automation.Name = "Renamed";
-
-        await Service.UpdateAutomationAsync(automation);
-    }
-
     private async Task<(long? Id, DateTime? SetUtc)> ReadMarkerAsync(Guid id)
     {
         Automation automation = (await Service.GetAutomationAsync(id))!;
 
         return (automation.PublishedAfterMessageId, automation.PublishMarkerSetUtc);
-    }
-
-    // Claims and handles each waiting message the way OutboxDispatcher does, without its polling.
-    private async Task<int> DispatchWaitingEventsAsync()
-    {
-        var handled = 0;
-        while (await OutboxStore.ClaimNextAsync([Handler.Topic], "test", CancellationToken.None) is { } message)
-        {
-            await Handler.HandleAsync(message, CancellationToken.None);
-            await OutboxStore.MarkCompletedAsync(message.Id, CancellationToken.None);
-            handled++;
-        }
-
-        return handled;
     }
 }
