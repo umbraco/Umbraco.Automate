@@ -218,8 +218,8 @@ internal sealed class AutomationRunService : IAutomationRunService
         await _runRepository.SaveAsync(run, cancellationToken);
 
         // A step suspended on WaitForInput (e.g. RequestApprovalAction) has no next step
-        // running, so RunCancellationStepMiddleware never observes it, and RunFinalizer's
-        // terminal sweep only ever looks at steps left in Running. Left alone, the step
+        // running, so RunCancellationStepMiddleware never observes it, and RunFinalizer
+        // returns early because the run is already Cancelled. Left alone, the step
         // would stay WaitingForInput forever and keep showing up on the pending-approvals
         // dashboard even though its parent run is dead. Close that gap here rather than
         // faking a real approval decision (Completed/Rejected) that never happened.

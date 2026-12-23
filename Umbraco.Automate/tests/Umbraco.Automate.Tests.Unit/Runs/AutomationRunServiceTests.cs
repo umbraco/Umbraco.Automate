@@ -344,8 +344,8 @@ public class AutomationRunServiceTests
     public async Task TerminateRun_WithWaitingForInputStep_MarksStepCancelled()
     {
         // A "Request Approval" step suspended on WaitForInput has no next step running, so
-        // RunCancellationStepMiddleware never observes it, and RunFinalizer only ever sweeps
-        // steps left in Running — WaitingForInput falls through both nets. TerminateRunAsync
+        // RunCancellationStepMiddleware never observes it, and RunFinalizer returns early because
+        // the run is already Cancelled, so the step falls through both nets. TerminateRunAsync
         // must close this gap itself so the step doesn't haunt the pending-approvals dashboard
         // forever after its parent run is dead.
         var run = BuildRun(AutomationRunStatus.Running);
