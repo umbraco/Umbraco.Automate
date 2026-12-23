@@ -41,6 +41,10 @@ public interface IOAuthCredentialsService
     /// Gets a valid access token for the credentials, refreshing if expired.
     /// Returns null if the credentials don't exist or the token cannot be refreshed.
     /// </summary>
+    /// <remarks>
+    /// Don't call this inside an open Umbraco scope. A refresh stores the new tokens on its own connection,
+    /// so on SQLite it can't save while the caller's scope holds the write lock.
+    /// </remarks>
     Task<string?> GetValidAccessTokenAsync(Guid credentialsId, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -64,7 +68,8 @@ public interface IOAuthCredentialsService
     /// </returns>
     /// <remarks>
     /// The default implementation returns null, so with a custom implementation that does not override it
-    /// a rejected token stays rejected.
+    /// a rejected token stays rejected. Don't call this inside an open Umbraco scope, for the reason given at
+    /// <see cref="GetValidAccessTokenAsync"/>.
     /// </remarks>
     // TODO (V20): Remove the default implementation.
     Task<string?> RefreshAccessTokenAsync(Guid credentialsId, string rejectedAccessToken, CancellationToken cancellationToken = default)

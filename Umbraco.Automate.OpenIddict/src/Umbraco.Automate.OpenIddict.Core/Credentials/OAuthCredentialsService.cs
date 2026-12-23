@@ -201,7 +201,18 @@ internal sealed class OAuthCredentialsService : IOAuthCredentialsService
         credentials.ExpiresUtc = result.AccessTokenExpirationDate?.UtcDateTime;
         credentials.DateModified = DateTime.UtcNow;
 
-        await _repository.SaveAsync(credentials);
+        try
+        {
+            await _repository.SaveAsync(credentials);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Refreshed the OAuth token for credentials {CredentialsId} (provider {Provider}), but the new tokens could not be stored. The account may have to be authenticated again",
+                credentials.Id, credentials.Provider);
+            return null;
+        }
 
         _logger.LogInformation(
             "Successfully refreshed OAuth token for credentials {CredentialsId} (provider {Provider})",
