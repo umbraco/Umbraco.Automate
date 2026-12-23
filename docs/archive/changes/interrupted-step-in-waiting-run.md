@@ -1,5 +1,7 @@
 # A step cut short is no longer run again when another branch is waiting
 
+> **Status:** Shipped in #828 into `v18/dev`. The follow-ups below are still open; the v19 and v17 ports are to come.
+
 Branch `v18/feature/interrupted-step-in-waiting-run`, cut from `v18/dev`. Source: tracker issue #824.
 
 ## Problem
@@ -64,6 +66,8 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 23-12-2026: (change-build, task 1, agent) Sleeping steps of the failed run are cancelled with a new text, "Step was sleeping when the run ended". Alternative: leave them Sleeping, as `RunFinalizer` does.
 - 23-12-2026: (change-build, task 1, agent) A Suspended run with a cut-short step also fails when its workflow has already ended, not only when it is Runnable. That is the state a recovery that stopped halfway leaves behind. Alternative: Runnable only, and such a run stays Suspended.
 - 23-12-2026: (change-build, task 1, agent) The change was written in the session itself, not by the builder agent, because the task said to do the work directly. The reviewer agent checked it.
+- 23-12-2026: The rare false alarm after a failed save is accepted, and so are the cancelled sleeping steps
+  and failing a Suspended run whose workflow has already ended (Rick)
 
 ## Follow-ups
 
