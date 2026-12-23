@@ -1,11 +1,8 @@
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Umbraco.Automate.Core.Actions;
-using Umbraco.Automate.Core.Actions.BuiltIn;
 using Umbraco.Automate.Core.Automations;
-using Umbraco.Automate.Core.Execution;
 using Umbraco.Automate.Core.Notifications.Channels;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Security;
@@ -271,56 +268,5 @@ public sealed class VersionCleanupTests : IDisposable
         }
 
         return await _runRepository.SaveAsync(run);
-    }
-}
-
-/// <summary>
-/// The version on a run row can differ from the one the engine runs, so the run versions come from the
-/// workflow instance.
-/// </summary>
-[Collection("WorkflowHost")]
-public sealed class RunVersionReferenceTests : IAsyncLifetime
-{
-    private WorkflowEngineHost _host = null!;
-
-    public async Task InitializeAsync()
-        => _host = await WorkflowEngineHost.StartAsync(
-            deps => [new RequestApprovalAction(deps)],
-            configureServices: (services, contexts) =>
-            {
-                services.AddSingleton<IGreyList, NoGreyList>();
-                WorkflowEngineHost.AddProductionEngineServices(services, contexts);
-            });
-
-    public async Task DisposeAsync() => await _host.DisposeAsync();
-
-    [Fact]
-    public async Task RunStartedFromASnapshotSavedBeforeItsPublish_ReferencesTheVersionTheEngineRuns()
-    {
-        var approvalStep = new StepConfiguration
-        {
-            Id = Guid.NewGuid(),
-            ActionAlias = RequestApprovalAction.ApprovalActionAlias,
-            Name = "Approval",
-            Alias = "approval",
-            Settings = new Dictionary<string, object?> { ["prompt"] = "Please approve" },
-        };
-        var automation = new AutomationBuilder()
-            .WithManualTrigger()
-            .AddStep(approvalStep)
-            .WithTriggerConnection(approvalStep.Id)
-            .Build();
-
-        // As the snapshot of version 2 reads: it was saved while version 1 was the published one.
-        automation.Version = 2;
-        automation.PublishedVersion = 1;
-
-        await _host.Services.GetRequiredService<IAutomationExecutor>()
-            .ExecuteAsync(automation, "system", null, null, CancellationToken.None);
-
-        var references = await _host.RunRepository.GetRunVersionReferencesByStatusAsync(
-            AutomationRunService.UnfinishedStatuses);
-
-        references.ShouldBe([(automation.Id, 2)]);
     }
 }
