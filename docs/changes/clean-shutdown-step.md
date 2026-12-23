@@ -53,8 +53,8 @@ Waiting around the engine's executor instead would miss the save that follows it
 
 ## Tasks
 
-- [ ] Leave a run that was saved between two steps alone at startup, so the engine carries it on
-- [ ] Give running steps time to finish at shutdown, start nothing new, and leave the lock of a step that
+- [x] Leave a run that was saved between two steps alone at startup, so the engine carries it on
+- [x] Give running steps time to finish at shutdown, start nothing new, and leave the lock of a step that
   doesn't finish as after a crash
 
 ## Out of scope
@@ -96,3 +96,14 @@ Choices made during the build that this file left open. Dated, with who decided.
   no other server
 
 ## Log
+
+- 23-12-2026: Task 1, aee07d3f. `StuckRunRecoveryTests` pass.
+- 23-12-2026: Task 2, ea1a1140. `CleanShutdownTests` failed 5 of 5 before the fix, `B:first, A:first`, and
+  pass after it. The parallel branch test passed 25 times in a row.
+- 23-12-2026: Full suites on the branch: 3,201 unit and 476 integration tests pass.
+- 23-12-2026: Demo site, stopped with Ctrl+C. Nothing running: 0.1 seconds. A 12-second step: ran once, and
+  its run completed after the restart. A 45-second step: cancelled after 20.1 seconds, run Failed after the
+  restart, step not repeated.
+- 23-12-2026: Trial merge with #811, #812 and #813: no text conflicts. `CleanShutdownTests` needs
+  `services.ReplaceWorkflowExecutor()` once #812 is in. With it all 532 integration tests pass.
+- 23-12-2026: Reviewer: FAIL in round 1 (a flaky test and the limit now under Out of scope), PASS in round 2.
