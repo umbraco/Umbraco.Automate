@@ -28,6 +28,12 @@ namespace Umbraco.Automate.Persistence.Runs;
 /// left for the engine to carry on. A clean shutdown leaves the runs it was executing this way. A run
 /// that waits for an approval or a delay, and has no step Pending or Running, is left to go on waiting.
 /// </para>
+/// <para>
+/// This process can already create runs while recovery is going: the outbox waits for migrations, not
+/// for recovery. Those runs are left for the engine too. They are told apart by ID (see
+/// <see cref="StartupRunTracker"/>) and not by start time, because a previous process that is still
+/// shutting down can start a run after this one has begun.
+/// </para>
 /// Skipped on <see cref="ServerRole.Subscriber"/> nodes — subscribers must not mark runs
 /// as failed that may still be executing elsewhere. Runs on all other roles including
 /// <see cref="ServerRole.Unknown"/> (role election may not have completed at startup), so the server
@@ -57,6 +63,7 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
     private readonly IDbContextFactory<UmbracoAutomateDbContext> _dbContextFactory;
     private readonly IServerRoleAccessor _serverRoleAccessor;
     private readonly IOptions<WorkflowLockOptions> _lockOptions;
+    private readonly StartupRunTracker _startupRuns;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<EFCoreStuckRunRecovery> _logger;
 
@@ -64,12 +71,14 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
         IDbContextFactory<UmbracoAutomateDbContext> dbContextFactory,
         IServerRoleAccessor serverRoleAccessor,
         IOptions<WorkflowLockOptions> lockOptions,
+        StartupRunTracker startupRuns,
         TimeProvider timeProvider,
         ILogger<EFCoreStuckRunRecovery> logger)
     {
         _dbContextFactory = dbContextFactory;
         _serverRoleAccessor = serverRoleAccessor;
         _lockOptions = lockOptions;
+        _startupRuns = startupRuns;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -185,7 +194,7 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
         }
     }
 
-    private static async Task<List<StuckRun>> ReadCandidateRunsAsync(
+    private async Task<List<StuckRun>> ReadCandidateRunsAsync(
         UmbracoAutomateDbContext db, CancellationToken cancellationToken)
     {
         var durableRunIds = await ReadRunsWithWaitingStepsAsync(db, cancellationToken);
@@ -194,12 +203,16 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
 
         var betweenPassesRunIds = await RunsBetweenPasses(db).ToListAsync(cancellationToken);
 
-        return await PossiblyInterruptedRuns(db)
+        var candidates = await PossiblyInterruptedRuns(db)
             .Where(r => !durableRunIds.Contains(r.Id)
                 && !unroutedEventRunIds.Contains(r.Id)
                 && !betweenPassesRunIds.Contains(r.Id))
             .Select(r => new StuckRun(r.Id, r.WorkflowInstanceId))
             .ToListAsync(cancellationToken);
+
+        // After the query, not in it: a run is tracked before it is saved, so every run of this process
+        // that the query could see is tracked by now.
+        return candidates.Where(r => !_startupRuns.IsTracked(r.Id)).ToList();
     }
 
     /// <summary>

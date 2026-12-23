@@ -718,6 +718,7 @@ public class TerminalStepFailureTests : IAsyncLifetime
             _host.DbContextFactory,
             serverRoleAccessor.Object,
             Options.Create(new WorkflowLockOptions()),
+            new StartupRunTracker(),
             TimeProvider.System,
             NullLogger<EFCoreStuckRunRecovery>.Instance);
         await recovery.RecoverStuckRunsAsync(CancellationToken.None);

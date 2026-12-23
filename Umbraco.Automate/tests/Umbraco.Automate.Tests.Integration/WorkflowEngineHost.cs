@@ -189,6 +189,7 @@ internal sealed class WorkflowEngineHost : IAsyncDisposable
         services.AddSingleton<ICircuitBreakerService, StubCircuitBreakerService>();
         services.AddSingleton(Mock.Of<IEventAggregator>());
         services.AddSingleton<AutomateReadinessSignal>();
+        services.AddSingleton<StartupRunTracker>();
         services.AddSingleton<IAutomationExecutor, AutomationExecutor>();
 
         configureServices?.Invoke(services, dbContextFactory);

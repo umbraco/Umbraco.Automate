@@ -34,6 +34,7 @@ internal sealed class AutomationExecutor : IAutomationExecutor
     private readonly IOptions<ExecutionOptions> _executionOptions;
     private readonly AutomateMetrics _metrics;
     private readonly AutomateReadinessSignal _readinessSignal;
+    private readonly StartupRunTracker _startupRuns;
     private readonly IEventAggregator _eventAggregator;
     private readonly ILogger<AutomationExecutor> _logger;
 
@@ -50,6 +51,7 @@ internal sealed class AutomationExecutor : IAutomationExecutor
         IOptions<ExecutionOptions> executionOptions,
         AutomateMetrics metrics,
         AutomateReadinessSignal readinessSignal,
+        StartupRunTracker startupRuns,
         IEventAggregator eventAggregator,
         ILogger<AutomationExecutor> logger)
     {
@@ -65,6 +67,7 @@ internal sealed class AutomationExecutor : IAutomationExecutor
         _executionOptions = executionOptions;
         _metrics = metrics;
         _readinessSignal = readinessSignal;
+        _startupRuns = startupRuns;
         _eventAggregator = eventAggregator;
         _logger = logger;
     }
@@ -126,6 +129,8 @@ internal sealed class AutomationExecutor : IAutomationExecutor
             TriggerData = triggerJson,
         };
 
+        // Before the save: startup recovery may be reading runs right now, and must not fail this one.
+        _startupRuns.Track(run.Id);
         await _runRepository.SaveAsync(run, cancellationToken);
 
         _metrics.RunStarted(automation.Alias);

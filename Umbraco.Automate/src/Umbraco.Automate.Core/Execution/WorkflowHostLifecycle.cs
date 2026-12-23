@@ -18,6 +18,7 @@ internal sealed class WorkflowHostLifecycle : BackgroundService
 {
     private readonly IWorkflowHost _workflowHost;
     private readonly IStuckRunRecovery _stuckRunRecovery;
+    private readonly StartupRunTracker _startupRuns;
     private readonly WorkflowDefinitionRecovery _definitionRecovery;
     private readonly AutomateReadinessSignal _readinessSignal;
     private readonly WorkflowEngineShutdown _shutdown;
@@ -28,6 +29,7 @@ internal sealed class WorkflowHostLifecycle : BackgroundService
     public WorkflowHostLifecycle(
         IWorkflowHost workflowHost,
         IStuckRunRecovery stuckRunRecovery,
+        StartupRunTracker startupRuns,
         WorkflowDefinitionRecovery definitionRecovery,
         AutomateReadinessSignal readinessSignal,
         WorkflowEngineShutdown shutdown,
@@ -37,6 +39,7 @@ internal sealed class WorkflowHostLifecycle : BackgroundService
     {
         _workflowHost = workflowHost;
         _stuckRunRecovery = stuckRunRecovery;
+        _startupRuns = startupRuns;
         _definitionRecovery = definitionRecovery;
         _readinessSignal = readinessSignal;
         _shutdown = shutdown;
@@ -61,6 +64,7 @@ internal sealed class WorkflowHostLifecycle : BackgroundService
             // the host starts — otherwise the engine resumes them and re-executes the interrupted step
             // behind a run already reported as failed.
             await _stuckRunRecovery.RecoverStuckRunsAsync(stoppingToken);
+            _startupRuns.Stop();
 
             // Re-register workflow definitions for in-flight instances before starting the host,
             // and end the ones that can no longer run.

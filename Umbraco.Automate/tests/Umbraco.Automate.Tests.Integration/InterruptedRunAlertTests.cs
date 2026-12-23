@@ -295,6 +295,7 @@ public class InterruptedRunAlertTests : IDisposable
                 contexts,
                 Mock.Of<IServerRoleAccessor>(a => a.CurrentServerRole == ServerRole.Single),
                 lockOptions,
+                new StartupRunTracker(),
                 TimeProvider.System,
                 NullLogger<EFCoreStuckRunRecovery>.Instance).RecoverStuckRunsAsync(CancellationToken.None),
             _ => new EFCoreAbandonedRunCleanup(

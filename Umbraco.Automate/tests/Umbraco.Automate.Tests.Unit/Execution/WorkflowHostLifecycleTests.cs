@@ -16,6 +16,7 @@ public class WorkflowHostLifecycleTests
     private readonly Mock<IStuckRunRecovery> _stuckRunRecovery = new();
     private readonly Mock<IPersistenceProvider> _persistence = new();
     private readonly AutomateReadinessSignal _readinessSignal = new();
+    private readonly StartupRunTracker _startupRuns = new();
     private readonly WorkflowEngineShutdown _shutdown = new();
     private readonly ApplicationLifetime _applicationLifetime = new(NullLogger<ApplicationLifetime>.Instance);
 
@@ -82,6 +83,34 @@ public class WorkflowHostLifecycleTests
         {
             await lifecycle.StopAsync(CancellationToken.None);
         }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TracksNewRuns_UntilStuckRunRecoveryHasFinished()
+    {
+        var runId = Guid.NewGuid();
+        var trackedDuringRecovery = false;
+        _stuckRunRecovery
+            .Setup(r => r.RecoverStuckRunsAsync(It.IsAny<CancellationToken>()))
+            .Callback(() =>
+            {
+                _startupRuns.Track(runId);
+                trackedDuringRecovery = _startupRuns.IsTracked(runId);
+            })
+            .Returns(Task.CompletedTask);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _workflowHost.Setup(h => h.Start()).Callback(() => started.TrySetResult());
+        using var lifecycle = CreateLifecycle();
+
+        await lifecycle.StartAsync(CancellationToken.None);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await lifecycle.StopAsync(CancellationToken.None);
+
+        trackedDuringRecovery.ShouldBeTrue();
+        _startupRuns.IsTracked(runId).ShouldBeFalse();
+        var laterRunId = Guid.NewGuid();
+        _startupRuns.Track(laterRunId);
+        _startupRuns.IsTracked(laterRunId).ShouldBeFalse();
     }
 
     // The host stops its services one after another, so this one's turn can come long after shutdown began.
@@ -153,6 +182,7 @@ public class WorkflowHostLifecycleTests
         return new WorkflowHostLifecycle(
             _workflowHost.Object,
             _stuckRunRecovery.Object,
+            _startupRuns,
             definitionRecovery,
             _readinessSignal,
             _shutdown,

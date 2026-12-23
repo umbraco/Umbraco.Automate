@@ -9,7 +9,8 @@ internal interface IStuckRunRecovery
 {
     /// <summary>
     /// Marks runs left in Running/Pending, or Suspended with a step cut short, as Failed and terminates
-    /// their workflow instances.
+    /// their workflow instances. Leaves the runs this process created itself (see
+    /// <see cref="StartupRunTracker"/>) for the engine to execute.
     /// </summary>
     Task RecoverStuckRunsAsync(CancellationToken cancellationToken);
 }
