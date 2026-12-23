@@ -141,6 +141,29 @@ public class EFCoreWorkflowLockTakeoverTests : IDisposable
         await ShouldBeUntouchedAsync(status, StepRunStatus.Running);
     }
 
+    /// <summary>
+    /// A node can stop after it suspended a workflow but before it released the lease. The run is Running
+    /// again when it is resumed, and the resume is what takes the lease over (#796).
+    /// </summary>
+    [Fact]
+    public async Task TryAcquireAsync_AbandonedLeaseOfASuspendedInstance_LeavesTheRunAlone()
+    {
+        var instanceId = await SeedRunAsync(AutomationRunStatus.Running, StepRunStatus.Failed);
+        await using (var db = _fixture.CreateContext())
+        {
+            (await db.WorkflowInstances.SingleAsync()).Status = (int)WorkflowStatus.Suspended;
+            await db.SaveChangesAsync();
+        }
+
+        await SeedExpiredLeaseAsync(instanceId, PreviousOwner);
+
+        (await AcquireAsync(Store(), instanceId, NewOwner)).ShouldBeTrue();
+
+        await using var saved = _fixture.CreateContext();
+        (await saved.AutomationRuns.SingleAsync()).Status.ShouldBe((int)AutomationRunStatus.Running);
+        (await saved.WorkflowInstances.SingleAsync()).Status.ShouldBe((int)WorkflowStatus.Suspended);
+    }
+
     [Theory]
     [InlineData("evt:x")]
     [InlineData("poll runnables")]
