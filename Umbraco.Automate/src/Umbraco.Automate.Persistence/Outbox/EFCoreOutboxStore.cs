@@ -171,6 +171,17 @@ internal sealed class EFCoreOutboxStore : IOutboxStore
         }
     }
 
+    public async Task<IReadOnlySet<string>> GetExistingIdempotencyKeysAsync(
+        string topic, IReadOnlyCollection<string> idempotencyKeys, CancellationToken cancellationToken)
+    {
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        return await db.OutboxMessages
+            .Where(m => m.Topic == topic && idempotencyKeys.Contains(m.IdempotencyKey))
+            .Select(m => m.IdempotencyKey!)
+            .ToHashSetAsync(cancellationToken);
+    }
+
     public async Task CleanupCompletedAsync(TimeSpan olderThan, CancellationToken cancellationToken)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);

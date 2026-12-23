@@ -176,6 +176,7 @@ internal sealed class AutomationRunService : IAutomationRunService
         }
 
         run.Status = AutomationRunStatus.Running;
+        run.Error = null;
         await _runRepository.SaveAsync(run, cancellationToken);
 
         await _eventAggregator.PublishAsync(

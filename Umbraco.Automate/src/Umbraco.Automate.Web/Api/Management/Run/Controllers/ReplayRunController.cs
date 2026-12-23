@@ -119,6 +119,13 @@ public sealed class ReplayRunController : RunControllerBase
                 .WithDetail(ex.Message)
                 .Build());
         }
+        catch (AutomationWorkspaceNotFoundException ex)
+        {
+            return Conflict(new ProblemDetailsBuilder()
+                .WithTitle("Workspace not found")
+                .WithDetail(ex.Message)
+                .Build());
+        }
 
         return Accepted();
     }
