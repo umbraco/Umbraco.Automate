@@ -8,7 +8,8 @@ namespace Umbraco.Automate.Core.Execution;
 
 /// <summary>
 /// Builds and registers the WorkflowCore definition of a workflow instance that this node has not
-/// started itself. It leaves logging a failure to the caller, which knows how often it asks.
+/// started itself. The caller logs the outcome of a failure, as it knows how often it asks. The
+/// compiler still logs each step type that is missing.
 /// </summary>
 internal sealed class WorkflowDefinitionRegistrar
 {

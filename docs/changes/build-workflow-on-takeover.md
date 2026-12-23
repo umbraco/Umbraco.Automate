@@ -54,8 +54,8 @@ with `WorkflowDefinitionRecovery`, and then:
 | Outcome | What happens |
 | --- | --- |
 | Built, or registered by someone else meanwhile | Execute as normal |
-| Automation deleted | Terminate the instance, so its run ends as Failed |
-| Can't be built here: a step type isn't installed, its version is gone, or compiling fails | Leave it for another server: move `NextExecution` ahead and log one warning per definition per interval |
+| Automation deleted | Terminate the instance. Its run ends as Failed if it still exists; deleting an automation in the backoffice removes its runs too |
+| Can't be built here: a step type isn't installed, its version is gone, or compiling fails | Leave it for another server: move `NextExecution` ahead and log one warning per definition per interval, next to the compiler's own warning for each missing step type |
 | Error while loading the automation | Log it and try again after the same interval |
 
 Moving `NextExecution` is what stops the loop: WorkflowCore's poller, on any server, picks the
@@ -92,8 +92,15 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 23-12-2026: WorkflowCompiler's missing-step warning now says the step cannot run on this server, not that it will fail when it runs (change-build, task 2, agent)
 - 23-12-2026: The new executor is a singleton, unlike WorkflowCore's own registration, because it remembers what it could not build (change-build, task 2, agent)
 
+- 23-12-2026: The retry interval also applies after a failed database read, so a site with a long
+  `DefaultRetryInterval` waits that long before it tries again (change-build, task 2, agent)
+
 ## Follow-ups
 
+- When an automation is deleted while a run of it waits, a server that already knows the workflow
+  still runs the steps that are left
+- `InMemoryWorkflowPersistenceProvider.GetRunnableEvents` compares local time with UTC; only unit
+  tests use that class
 - Version cleanup can delete an automation version that a waiting run still needs
 - In a rolling deployment, a server that restarts without a step's package registers a definition
   whose step fails, so it can fail another server's run when it picks it up
@@ -105,3 +112,5 @@ PR: https://github.com/umbraco/Umbraco.Automate/pull/812, comments read 23-12-20
 - Repro: with the registration lines removed, the test times out after 30 seconds.
 - Task 1: `f21f9028`. Red 3 of 24, then green 24/24 in WorkflowPersistenceProviderTests; in-memory provider 12/12; TwoNodeTakeoverTests 3/3; review passed in round 1
 - Task 2: `e77d7516`. Unit 58/58 and integration 20/20 in the touched classes; the step-type test passes 12 of 12 repeats and fails without postponing. Two demo servers on one SQL Server database in Distributed mode, server B killed while 8 runs waited: before, 8 runs stuck, 2,941 'not registered' errors and 4,301 queue rows in 75 seconds; after, 8 runs completed on server A with no errors. A step type only B has: runs waited with one warning pair per definition per 30 to 40 seconds, and completed once B was back. A deleted automation: instance terminated
+- Finish: unit 3,226 of 3,226 and integration 471 of 471. Whole-branch review passed; its test limit
+  and wording suggestions are in the last `refactor` commit.
