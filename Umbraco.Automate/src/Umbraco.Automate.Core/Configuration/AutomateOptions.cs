@@ -342,6 +342,7 @@ public sealed class CircuitBreakerOptions
     /// <summary>
     /// Gets or sets the number of recent terminal runs evaluated for the error-rate calculation.
     /// Error-rate thresholds only apply once at least this many terminal runs exist.
+    /// Runs that failed because the server executing them stopped are not counted.
     /// </summary>
     public int EvaluationWindowSize { get; set; } = 20;
 

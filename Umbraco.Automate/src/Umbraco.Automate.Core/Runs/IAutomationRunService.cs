@@ -62,7 +62,8 @@ public interface IAutomationRunService
     /// Gets the most recent terminal run statuses for an automation, newest first, capped at
     /// <paramref name="windowSize"/> and only including runs started after <paramref name="since"/>.
     /// Used by the circuit breaker; <paramref name="since"/> is the per-automation window floor
-    /// that advances on re-enable / re-publish.
+    /// that advances on re-enable / re-publish. Runs that failed because the server executing them
+    /// stopped are left out: they say nothing about the automation.
     /// </summary>
     Task<IReadOnlyList<AutomationRunStatus>> GetRecentTerminalStatusesAsync(
         Guid automationId,

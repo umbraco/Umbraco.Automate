@@ -10,8 +10,6 @@ namespace Umbraco.Automate.Persistence.Runs;
 /// </summary>
 internal static class InterruptedRuns
 {
-    public const string InterruptedError = "Recovered after application restart — workflow was interrupted";
-
     public const string OrphanedStepError = "Recovered after application restart — parent run already completed";
 
     public static readonly int[] NonTerminalStatuses =
@@ -212,7 +210,7 @@ internal static class InterruptedRuns
                 s => s
                     .SetProperty(sr => sr.Status, (int)StepRunStatus.Failed)
                     .SetProperty(sr => sr.CompletedUtc, completedUtc)
-                    .SetProperty(sr => sr.Error, InterruptedError),
+                    .SetProperty(sr => sr.Error, AutomationRun.InterruptedError),
                 cancellationToken);
 
         var failedRuns = await db.AutomationRuns
@@ -225,7 +223,7 @@ internal static class InterruptedRuns
                 s => s
                     .SetProperty(r => r.Status, (int)AutomationRunStatus.Failed)
                     .SetProperty(r => r.CompletedUtc, completedUtc)
-                    .SetProperty(r => r.Error, InterruptedError),
+                    .SetProperty(r => r.Error, AutomationRun.InterruptedError),
                 cancellationToken);
 
         return (failedRuns, failedSteps, terminatedInstances);
