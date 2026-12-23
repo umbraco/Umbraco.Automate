@@ -37,6 +37,7 @@ public class WorkflowCoreDiCompositionTests
         services.AddSingleton(TimeProvider.System);
 
         services.AddSingleton<OutboxQueueProvider>();
+        services.AddSingleton<WorkflowEngineShutdown>();
         services.AddSingleton<WorkflowLockProvider>();
 
         // Copied verbatim from UmbracoBuilderExtensions.Collections.cs's AddUmbracoAutomateCore.

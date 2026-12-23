@@ -61,19 +61,22 @@ internal sealed class WorkflowEngineHost : IAsyncDisposable
     private readonly ServiceProvider _provider;
     private readonly EfCoreTestFixture? _fixture;
     private readonly TriggerEventHandler _triggerHandler;
+    private readonly bool _startedEngine;
 
     private WorkflowEngineHost(
         ServiceProvider provider,
         EfCoreTestFixture? fixture,
         TestDbContextFactory dbContextFactory,
         IAutomationRunRepository runRepository,
-        Workspace workspace)
+        Workspace workspace,
+        bool startedEngine)
     {
         _provider = provider;
         _fixture = fixture;
         DbContextFactory = dbContextFactory;
         RunRepository = runRepository;
         Workspace = workspace;
+        _startedEngine = startedEngine;
         WorkflowHost = provider.GetRequiredService<IWorkflowHost>();
         Persistence = provider.GetRequiredService<IPersistenceProvider>();
 
@@ -125,6 +128,7 @@ internal sealed class WorkflowEngineHost : IAsyncDisposable
     /// A database to use instead of the host's own, so that two hosts can share one as two nodes do.
     /// The caller disposes it.
     /// </param>
+    /// <param name="startEngine">False when the test starts and stops the engine itself, through <see cref="WorkflowHostLifecycle"/>.</param>
     public static async Task<WorkflowEngineHost> StartAsync(
         Func<ActionInfrastructure, IEnumerable<IAction>> actions,
         Func<ControlFlowInfrastructure, IEnumerable<IControlFlow>>? controlFlows = null,
@@ -132,7 +136,8 @@ internal sealed class WorkflowEngineHost : IAsyncDisposable
         Action<WorkflowOptions>? configureWorkflow = null,
         Action<IServiceCollection, TestDbContextFactory>? configureServices = null,
         Func<IAutomationRunRepository, IAutomationRunRepository>? wrapRunRepository = null,
-        Func<UmbracoAutomateDbContext>? createContext = null)
+        Func<UmbracoAutomateDbContext>? createContext = null,
+        bool startEngine = true)
     {
         var fixture = createContext is null ? new EfCoreTestFixture() : null;
         var dbContextFactory = new TestDbContextFactory(createContext ?? fixture!.CreateContext);
@@ -189,9 +194,12 @@ internal sealed class WorkflowEngineHost : IAsyncDisposable
         configureServices?.Invoke(services, dbContextFactory);
 
         var provider = services.BuildServiceProvider();
-        await provider.GetRequiredService<IWorkflowHost>().StartAsync(CancellationToken.None);
+        if (startEngine)
+        {
+            await provider.GetRequiredService<IWorkflowHost>().StartAsync(CancellationToken.None);
+        }
 
-        return new WorkflowEngineHost(provider, fixture, dbContextFactory, runRepository, workspace);
+        return new WorkflowEngineHost(provider, fixture, dbContextFactory, runRepository, workspace, startEngine);
     }
 
     /// <summary>
@@ -281,7 +289,11 @@ internal sealed class WorkflowEngineHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await WorkflowHost.StopAsync(CancellationToken.None);
+        if (_startedEngine)
+        {
+            await WorkflowHost.StopAsync(CancellationToken.None);
+        }
+
         await _provider.DisposeAsync();
         _fixture?.Dispose();
     }
