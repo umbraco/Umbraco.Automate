@@ -61,6 +61,8 @@ Choices made during the build that this file left open. Dated, with who decided.
 ## Follow-ups
 
 - The failed-run metric (`AutomateMetrics.RunFailed`) isn't raised for these runs either
+- Alerts are sent one at a time on the outbox loop, so many interrupted runs and a slow mail server
+  or webhook hold up new work on that server. A run that fails before it starts does the same today
 
 ## Log
 
