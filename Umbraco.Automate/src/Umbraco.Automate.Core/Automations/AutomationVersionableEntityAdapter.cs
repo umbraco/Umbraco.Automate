@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Settings;
 using Umbraco.Automate.Core.Triggers.BuiltIn;
 using Umbraco.Automate.Core.Versioning;
@@ -26,15 +27,18 @@ internal sealed class AutomationVersionableEntityAdapter : VersionableEntityAdap
     };
 
     private readonly IAutomationService _automationService;
+    private readonly IAutomationRunService _runService;
     private readonly IAutomationSettingsProtector _settingsProtector;
     private readonly ILogger<AutomationVersionableEntityAdapter> _logger;
 
     public AutomationVersionableEntityAdapter(
         IAutomationService automationService,
+        IAutomationRunService runService,
         IAutomationSettingsProtector settingsProtector,
         ILogger<AutomationVersionableEntityAdapter> logger)
     {
         _automationService = automationService;
+        _runService = runService;
         _settingsProtector = settingsProtector;
         _logger = logger;
     }
@@ -282,7 +286,12 @@ internal sealed class AutomationVersionableEntityAdapter : VersionableEntityAdap
     /// <inheritdoc />
     public override async Task<IReadOnlyCollection<ProtectedVersion>> GetProtectedVersionsAsync(CancellationToken cancellationToken = default)
     {
-        var refs = await _automationService.GetPublishedVersionReferencesAsync(cancellationToken);
-        return refs.Select(r => new ProtectedVersion(r.Id, r.PublishedVersion)).ToList();
+        // Published first: a run that starts in between uses a version in this list, or a newer one.
+        var published = await _automationService.GetPublishedVersionReferencesAsync(cancellationToken);
+        var inUse = await _runService.GetUnfinishedRunVersionReferencesAsync(cancellationToken);
+
+        return published.Select(r => new ProtectedVersion(r.Id, r.PublishedVersion))
+            .Concat(inUse.Select(r => new ProtectedVersion(r.AutomationId, r.Version)))
+            .ToList();
     }
 }

@@ -185,6 +185,14 @@ internal interface IAutomationRunRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Gets each automation version that a run in one of the given statuses uses, once. The version is
+    /// the one of the run's workflow instance, or the run's own when it has no instance.
+    /// </summary>
+    Task<IReadOnlyCollection<(Guid AutomationId, int Version)>> GetRunVersionReferencesByStatusAsync(
+        IReadOnlyCollection<AutomationRunStatus> statuses,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gets the number of runs started since the specified time for an automation.
     /// </summary>
     Task<int> GetRecentRunCountAsync(
