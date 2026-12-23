@@ -123,9 +123,10 @@ Trigger event dispatch and WorkflowCore's internal work queue are powered by a *
 | Stale claim recovery | Claims older than `StaleClaimThreshold` are released for reprocessing |
 | Cleanup | Completed and dead-lettered messages purged after their own configurable retention periods (`CompletedRetention`, `DeadLetteredRetention`) |
 
-**The outbox is used for two purposes:**
+**The outbox is used for three purposes:**
 1. **Trigger dispatch** — `ITriggerDispatcher` publishes trigger events, `TriggerEventHandler` does the fan-out
 2. **WorkflowCore queue** — custom `IQueueProvider` backed by the outbox, so step execution is distributed across nodes
+3. **Alerts for interrupted runs** — recovery stores a message in the transaction that fails a run whose node stopped, and `InterruptedRunHandler` publishes `AutomationRunCompletedNotification` for it. These runs don't count for the circuit breaker
 
 The outbox is an internal implementation detail — not exposed in any public API, interface, or model. All public-facing code interacts only with `ITriggerDispatcher` and WorkflowCore's standard interfaces.
 

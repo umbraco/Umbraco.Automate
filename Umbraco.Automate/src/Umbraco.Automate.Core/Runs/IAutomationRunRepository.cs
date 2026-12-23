@@ -133,7 +133,8 @@ internal interface IAutomationRunRepository
     /// <paramref name="windowSize"/> and only including runs that started after <paramref name="since"/>.
     /// Used by the circuit breaker to derive consecutive-failure count and error rate without a
     /// persisted counter; <paramref name="since"/> is the per-automation window floor that
-    /// advances on re-enable / re-publish so stale failures don't re-trip the breaker.
+    /// advances on re-enable / re-publish so stale failures don't re-trip the breaker. Runs that
+    /// failed because their server stopped are left out, and don't use up the window.
     /// </summary>
     Task<IReadOnlyList<AutomationRunStatus>> GetRecentTerminalStatusesAsync(
         Guid automationId,
