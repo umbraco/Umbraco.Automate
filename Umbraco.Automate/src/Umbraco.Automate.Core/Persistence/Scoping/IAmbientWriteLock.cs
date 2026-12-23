@@ -14,6 +14,11 @@ namespace Umbraco.Automate.Core.Persistence.Scoping;
 /// Call it as the first statement of a scope that reads and then writes. It cannot help when a caller
 /// opened an outer scope and already read in it, because the view is fixed by then.
 /// </para>
+/// <para>
+/// This one is for Automate's own tables. A scope around CMS calls needs
+/// <see cref="Umbraco.Automate.Extensions.CoreScopeWriteLockExtensions.AcquireSqliteWriteLock"/>, which
+/// works even when Automate has its own database.
+/// </para>
 /// </remarks>
 internal interface IAmbientWriteLock
 {
