@@ -1,5 +1,7 @@
 # Fail runs abandoned by a node that died, instead of repeating their steps
 
+> **Status:** Shipped in #786 into `v18/dev`. Four follow-ups are filed (below); the v19 and v17 ports are #790 and #791.
+
 Branch `v18/feature/dead-node-takeover`, cut from `v18/dev`. Source: issue #670.
 
 ## Problem
@@ -75,10 +77,11 @@ statements) move to a shared helper, so both paths follow one rule. No migration
 
 ## Follow-ups
 
-- A clean shutdown in the middle of a step can still make another node repeat it.
-- A node that has never run an automation can't take it over: it logs "is not registered" over and over.
-- Two first triggers of an automation at the same moment can fail with "already registered".
-- Steps waiting for approval stay on the pending approvals list after their run has failed.
+- A clean shutdown in the middle of a step can still make another node repeat it. Filed as #800.
+- A node that has never run an automation can't take it over: it logs "is not registered" over and over. Filed as #799.
+- Two first triggers of an automation at the same moment can fail with "already registered". Done in #792.
+- Steps waiting for approval stay on the pending approvals list after their run has failed. Filed as #797.
+- Runs failed by recovery send no failure alert. Filed as #798.
 
 ## Log
 
