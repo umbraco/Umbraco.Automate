@@ -72,7 +72,10 @@ public class RunLifecycleRaceTests : IAsyncLifetime
                 options.UseQueueProvider(_ => _queue);
             },
             configureServices: (services, dbContextFactory) =>
-                WorkflowEngineHost.AddProductionEngineServices(services, dbContextFactory, publisher.Object),
+            {
+                WorkflowEngineHost.AddProductionEngineServices(services, dbContextFactory, publisher.Object);
+                services.AddSingleton(_eventAggregator.Object);
+            },
             wrapRunRepository: repository =>
             {
                 _engineRepositoryHooks.Inner = repository;
@@ -254,6 +257,21 @@ public class RunLifecycleRaceTests : IAsyncLifetime
         (await GetRunAsync(run.Id)).Status.ShouldBe(AutomationRunStatus.Running);
     }
 
+    [Fact]
+    public async Task Suspend_EngineCouldNotUpdateTheRun_SuspendsItAnyway()
+    {
+        _script.SleepFirst = true;
+        var run = await StartAsync();
+        await WaitForPassAsync(run, 1, WorkflowStatus.Runnable);
+        _engineRepositoryHooks.Before(
+            nameof(IAutomationRunRepository.TryUpdateStatusAsync), () => throw new TimeoutException("The database is busy."));
+
+        (await _runService.SuspendRunAsync(run.Id)).ShouldBe(RunLifecycleResult.Success);
+
+        _engineRepositoryHooks.Calls.ShouldContain(nameof(IAutomationRunRepository.TryUpdateStatusAsync));
+        (await GetRunAsync(run.Id)).Status.ShouldBe(AutomationRunStatus.Suspended);
+    }
+
     // --- Terminate ---
 
     [Fact]
@@ -290,6 +308,8 @@ public class RunLifecycleRaceTests : IAsyncLifetime
         await WaitUntilEngineIsDoneAsync(run);
         (await GetRunAsync(run.Id)).Status.ShouldBe(AutomationRunStatus.Cancelled);
         _completedNotifications.ShouldBeEmpty();
+        _eventAggregator.Verify(
+            e => e.PublishAsync(It.IsAny<AutomationRunCompletedNotification>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     public enum EngineChange

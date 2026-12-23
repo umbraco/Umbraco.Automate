@@ -57,19 +57,21 @@ takes that same lock itself.
 
 ## Tasks
 
-- [ ] Resume a run without overwriting what the engine did meanwhile, including two resumes at once, a
+- [x] Resume a run without overwriting what the engine did meanwhile, including two resumes at once, a
   run waiting for an approval, a refusal, a full outbox, any other error, and a lock left behind by a
   stopped server.
-- [ ] Suspend and terminate a run without overwriting a status it reached meanwhile.
-- [ ] Do the same where the engine itself changes the run's status (`RunFinalizer`, `ActionStepBody`),
+- [x] Suspend and terminate a run without overwriting a status it reached meanwhile.
+- [x] Do the same where the engine itself changes the run's status (`RunFinalizer`, `ActionStepBody`),
   so it can't undo a Terminate.
 
 ## Out of scope
 
 - What Suspend does when the engine is busy with the run: it still marks the run Suspended and the
   workflow carries on.
-- A site that stops between changing the run to Running and resuming the workflow. The run is then
-  recovered at the next start like any interrupted run.
+- A server that stops between changing the run to Running and resuming the workflow, a gap of a few
+  milliseconds. With no other server running, the run is recovered at the next start like any
+  interrupted run. With another one running it stays on Running until someone suspends it, after
+  which it can be resumed.
 - The steps Terminate cancels, and the notifications it does or doesn't send.
 
 ## Decisions
@@ -78,7 +80,17 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 - 23-12-2026: Change the status first and put it back if the engine refuses, rather than read the run again after resuming (change-build, plan, user)
 - 23-12-2026: A full outbox counts as resumed, instead of a 500 (change-build, plan, user)
+- 23-12-2026: Taking over a stopped server's lock no longer fails a run whose workflow is suspended. Otherwise changing the status before resuming would let the resume itself fail the run (change-build, task 1, agent)
+- 23-12-2026: When the engine reports an error but the workflow is no longer suspended, that counts as resumed and the error is only logged (change-build, task 1, agent)
+- 23-12-2026: When it can't be read whether the workflow was resumed, the run goes back to Suspended, because that corrects itself when the workflow ends and Running doesn't (change-build, task 1, agent)
+- 23-12-2026: Terminating a run that ended meanwhile is refused with the answer a finished run gets, and leaves its steps and workflow alone (change-build, task 2, agent)
+- 23-12-2026: `RunFinalizer` and `ActionStepBody` use the same check, and send no notification when a user changed the run first (change-build, task 3, agent)
 
 ## Follow-ups
+
+- A resume cut off by a server stopping, with another server running, leaves the run on Running until someone suspends it (see Out of scope).
+- A run suspended by a failed step ends as Failed after a resume, even when the step then succeeds, because the first attempt still counts as a failed step.
+- Terminate writes back the waiting steps it read earlier, so an approval decided in between shows as cancelled.
+- `EFCoreWorkflowPersistenceProvider` treats every database update error as a concurrent save and drops it, so a resume can report success with the workflow still suspended.
 
 ## Log

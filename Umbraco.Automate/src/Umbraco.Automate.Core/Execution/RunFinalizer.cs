@@ -169,10 +169,7 @@ internal sealed class RunFinalizer
         }
 
         // A user can have terminated the run since it was read above; it stays Cancelled then.
-        if (!await _runRepository.TryUpdateStatusAsync(
-            run,
-            [AutomationRunStatus.Pending, AutomationRunStatus.Running, AutomationRunStatus.Suspended],
-            cancellationToken))
+        if (!await _runRepository.TryUpdateStatusAsync(run, AutomationRunService.UnfinishedStatuses, cancellationToken))
         {
             return;
         }

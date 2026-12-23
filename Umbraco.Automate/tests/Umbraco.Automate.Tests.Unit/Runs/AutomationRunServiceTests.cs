@@ -239,9 +239,9 @@ public class AutomationRunServiceTests
     }
 
     [Fact]
-    public async Task SuspendRun_EngineSuspendsTheWorkflow_LeavesTheRunToRunFinalizer()
+    public async Task SuspendRun_ResumedStraightAfter_LeavesTheRunAlone()
     {
-        // Writing the status here as well could undo a resume that came straight after.
+        GivenWorkflow(WorkflowStatus.Runnable);
         _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(BuildRun(AutomationRunStatus.Running));
         _workflowHost.Setup(h => h.SuspendWorkflow("instance-1")).ReturnsAsync(true);
