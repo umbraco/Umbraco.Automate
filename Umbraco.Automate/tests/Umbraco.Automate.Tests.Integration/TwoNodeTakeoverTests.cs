@@ -166,8 +166,9 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
 
         _probe.Executions.ShouldBe(["B:first"]);
 
-        // About two a round: the scheduled wake-up, and the poller finding the instance due.
-        messages.ShouldBeLessThanOrEqualTo(4 * rounds);
+        // About two a round: the scheduled wake-up, and the poller finding the instance due. Without
+        // postponing it is over seven, so the limit leaves room for a slow agent.
+        messages.ShouldBeLessThanOrEqualTo(5 * rounds);
 
         // The compiler's warning about the missing step and the one about postponing.
         problems.ShouldBeLessThanOrEqualTo(3 * rounds);
