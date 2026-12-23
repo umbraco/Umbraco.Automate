@@ -28,7 +28,8 @@ public class WorkflowLockProviderTests
         FakeTimeProvider timeProvider,
         WorkflowLockOptions? options = null,
         Mock<IWorkflowNodeHeartbeatStore>? heartbeatStore = null,
-        bool eligible = true)
+        bool eligible = true,
+        WorkflowEngineShutdown? shutdown = null)
     {
         var eligibility = new Mock<IExecutionNodeEligibility>();
         eligibility.Setup(e => e.CanExecuteWorkflows()).Returns(() => eligible);
@@ -39,6 +40,7 @@ public class WorkflowLockProviderTests
             eligibility.Object,
             Options.Create(options ?? new WorkflowLockOptions()),
             timeProvider,
+            shutdown ?? new WorkflowEngineShutdown(),
             NullLogger<WorkflowLockProvider>.Instance);
     }
 
@@ -257,20 +259,16 @@ public class WorkflowLockProviderTests
     }
 
     [Fact]
-    public async Task Stop_ReleasesEveryOwnedId()
+    public async Task Stop_ExpiresHeldLocksInsteadOfReleasingThem()
     {
         var timeProvider = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var options = new WorkflowLockOptions { RenewalInterval = TimeSpan.FromMilliseconds(50) };
 
-        var released = new List<string>();
-        var store = new Mock<IWorkflowLockStore>();
-        store.Setup(s => s.TryAcquireAsync(
-                It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        store.Setup(s => s.RenewAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-        store.Setup(s => s.ReleaseAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .Callback<string, Guid, CancellationToken>((id, _, _) => released.Add(id))
+        var store = GrantingStore();
+        var expired = new List<string>();
+        store.Setup(s => s.RenewAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid>(), timeProvider.GetUtcNow().UtcDateTime, It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyCollection<string>, Guid, DateTime, CancellationToken>((ids, _, _, _) => expired.AddRange(ids))
             .Returns(Task.CompletedTask);
 
         var provider = CreateProvider(store, timeProvider, options);
@@ -281,10 +279,176 @@ public class WorkflowLockProviderTests
 
         await provider.Stop();
 
-        released.ShouldContain("owned-1");
-        released.ShouldContain("owned-2");
-        released.Count.ShouldBe(2);
+        expired.ShouldBe(["owned-1", "owned-2"], ignoreOrder: true);
+        VerifyNeverReleased(store);
     }
+
+    // A step that ignores its cancellation ends whenever it likes, and the engine then releases its lock.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReleaseLock_OfAnAbandonedLock_DoesNotReleaseIt(bool afterStop)
+    {
+        var store = GrantingStore();
+        var provider = CreateProvider(store, new FakeTimeProvider(DateTimeOffset.UtcNow));
+        await provider.Start();
+        await provider.AcquireLock("lock-1", CancellationToken.None);
+
+        provider.AbandonHeldLocks();
+        if (afterStop)
+        {
+            await provider.Stop();
+        }
+
+        await provider.ReleaseLock("lock-1");
+
+        VerifyNeverReleased(store);
+    }
+
+    [Theory]
+    [InlineData("instance", false)]
+    [InlineData("poll runnables", false)]
+    [InlineData("evt:event", true)]
+    public async Task AcquireLock_WhileShuttingDown_IsOnlyGrantedForAnEvent(string lockId, bool granted)
+    {
+        var shutdown = new WorkflowEngineShutdown();
+        var provider = CreateProvider(GrantingStore(), new FakeTimeProvider(DateTimeOffset.UtcNow), shutdown: shutdown);
+        shutdown.Begin();
+
+        (await provider.AcquireLock(lockId, CancellationToken.None)).ShouldBe(granted);
+    }
+
+    [Fact]
+    public async Task WaitForLocksReleasedAsync_NoneHeld_ReturnsAtOnce()
+    {
+        var provider = CreateProvider(GrantingStore(), new FakeTimeProvider(DateTimeOffset.UtcNow));
+
+        var waiting = provider.WaitForLocksReleasedAsync(TimeSpan.FromMinutes(1));
+
+        waiting.IsCompletedSuccessfully.ShouldBeTrue();
+        (await waiting).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task WaitForLocksReleasedAsync_StillHeldAtTheEnd_ReturnsFalse()
+    {
+        var provider = CreateProvider(GrantingStore(), new FakeTimeProvider(DateTimeOffset.UtcNow));
+        await provider.AcquireLock("lock-1", CancellationToken.None);
+
+        (await provider.WaitForLocksReleasedAsync(TimeSpan.FromMilliseconds(50))).ShouldBeFalse();
+    }
+
+    // Otherwise the engine would stop with the lock just taken, and leave a run that did nothing wrong
+    // to be marked as failed.
+    [Fact]
+    public async Task WaitForLocksReleasedAsync_LockStillBeingAcquired_WaitsForItToBeReleased()
+    {
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new Mock<IWorkflowLockStore>();
+        store.Setup(s => s.TryAcquireAsync(
+                It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns(answer.Task);
+        var provider = CreateProvider(store, new FakeTimeProvider(DateTimeOffset.UtcNow));
+        var acquiring = provider.AcquireLock("lock-1", CancellationToken.None);
+
+        var waiting = provider.WaitForLocksReleasedAsync(TimeSpan.FromMinutes(1));
+        waiting.IsCompleted.ShouldBeFalse();
+
+        answer.SetResult(true);
+        await acquiring;
+        await provider.ReleaseLock("lock-1");
+
+        (await waiting.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeTrue();
+    }
+
+    // A pass still looks for events its step missed after it has released its lock.
+    [Fact]
+    public async Task WaitForLocksReleasedAsync_LockJustReleased_WaitsAMoment()
+    {
+        var provider = CreateProvider(GrantingStore(), new FakeTimeProvider(DateTimeOffset.UtcNow));
+        await provider.AcquireLock("lock-1", CancellationToken.None);
+        await provider.ReleaseLock("lock-1");
+
+        var waiting = provider.WaitForLocksReleasedAsync(TimeSpan.FromMinutes(1));
+
+        waiting.IsCompleted.ShouldBeFalse();
+        (await waiting.WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeTrue();
+    }
+
+    // Its pass has ended, so there is nothing to wait for. The save just before may have failed too, so
+    // the next node must not carry on from it.
+    [Fact]
+    public async Task ReleaseLock_StoreFails_IsNotWaitedForAndExpiredAtTheStop()
+    {
+        var store = GrantingStore();
+        store.Setup(s => s.ReleaseAsync("lock-1", It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database unavailable"));
+        var timeProvider = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var provider = CreateProvider(store, timeProvider);
+        await provider.Start();
+        await provider.AcquireLock("lock-1", CancellationToken.None);
+        await Should.ThrowAsync<InvalidOperationException>(() => provider.ReleaseLock("lock-1"));
+
+        (await provider.WaitForLocksReleasedAsync(TimeSpan.FromMinutes(1)).WaitAsync(TimeSpan.FromSeconds(5))).ShouldBeTrue();
+        await provider.Stop();
+
+        store.Verify(
+            s => s.RenewAsync(
+                It.Is<IReadOnlyCollection<string>>(ids => ids.Contains("lock-1")),
+                It.IsAny<Guid>(),
+                timeProvider.GetUtcNow().UtcDateTime,
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ShuttingDown_KeepsTheHeartbeatUntilItStops()
+    {
+        var beats = 0;
+        var heartbeatStore = new Mock<IWorkflowNodeHeartbeatStore>();
+        var shutdown = new WorkflowEngineShutdown();
+        var beatsWhileShuttingDown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        heartbeatStore.Setup(s => s.BeatAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Callback(() =>
+            {
+                // The first beat is what starts the shutdown, so any later one was written during it.
+                shutdown.Begin();
+                if (Interlocked.Increment(ref beats) == 3)
+                {
+                    beatsWhileShuttingDown.TrySetResult();
+                }
+            })
+            .Returns(Task.CompletedTask);
+        var eligibility = new Mock<IExecutionNodeEligibility>();
+        eligibility.Setup(e => e.CanExecuteWorkflows()).Returns(() => !shutdown.HasBegun);
+        var provider = new WorkflowLockProvider(
+            GrantingStore().Object,
+            heartbeatStore.Object,
+            eligibility.Object,
+            Options.Create(new WorkflowLockOptions { RenewalInterval = TimeSpan.FromMilliseconds(20) }),
+            new FakeTimeProvider(DateTimeOffset.UtcNow),
+            shutdown,
+            NullLogger<WorkflowLockProvider>.Instance);
+
+        await provider.Start();
+        await beatsWhileShuttingDown.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        heartbeatStore.Verify(s => s.RemoveAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        await provider.Stop();
+        heartbeatStore.Verify(s => s.RemoveAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private static Mock<IWorkflowLockStore> GrantingStore()
+    {
+        var store = new Mock<IWorkflowLockStore>();
+        store.Setup(s => s.TryAcquireAsync(
+                It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        return store;
+    }
+
+    private static void VerifyNeverReleased(Mock<IWorkflowLockStore> store) => store.Verify(
+        s => s.ReleaseAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
 
     [Fact]
     public async Task Stop_DoesNotThrow_WhenNothingWasEverAcquiredOrStarted()
