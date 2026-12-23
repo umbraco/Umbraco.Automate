@@ -102,10 +102,8 @@ internal sealed class RunFinalizer
         }
 
         // Clean up step runs left in Running status (e.g. from retries that threw
-        // before the step status could be updated). IAutomationRunRepository.SaveAsync
-        // does not cascade to StepRuns (see its own doc comment and
-        // AutomationRunFactory.UpdateEntity, which only writes the run's own columns), so
-        // each mutated step must be persisted explicitly via UpdateStepRunAsync — the same
+        // before the step status could be updated). Updating the run does not cascade to its step
+        // runs, so each mutated step must be persisted explicitly via UpdateStepRunAsync — the same
         // pattern ActionStepBody and AutomationRunService.TerminateRunAsync use — or the
         // status change here is silently dropped.
         var now = DateTime.UtcNow;
@@ -170,7 +168,11 @@ internal sealed class RunFinalizer
             run.Error = firstFailed.Error;
         }
 
-        await _runRepository.SaveAsync(run, cancellationToken);
+        // A user can have terminated the run since it was read above; it stays Cancelled then.
+        if (!await _runRepository.TryUpdateStatusAsync(run, AutomationRunService.UnfinishedStatuses, cancellationToken))
+        {
+            return;
+        }
 
         using (ICoreScope scope = _scopeProvider.CreateCoreScope())
         {
@@ -216,7 +218,7 @@ internal sealed class RunFinalizer
         if (run is { Status: AutomationRunStatus.Suspended } && filterError is not null && run.Error != filterError)
         {
             run.Error = filterError;
-            await _runRepository.SaveAsync(run, cancellationToken);
+            await _runRepository.TryUpdateStatusAsync(run, [AutomationRunStatus.Suspended], cancellationToken);
             return;
         }
 
@@ -230,7 +232,10 @@ internal sealed class RunFinalizer
         // Every step on such a run says Completed, so without the error nothing explains the pause.
         run.Status = AutomationRunStatus.Suspended;
         run.Error = filterError;
-        await _runRepository.SaveAsync(run, cancellationToken);
+        if (!await _runRepository.TryUpdateStatusAsync(run, [AutomationRunStatus.Running], cancellationToken))
+        {
+            return;
+        }
 
         // The dispatcher handles NotifyOn.Suspended via this notification.
         using (ICoreScope scope = _scopeProvider.CreateCoreScope())

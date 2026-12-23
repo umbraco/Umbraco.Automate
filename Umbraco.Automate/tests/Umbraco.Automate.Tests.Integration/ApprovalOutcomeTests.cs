@@ -551,10 +551,10 @@ public class ApprovalOutcomeTests : IAsyncLifetime
                     return StoreWorkflowIdAsync(() => (Task)targetMethod.Invoke(Inner, args)!);
                 }
 
-                if (targetMethod.Name == nameof(IAutomationRunRepository.SaveAsync)
+                if (targetMethod.Name == nameof(IAutomationRunRepository.TryUpdateStatusAsync)
                     && args?[0] is AutomationRun { Status: AutomationRunStatus.Suspended })
                 {
-                    return SaveSuspendedAsync(() => (Task<AutomationRun>)targetMethod.Invoke(Inner, args)!);
+                    return SaveSuspendedAsync(() => (Task<bool>)targetMethod.Invoke(Inner, args)!);
                 }
             }
 
@@ -577,7 +577,7 @@ public class ApprovalOutcomeTests : IAsyncLifetime
             _workflowIdStored.TrySetResult();
         }
 
-        private async Task<AutomationRun> SaveSuspendedAsync(Func<Task<AutomationRun>> save)
+        private async Task<bool> SaveSuspendedAsync(Func<Task<bool>> save)
         {
             _suspendSaveReached.TrySetResult();
             await _workflowIdStored.Task.WaitAsync(TestTimeouts.WorkflowWait);
