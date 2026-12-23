@@ -31,6 +31,7 @@ public class EFCoreWorkflowLockTakeoverTests : IDisposable
     [Theory]
     [InlineData(AutomationRunStatus.Running)]
     [InlineData(AutomationRunStatus.Pending)]
+    [InlineData(AutomationRunStatus.Suspended)]
     public async Task TryAcquireAsync_AbandonedLease_FailsTheRunItsStepsAndItsInstance(AutomationRunStatus status)
     {
         var instanceId = await SeedRunAsync(status, StepRunStatus.Running);
@@ -129,7 +130,6 @@ public class EFCoreWorkflowLockTakeoverTests : IDisposable
 
     [Theory]
     [InlineData(AutomationRunStatus.Cancelled)]
-    [InlineData(AutomationRunStatus.Suspended)]
     [InlineData(AutomationRunStatus.Completed)]
     public async Task TryAcquireAsync_AbandonedLeaseOfARunNoLongerInFlight_LeavesItAlone(AutomationRunStatus status)
     {
@@ -145,10 +145,13 @@ public class EFCoreWorkflowLockTakeoverTests : IDisposable
     /// A node can stop after it suspended a workflow but before it released the lease. The run is Running
     /// again when it is resumed, and the resume is what takes the lease over (#796).
     /// </summary>
-    [Fact]
-    public async Task TryAcquireAsync_AbandonedLeaseOfASuspendedInstance_LeavesTheRunAlone()
+    [Theory]
+    [InlineData(AutomationRunStatus.Running, StepRunStatus.Failed)]
+    [InlineData(AutomationRunStatus.Suspended, StepRunStatus.Running)]
+    public async Task TryAcquireAsync_AbandonedLeaseOfASuspendedInstance_LeavesTheRunAlone(
+        AutomationRunStatus runStatus, StepRunStatus stepStatus)
     {
-        var instanceId = await SeedRunAsync(AutomationRunStatus.Running, StepRunStatus.Failed);
+        var instanceId = await SeedRunAsync(runStatus, stepStatus);
         await using (var db = _fixture.CreateContext())
         {
             (await db.WorkflowInstances.SingleAsync()).Status = (int)WorkflowStatus.Suspended;
@@ -160,7 +163,8 @@ public class EFCoreWorkflowLockTakeoverTests : IDisposable
         (await AcquireAsync(Store(), instanceId, NewOwner)).ShouldBeTrue();
 
         await using var saved = _fixture.CreateContext();
-        (await saved.AutomationRuns.SingleAsync()).Status.ShouldBe((int)AutomationRunStatus.Running);
+        (await saved.AutomationRuns.SingleAsync()).Status.ShouldBe((int)runStatus);
+        (await saved.StepRuns.SingleAsync()).Status.ShouldBe((int)stepStatus);
         (await saved.WorkflowInstances.SingleAsync()).Status.ShouldBe((int)WorkflowStatus.Suspended);
     }
 

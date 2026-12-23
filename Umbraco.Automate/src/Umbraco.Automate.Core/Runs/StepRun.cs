@@ -8,6 +8,12 @@ namespace Umbraco.Automate.Core.Runs;
 /// </summary>
 public sealed class StepRun : IAutomateEntity
 {
+    /// <summary>The error of a step that waited for input, such as an approval, when its run ended.</summary>
+    internal const string AwaitingInputWhenRunEndedError = "Step was awaiting input when the run ended";
+
+    /// <summary>The error of a step that was sleeping when its run ended.</summary>
+    internal const string SleepingWhenRunEndedError = "Step was sleeping when the run ended";
+
     /// <inheritdoc />
     public Guid Id { get; internal set; }
 

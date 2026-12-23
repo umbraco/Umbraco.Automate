@@ -8,7 +8,8 @@ namespace Umbraco.Automate.Core.Execution;
 internal interface IStuckRunRecovery
 {
     /// <summary>
-    /// Marks runs left in Running/Pending as Failed and terminates their workflow instances.
+    /// Marks runs left in Running/Pending, or Suspended with a step cut short, as Failed and terminates
+    /// their workflow instances.
     /// </summary>
     Task RecoverStuckRunsAsync(CancellationToken cancellationToken);
 }
