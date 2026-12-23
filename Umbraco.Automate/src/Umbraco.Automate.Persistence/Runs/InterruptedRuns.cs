@@ -108,7 +108,8 @@ internal static class InterruptedRuns
 
     /// <summary>
     /// Fails the run of a workflow instance whose node stopped partway through a pass, unless the
-    /// run can still resume or is no longer in flight.
+    /// run can still resume or is no longer in flight. A Suspended instance was saved after its pass, so
+    /// no step was interrupted; resuming its run is often what takes the lease over.
     /// </summary>
     /// <param name="db">The context, inside the transaction that takes the lease over.</param>
     /// <param name="instanceId">The workflow instance ID, which is the lock ID.</param>
@@ -125,7 +126,9 @@ internal static class InterruptedRuns
     {
         // Most lock IDs that get this far have no run at all, so look for one before the wider reads.
         var runIds = await db.AutomationRuns
-            .Where(r => r.WorkflowInstanceId == instanceId && NonTerminalStatuses.Contains(r.Status))
+            .Where(r => r.WorkflowInstanceId == instanceId
+                && NonTerminalStatuses.Contains(r.Status)
+                && !db.WorkflowInstances.Any(wi => wi.Id == instanceId && wi.Status == (int)WorkflowStatus.Suspended))
             .Select(r => r.Id)
             .ToListAsync(cancellationToken);
 
