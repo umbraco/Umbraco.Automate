@@ -1,3 +1,4 @@
+using Umbraco.Automate.Core.Automations;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -8,16 +9,17 @@ namespace Umbraco.Automate.Core.Execution.ControlFlow;
 /// <see cref="UnavailableStepBody"/> placeholder for a step that can't be resolved)
 /// instead of resolving from DI. Analogous to <see cref="ActionWorkflowStep"/> for actions.
 /// </summary>
-internal sealed class ControlFlowWorkflowStep : WorkflowStep
+internal sealed class ControlFlowWorkflowStep : ConnectionFilteringWorkflowStep
 {
     private readonly StepBody _stepBody;
 
-    public ControlFlowWorkflowStep(StepBody stepBody)
+    public ControlFlowWorkflowStep(StepConfiguration configuration, StepBody stepBody)
+        : base(configuration)
     {
         _stepBody = stepBody;
     }
 
     public override Type BodyType => _stepBody.GetType();
 
-    public override IStepBody ConstructBody(IServiceProvider serviceProvider) => _stepBody;
+    protected override IStepBody ConstructInnerBody(IServiceProvider serviceProvider) => _stepBody;
 }

@@ -12,6 +12,7 @@
     <Project Path="Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Umbraco.Automate.Web.StaticAssets.csproj" />
   </Folder>
   <Folder Name="/Umbraco.Automate/tests/">
+    <Project Path="Umbraco.Automate/tests/Umbraco.Automate.Tests.CmsIntegration/Umbraco.Automate.Tests.CmsIntegration.csproj" />
     <Project Path="Umbraco.Automate/tests/Umbraco.Automate.Tests.Common/Umbraco.Automate.Tests.Common.csproj" />
     <Project Path="Umbraco.Automate/tests/Umbraco.Automate.Tests.Integration/Umbraco.Automate.Tests.Integration.csproj" />
     <Project Path="Umbraco.Automate/tests/Umbraco.Automate.Tests.Unit/Umbraco.Automate.Tests.Unit.csproj" />
@@ -29,5 +30,9 @@
   </Folder>
   <Folder Name="/Umbraco.Automate.Slack/">
     <Project Path="Umbraco.Automate.Slack/src/Umbraco.Automate.Slack/Umbraco.Automate.Slack.csproj" />
+  </Folder>
+  <Folder Name="/Umbraco.Automate.Slack/tests/">
+    <Project Path="Umbraco.Automate.Slack/tests/Umbraco.Automate.Slack.Tests.Unit/Umbraco.Automate.Slack.Tests.Unit.csproj" />
+    <Project Path="Umbraco.Automate.Slack/tests/Umbraco.Automate.Slack.Tests.Integration/Umbraco.Automate.Slack.Tests.Integration.csproj" />
   </Folder>
 </Solution>

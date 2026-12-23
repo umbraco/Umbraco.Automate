@@ -140,6 +140,7 @@ internal static class AmbientDbContextFactoryExtensions
         // Shared by every participating DbContext: whether Automate targets the Umbraco database, and
         // the ambient transaction if it does, are properties of the host rather than of one context.
         services.TryAddSingleton<IAmbientAutomateConnection, UmbracoAmbientAutomateConnection>();
+        services.TryAddSingleton<IAmbientWriteLock, AmbientSqliteWriteLock>();
 
         ServiceDescriptor pooled = services.LastOrDefault(
                 descriptor => descriptor.ServiceType == typeof(IDbContextFactory<TDbContext>))

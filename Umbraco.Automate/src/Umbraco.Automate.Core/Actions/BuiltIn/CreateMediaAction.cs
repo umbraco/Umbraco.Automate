@@ -217,9 +217,7 @@ public sealed class CreateMediaAction : ActionBase<CreateMediaSettings, CreateMe
             }
         }
 
-        var userKey = _backOfficeSecurityAccessor.BackOfficeSecurity?.CurrentUser?.Key
-            ?? context.ExecutionContext?.ServiceAccountKey
-            ?? throw new InvalidOperationException("No backoffice identity available. Ensure the automation is running within a workspace with a valid service account.");
+        var userKey = BuiltInActionHelpers.GetActingUserKey(_backOfficeSecurityAccessor, context);
 
         var userId = await _userIdKeyResolver.GetAsync(userKey);
 
@@ -264,7 +262,7 @@ public sealed class CreateMediaAction : ActionBase<CreateMediaSettings, CreateMe
         var status = result.Result?.Result ?? OperationResultType.FailedExceptionThrown;
         return ActionResult.Failed(
             new InvalidOperationException($"Failed to save new media under '{parentKey}': {status}"),
-            MapErrorCategory(status));
+            BuiltInActionHelpers.MapSaveErrorCategory(status));
     }
 
     /// <summary>
@@ -367,12 +365,4 @@ public sealed class CreateMediaAction : ActionBase<CreateMediaSettings, CreateMe
             media.SetValue(alias, value);
         }
     }
-
-    private static StepRunErrorCategory MapErrorCategory(OperationResultType status) => status switch
-    {
-        OperationResultType.FailedCancelledByEvent => StepRunErrorCategory.Cancelled,
-        OperationResultType.FailedCannot => StepRunErrorCategory.Validation,
-        OperationResultType.FailedExceptionThrown => StepRunErrorCategory.Unknown,
-        _ => StepRunErrorCategory.Unknown,
-    };
 }

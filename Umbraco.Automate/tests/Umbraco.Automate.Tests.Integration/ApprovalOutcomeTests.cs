@@ -1,38 +1,16 @@
 using System.Reflection;
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Umbraco.Automate.Core;
-using Umbraco.Automate.Core.Actions;
 using Umbraco.Automate.Core.Actions.BuiltIn;
-using Umbraco.Automate.Core.Actions.Middleware;
 using Umbraco.Automate.Core.Automations;
-using Umbraco.Automate.Core.Bindings;
-using Umbraco.Automate.Core.Conditions;
-using Umbraco.Automate.Core.Configuration;
-using Umbraco.Automate.Core.Connections;
-using Umbraco.Automate.Core.ControlFlow;
-using Umbraco.Automate.Core.Diagnostics;
 using Umbraco.Automate.Core.Dispatch;
-using Umbraco.Automate.Core.Dispatch.Authorization;
 using Umbraco.Automate.Core.Execution;
-using Umbraco.Automate.Core.Execution.ControlFlow;
-using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Runs;
-using Umbraco.Automate.Core.Security;
-using Umbraco.Automate.Core.Settings;
-using Umbraco.Automate.Core.Triggers;
-using Umbraco.Automate.Core.Triggers.BuiltIn;
-using Umbraco.Automate.Core.Versioning;
-using Umbraco.Automate.Core.Workspaces;
-using Umbraco.Automate.Persistence.Runs;
 using Umbraco.Automate.Testing.Builders;
 using Umbraco.Automate.Tests.Common;
 using Umbraco.Automate.Tests.Common.Fixtures;
 using Umbraco.Cms.Core.Events;
-using Umbraco.Cms.Core.Models.Membership;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -53,113 +31,28 @@ namespace Umbraco.Automate.Tests.Integration;
 [Collection("WorkflowHost")]
 public class ApprovalOutcomeTests : IAsyncLifetime
 {
-    private ServiceProvider _provider = null!;
+    private WorkflowEngineHost _host = null!;
     private IWorkflowHost _workflowHost = null!;
-    private EfCoreTestFixture _fixture = null!;
-    private TriggerEventHandler _handler = null!;
     private IAutomationRunRepository _runRepository = null!;
     private WaitingForInputHookProxy _runRepositoryHook = null!;
     private IPersistenceProvider _persistence = null!;
-    private Mock<IAutomationService> _automationServiceMock = null!;
 
     public async Task InitializeAsync()
     {
-        _fixture = new EfCoreTestFixture();
-        var dbContextFactory = new TestDbContextFactory(_fixture.CreateContext);
-        var configuration = new ConfigurationBuilder().Build();
-
-        var modelResolver = new EditableModelResolver(new ConfigurationReferenceResolver(configuration));
-
-        var actions = new ActionCollection(() =>
-        {
-            var deps = new ActionInfrastructure(modelResolver);
-            return new IAction[]
+        _host = await WorkflowEngineHost.StartAsync(
+            deps => [WorkflowEngineHost.LogMessage(deps), new RequestApprovalAction(deps)],
+            configureWorkflow: o => o.UsePollInterval(TestTimeouts.EventPollInterval),
+            configureServices: (services, _) => services.AddSingleton<IGreyList, NoGreyList>(),
+            wrapRunRepository: runRepository =>
             {
-                new LogMessageAction(deps, LoggerFactory.Create(b => b.AddDebug()).CreateLogger<LogMessageAction>()),
-                new RequestApprovalAction(deps),
-            };
-        });
-
-        var triggers = new TriggerCollection(() =>
-        {
-            var deps = new TriggerInfrastructure(modelResolver);
-            return new ITrigger[] { new ManualTrigger(deps) };
-        });
-
-        var controlFlow = new ControlFlowCollection(Array.Empty<IControlFlow>);
-        var middlewareCollection = new ActionMiddlewareCollection(Array.Empty<IActionMiddleware>);
-
-        var services = new ServiceCollection();
-        services.AddLogging(b => b.AddDebug());
-        services.AddWorkflow(o => o.UsePollInterval(TestTimeouts.EventPollInterval));
-        services.AddSingleton<IGreyList, NoGreyList>();
-
-        _runRepository = new EFCoreAutomationRunRepository(dbContextFactory);
-        var hookedRepository = DispatchProxy.Create<IAutomationRunRepository, WaitingForInputHookProxy>();
-        _runRepositoryHook = (WaitingForInputHookProxy)(object)hookedRepository;
-        _runRepositoryHook.Inner = _runRepository;
-        services.AddSingleton(hookedRepository);
-
-        services.AddSingleton(actions);
-        services.AddSingleton(triggers);
-        services.AddSingleton(controlFlow);
-        services.AddSingleton(middlewareCollection);
-        services.AddSingleton(new BindingEvaluator(new BindingFilterCollection(Array.Empty<IBindingFilter>)));
-        services.AddSingleton<ForEachCollectionCache>();
-        services.AddSingleton<StepOutputHydrationCache>();
-        services.AddSingleton<SettingsBindingResolver>();
-        services.AddSingleton<ConditionEvaluator>();
-        services.AddSingleton<ActionMiddlewarePipeline>();
-        services.AddMetrics();
-        services.AddSingleton<AutomateMetrics>();
-
-        var workspace = new WorkspaceBuilder().WithName("Approval Outcome Workspace").Build();
-        var workspaceService = new Mock<IWorkspaceService>();
-        workspaceService.Setup(w => w.GetWorkspaceAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(workspace);
-        services.AddSingleton(workspaceService.Object);
-
-        var serviceAccountResolver = new Mock<IWorkspaceServiceAccountResolver>();
-        serviceAccountResolver.Setup(r => r.GetServiceAccountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Mock.Of<IUser>(u => u.AllowedSections == new[] { "content", "media", "members", "users" }));
-        services.AddSingleton(serviceAccountResolver.Object);
-        services.AddSingleton<ISectionAccessChecker, SectionAccessChecker>();
-
-        services.AddSingleton(new TriggerDispatchAuthorizerCollection(Array.Empty<ITriggerDispatchAuthorizer>));
-        services.AddSingleton(Mock.Of<IConnectionService>());
-
-        services.Configure<RateLimitingOptions>(o => o.Enabled = false);
-        services.AddSingleton<IRateLimitService, RateLimitService>();
-
-        services.AddSingleton<IStepErrorClassifier, DefaultStepErrorClassifier>();
-        services.AddSingleton<IWorkflowCompiler, WorkflowCompiler>();
-        services.AddSingleton<ICircuitBreakerService, StubCircuitBreakerService>();
-        services.AddSingleton<IEventAggregator>(Mock.Of<IEventAggregator>());
-        services.AddSingleton<AutomateReadinessSignal>();
-        services.AddSingleton<IAutomationExecutor, AutomationExecutor>();
-
-        _provider = services.BuildServiceProvider();
-
-        _workflowHost = _provider.GetRequiredService<IWorkflowHost>();
-        _persistence = _provider.GetRequiredService<IPersistenceProvider>();
-        await _workflowHost.StartAsync(CancellationToken.None);
-
-        _automationServiceMock = new Mock<IAutomationService>();
-
-        var nodeEligibility = new Mock<IExecutionNodeEligibility>();
-        nodeEligibility.Setup(e => e.CanExecuteWorkflows()).Returns(true);
-
-        _handler = new TriggerEventHandler(
-            _automationServiceMock.Object,
-            Mock.Of<IEntityVersionService>(),
-            _provider.GetRequiredService<IAutomationExecutor>(),
-            nodeEligibility.Object,
-            triggers,
-            _provider.GetRequiredService<IWorkspaceServiceAccountResolver>(),
-            _provider.GetRequiredService<ISectionAccessChecker>(),
-            _provider.GetRequiredService<TriggerDispatchAuthorizerCollection>(),
-            _provider.GetRequiredService<IOptionsMonitor<ExecutionOptions>>(),
-            _provider.GetRequiredService<ILogger<TriggerEventHandler>>());
+                var hookedRepository = DispatchProxy.Create<IAutomationRunRepository, WaitingForInputHookProxy>();
+                _runRepositoryHook = (WaitingForInputHookProxy)(object)hookedRepository;
+                _runRepositoryHook.Inner = runRepository;
+                return hookedRepository;
+            });
+        _workflowHost = _host.WorkflowHost;
+        _runRepository = _host.RunRepository;
+        _persistence = _host.Persistence;
     }
 
     [Theory]
@@ -353,6 +246,37 @@ public class ApprovalOutcomeTests : IAsyncLifetime
         resumed!.Status.ShouldBe(AutomationRunStatus.Running);
     }
 
+    [Fact]
+    public async Task Run_WaitingBeforeItsWorkflowIdIsStored_CanStillBeTerminated()
+    {
+        // A fast run reaches the approval while the executor is still storing the workflow ID. The
+        // step then marks the run Suspended from a copy that has no ID; saving that copy must not
+        // clear the stored ID, or the run can no longer be terminated.
+        var approvalStep = ApprovalStep();
+
+        var automation = new AutomationBuilder()
+            .WithAlias("test-approval-late-workflow-id")
+            .WithName("test-approval-late-workflow-id")
+            .WithManualTrigger()
+            .AddStep(approvalStep)
+            .WithTriggerConnection(approvalStep.Id)
+            .Build();
+
+        _runRepositoryHook.StoreWorkflowIdDuringSuspendSave = true;
+
+        var run = await RunToApprovalAsync(automation, approvalStep);
+        await WaitForRunStatusAsync(run, AutomationRunStatus.Suspended, TestTimeouts.WorkflowWait);
+
+        var runService = new AutomationRunService(
+            _runRepository,
+            Mock.Of<IRunDataSanitizer>(),
+            _workflowHost,
+            _host.Services.GetRequiredService<IEventAggregator>(),
+            _host.Services.GetRequiredService<ILogger<AutomationRunService>>());
+
+        (await runService.TerminateRunAsync(run.Id)).ShouldBe(RunLifecycleResult.Success);
+    }
+
     // --- Re-run: the decision was saved on the step run, the workflow was not ---
     // (For the same window across a restart, see TerminalStepFailureTests and StuckRunRecoveryTests, #467.)
 
@@ -499,16 +423,7 @@ public class ApprovalOutcomeTests : IAsyncLifetime
 
     private async Task<AutomationRun> StartRunAsync(Automation automation)
     {
-        _automationServiceMock
-            .Setup(s => s.GetAllAutomationsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { automation });
-
-        var triggerMessage = new TriggerEventMessage
-        {
-            TriggerAlias = "umbracoAutomate.manual",
-            InitiatorType = "system",
-        };
-        await _handler.HandleAsync(JsonSerializer.Serialize(triggerMessage, JsonOptions.Default), CancellationToken.None);
+        await _host.TriggerAsync(automation);
 
         return await WaitForRunAsync(automation.Id, TestTimeouts.WorkflowWait);
     }
@@ -607,16 +522,14 @@ public class ApprovalOutcomeTests : IAsyncLifetime
         throw new TimeoutException($"Workflow for run {run.Id} did not reach {status} within {timeout}.");
     }
 
-    public async Task DisposeAsync()
-    {
-        await _workflowHost.StopAsync(CancellationToken.None);
-        await _provider.DisposeAsync();
-        _fixture.Dispose();
-    }
+    public async Task DisposeAsync() => await _host.DisposeAsync();
+
     /// <summary>
     /// Passes every call through to the real repository, and runs <see cref="OnWaitingForInput"/>
     /// once a step run has been saved as <see cref="StepRunStatus.WaitingForInput"/>, before the
-    /// step body carries on.
+    /// step body carries on. With <see cref="StoreWorkflowIdDuringSuspendSave"/>, the executor's
+    /// write of the workflow ID lands after the step has loaded the run and before it saves the run
+    /// as <see cref="AutomationRunStatus.Suspended"/>.
     /// </summary>
     internal class WaitingForInputHookProxy : DispatchProxy
     {
@@ -624,8 +537,27 @@ public class ApprovalOutcomeTests : IAsyncLifetime
 
         public Func<StepRun, Task>? OnWaitingForInput { get; set; }
 
+        public bool StoreWorkflowIdDuringSuspendSave { get; set; }
+
+        private readonly TaskCompletionSource _suspendSaveReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _workflowIdStored = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
+            if (StoreWorkflowIdDuringSuspendSave)
+            {
+                if (targetMethod!.Name == nameof(IAutomationRunRepository.SetWorkflowInstanceIdAsync))
+                {
+                    return StoreWorkflowIdAsync(() => (Task)targetMethod.Invoke(Inner, args)!);
+                }
+
+                if (targetMethod.Name == nameof(IAutomationRunRepository.TryUpdateStatusAsync)
+                    && args?[0] is AutomationRun { Status: AutomationRunStatus.Suspended })
+                {
+                    return SaveSuspendedAsync(() => (Task<bool>)targetMethod.Invoke(Inner, args)!);
+                }
+            }
+
             var result = targetMethod!.Invoke(Inner, args);
 
             if (targetMethod.Name != nameof(IAutomationRunRepository.UpdateStepRunAsync)
@@ -636,6 +568,20 @@ public class ApprovalOutcomeTests : IAsyncLifetime
             }
 
             return AfterSaveAsync((Task<StepRun>)result!, stepRun, hook);
+        }
+
+        private async Task StoreWorkflowIdAsync(Func<Task> store)
+        {
+            await _suspendSaveReached.Task.WaitAsync(TestTimeouts.WorkflowWait);
+            await store();
+            _workflowIdStored.TrySetResult();
+        }
+
+        private async Task<bool> SaveSuspendedAsync(Func<Task<bool>> save)
+        {
+            _suspendSaveReached.TrySetResult();
+            await _workflowIdStored.Task.WaitAsync(TestTimeouts.WorkflowWait);
+            return await save();
         }
 
         private static async Task<StepRun> AfterSaveAsync(Task<StepRun> save, StepRun stepRun, Func<StepRun, Task> hook)

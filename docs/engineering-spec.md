@@ -118,14 +118,15 @@ Trigger event dispatch and WorkflowCore's internal work queue are powered by a *
 |-----------|-------------|
 | Outbox persistence | Single `umbracoAutomateOutbox` table via EF Core |
 | Retry with backoff | Exponential backoff (`BaseRetryDelay * 2^retryCount`), configurable max retries |
-| Dead-lettering | Messages exceeding max retries are marked `DeadLettered` for inspection |
+| Dead-lettering | Messages exceeding max retries are marked `DeadLettered` for inspection, then removed after `DeadLetteredRetention` |
 | Multi-instance safety | Optimistic concurrency via `ClaimedByInstance` column + stale claim recovery |
 | Stale claim recovery | Claims older than `StaleClaimThreshold` are released for reprocessing |
-| Cleanup | Completed messages purged after configurable retention period |
+| Cleanup | Completed and dead-lettered messages purged after their own configurable retention periods (`CompletedRetention`, `DeadLetteredRetention`) |
 
-**The outbox is used for two purposes:**
+**The outbox is used for three purposes:**
 1. **Trigger dispatch** — `ITriggerDispatcher` publishes trigger events, `TriggerEventHandler` does the fan-out
 2. **WorkflowCore queue** — custom `IQueueProvider` backed by the outbox, so step execution is distributed across nodes
+3. **Alerts for interrupted runs** — recovery stores a message in the transaction that fails a run whose node stopped, and `InterruptedRunHandler` publishes `AutomationRunCompletedNotification` for it. These runs don't count for the circuit breaker
 
 The outbox is an internal implementation detail — not exposed in any public API, interface, or model. All public-facing code interacts only with `ITriggerDispatcher` and WorkflowCore's standard interfaces.
 
@@ -138,6 +139,7 @@ The outbox is an internal implementation detail — not exposed in any public AP
 | `BaseRetryDelay` | 5s | Base delay for exponential backoff |
 | `StaleClaimThreshold` | 5min | How long before a claimed message is considered stale |
 | `CompletedRetention` | 1 day | How long completed messages are kept |
+| `DeadLetteredRetention` | 7 days | How long dead-lettered messages are kept, from their last delivery attempt (0 keeps them) |
 
 ---
 
@@ -801,7 +803,7 @@ public class SlackAutomateComposer : IComposer
 
 | Group | Triggers | Actions |
 |-------|----------|---------|
-| **Core** | Manual, Scheduled (CRON), Webhook Received | HTTP Request, Run Script, Delay, Log Message, Set Variable |
+| **Core** | Manual, Scheduled (CRON), Webhook Received | HTTP Request, Run Script, Delay, Log Message, Set Variable, Get Connections |
 | **Content** | Content Published, Content Unpublished, Content Saved, Content Deleted, Content Moved | Publish Content, Unpublish Content, Create Content, Update Content, Delete Content |
 | **Media** | Media Uploaded, Media Deleted | Upload Media, Delete Media |
 | **Members** | Member Created, Member Approved, Member Locked Out | Create Member, Update Member, Assign Group |
@@ -1227,12 +1229,23 @@ internal class TriggerEventHandler(
 }
 ```
 
+**Events raised before publishing:** an event only starts an automation that was already published when the event was raised. Events wait in the outbox, so the newest message ID is stored on the automation when it goes from not published to published, and `TriggerEventHandler` leaves the automation out for messages up to that ID. Publishing an automation that is already published (an edit) leaves the stored ID as it is, so events still waiting are not lost. With no stored ID (the outbox was empty, or the automation was published before this rule) it runs. As a safety net in case the message numbering starts again, an event created more than 10 minutes after the ID was stored runs whatever its ID is.
+
+**An error in one of several automations:** when an event matches several automations and one can't be started, `TriggerEventHandler` logs the error, puts the event back in the outbox for that automation only, and goes on to the next one. The new message has its own retries and its own dead-lettering, so the other automations run once and don't miss the event.
+
+- With one match, the error is thrown and the message itself is retried.
+- Cancellation, a server that may not run automations, a database that isn't ready and an engine that isn't running stop the whole message. They aren't one automation's error.
+- The new message keeps the ID and created time of the first one, and the rule above uses those. An automation that was unpublished and published again in the meantime doesn't start for the old event.
+- When a message is handled again because it wasn't completed, for example because the site stopped, the automations that already have a message of their own are left out.
+- An automation over its rate limit is skipped and not retried when the event matched others. One whose trigger settings can't be resolved is always skipped.
+
 **Key resilience features:**
 
 | Concern | Solution |
 |---------|----------|
 | **Consumer crash** | Database outbox — messages survive restarts, stale claims recovered automatically |
 | **Poison messages** | Configurable retry count with exponential backoff, then dead-lettered |
+| **One broken automation among several** | Retried and dead-lettered in a message of its own, so the others run once |
 | **Multi-instance safety** | Optimistic concurrency on `ClaimedByInstance` column |
 | **Node failover** | Server role filtering — Umbraco handles role failover |
 | **Scheduled triggers** | Fired by the processor node only — naturally single-fire |
@@ -1350,6 +1363,8 @@ Automation
 ├── IsEnabled: bool
 ├── Status: Draft | Published | Unpublished
 ├── PublishedVersion: int? (the version currently active for trigger evaluation)
+├── PublishedAfterMessageId: long? (internal: newest outbox message ID when it last went from not published to published)
+├── PublishMarkerSetUtc: DateTime? (internal: when that ID was stored)
 ├── GroupId: Guid? (for organizing)
 ├── CreatedUtc: DateTime
 ├── UpdatedUtc: DateTime
@@ -1519,6 +1534,7 @@ POST /api/automate/versions/{entityType}/{entityId}/{version}/rollback
 **Version cleanup** — background job with configurable retention:
 - Age-based: delete versions older than N days
 - Count-based: keep only the most recent N versions per entity
+- Never deleted: the published version of an automation, and every version that a Pending, Running or Suspended run uses. Once its last run has ended, such a version is cleaned up as usual.
 
 **Versionable entities**: `Automation` (with draft/publish lifecycle) and `Connection` (immediate on save, no draft/publish). Sensitive values in connection version snapshots are stored masked to prevent historical credential leakage.
 
@@ -1543,7 +1559,7 @@ Automations follow a **draft → publish** lifecycle, similar to most automation
 1. **Every save** creates a new `EntityVersion` record (entity type `"automation"`) with a full JSON snapshot of the definition (trigger, steps, connections, canvas state). `Version` auto-increments.
 2. **Publishing** sets `PublishedVersion = Version` and compiles the definition into a WorkflowCore workflow registration. Only published automations register triggers with the engine.
 3. **Editing a published automation** continues saving new draft versions without affecting the live version. The canvas shows a "unpublished changes" indicator (like Umbraco content).
-4. **In-flight runs** always execute against the version they started with (`AutomationRun.AutomationVersion`). Publishing a new version does not affect running instances.
+4. **In-flight runs** always execute against the version they started with. Publishing a new version does not affect running instances, and the version cleanup keeps their version.
 
 ### Rollback
 
@@ -2238,7 +2254,7 @@ These concerns are baked into the architecture, not bolted on later.
 | **Trigger deduplication** | Optional `IdempotencyKey` on trigger events. `TriggerService` deduplicates within a configurable window (default 5 minutes). Incoming webhooks use `X-Request-Id` header or body hash. |
 | **Optimistic concurrency** | EF Core concurrency token (`[Timestamp]`) on `Automation` entity. Management API returns HTTP 409 Conflict when saving a stale version. |
 | **Stuck workflow recovery** | Startup sweep identifies workflow instances in `Running` state that haven't progressed within 2x `DefaultTimeout`. Options: re-queue, mark as failed. Configurable behavior. |
-| **Graceful shutdown** | `IHostedService.StopAsync()` calls `WorkflowHost.StopAsync()` with a configurable drain timeout. In-flight steps complete or are cleanly suspended. |
+| **Graceful shutdown** | When the application starts stopping, no new step starts and running steps get up to 20 seconds to finish, before `WorkflowHost.StopAsync()` is called. Their runs carry on on another server or after the restart. A step that takes longer is cancelled and its run treated as interrupted by a crash: it is marked as failed and the step isn't run again. This also holds when another branch of the run waits for an approval or a delay: that branch is cancelled. |
 | **Health checks** | Suite of `HealthCheck` classes registered with Umbraco's health check system (see details below). |
 | **Data retention purge** | Recurring hosted service deletes terminal `AutomationRun` + `StepRun` records older than `RunCleanup:RetentionDays`, and trims each automation to `RunCleanup:MaxRunsPerAutomation`. |
 | **Queue depth limits** | `MaxQueueDepth` option. When exceeded, new runs are rejected with a "system busy" status. Warning logged at 80% capacity. |

@@ -142,6 +142,65 @@ public class TriggerAutomationControllerTests
         result.ShouldBeOfType<ConflictObjectResult>();
     }
 
+    [Fact]
+    public async Task TriggerAutomation_TriggerSettingsDoNotResolve_Returns400WithTheReasonAndDoesNotExecute()
+    {
+        var controller = GivenController(new FakeTrigger(
+            ManualRunOutput.None, resolveError: new SettingsResolutionException("Configuration key 'Missing' not found.")));
+        var automation = GivenPublishedAutomation(new Dictionary<string, object?> { ["allowedMethod"] = "$Missing" });
+
+        var result = await controller.TriggerAutomation(automation.Id);
+
+        var problem = result.ShouldBeOfType<BadRequestObjectResult>().Value.ShouldBeOfType<ProblemDetails>();
+        problem.Title.ShouldBe("Trigger settings invalid");
+        problem.Detail.ShouldBe("Configuration key 'Missing' not found.");
+        _executor.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task TriggerAutomation_WorkspaceMissing_Returns409()
+    {
+        var controller = GivenController(new FakeTrigger(ManualRunOutput.None));
+        var automation = GivenPublishedAutomation();
+        var error = new AutomationWorkspaceNotFoundException(automation.WorkspaceId, automation.Name);
+        _executor
+            .Setup(e => e.ExecuteAsync(
+                It.IsAny<Automation>(),
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<Dictionary<string, object?>?>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<IReadOnlyList<Guid>?>()))
+            .ThrowsAsync(error);
+
+        var result = await controller.TriggerAutomation(automation.Id);
+
+        result.ShouldBeOfType<ConflictObjectResult>()
+            .Value.ShouldBeOfType<ProblemDetails>().Detail.ShouldBe(error.Message);
+    }
+
+    [Fact]
+    public async Task TriggerAutomation_OverTheRateLimit_Returns409()
+    {
+        var controller = GivenController(new FakeTrigger(ManualRunOutput.None));
+        var automation = GivenPublishedAutomation();
+        var error = new RateLimitExceededException(automation.Id, "exceeded rate limit of 60 runs per minute");
+        _executor
+            .Setup(e => e.ExecuteAsync(
+                It.IsAny<Automation>(),
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<Dictionary<string, object?>?>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<IReadOnlyList<Guid>?>()))
+            .ThrowsAsync(error);
+
+        var result = await controller.TriggerAutomation(automation.Id);
+
+        result.ShouldBeOfType<ConflictObjectResult>()
+            .Value.ShouldBeOfType<ProblemDetails>().Detail.ShouldBe(error.Message);
+    }
+
     private TriggerAutomationController GivenController(ITrigger trigger)
     {
         var authorizationService = new Mock<IAuthorizationService>();
@@ -191,14 +250,15 @@ public class TriggerAutomationControllerTests
     /// controller's own behaviour — does it ask, does it refuse, does it pass the payload on —
     /// rather than any one trigger's payload building.
     /// </summary>
-    private sealed class FakeTrigger(ManualRunOutput output, object? resolvedSettings = null)
+    private sealed class FakeTrigger(ManualRunOutput output, object? resolvedSettings = null, Exception? resolveError = null)
         : FakeTriggerWithoutManualRun, ISupportsManualRun
     {
         public bool WasAsked { get; private set; }
 
         public object? SettingsSeen { get; private set; }
 
-        public override object? ResolveSettings(Dictionary<string, object?> settings) => resolvedSettings;
+        public override object? ResolveSettings(Dictionary<string, object?> settings)
+            => resolveError is null ? resolvedSettings : throw resolveError;
 
         public ManualRunOutput CreateManualRunOutput(object? settings)
         {

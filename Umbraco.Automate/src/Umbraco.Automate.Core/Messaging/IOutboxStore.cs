@@ -11,6 +11,11 @@ internal interface IOutboxStore
     Task InsertAsync(OutboxMessage message, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets the ID of the newest message in the outbox, or null if the outbox is empty.
+    /// </summary>
+    Task<long?> GetNewestMessageIdAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Claims the next available message for any of the given topics.
     /// Uses optimistic concurrency — only one instance wins the claim.
     /// </summary>
@@ -39,14 +44,26 @@ internal interface IOutboxStore
     Task ReleaseClaimAsync(long messageId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Marks a message as dead-lettered (no more retries).
+    /// Marks a message as dead-lettered (no more retries). Its claim time is kept as the time of
+    /// its last delivery attempt, which <see cref="CleanupDeadLetteredAsync"/> ages it by.
     /// </summary>
     Task MarkDeadLetteredAsync(long messageId, string error, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets which of the given idempotency keys a message on the topic already has, whatever its status.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetExistingIdempotencyKeysAsync(
+        string topic, IReadOnlyCollection<string> idempotencyKeys, CancellationToken cancellationToken);
 
     /// <summary>
     /// Removes completed messages older than the specified age.
     /// </summary>
     Task CleanupCompletedAsync(TimeSpan olderThan, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Removes dead-lettered messages whose last delivery attempt is older than the specified age.
+    /// </summary>
+    Task CleanupDeadLetteredAsync(TimeSpan olderThan, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets the count of messages grouped by status.

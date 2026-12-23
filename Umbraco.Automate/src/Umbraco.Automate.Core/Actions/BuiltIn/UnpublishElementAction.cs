@@ -4,7 +4,6 @@ using UmbracoConstants = Umbraco.Cms.Core.Constants;
 using Umbraco.Cms.Core.Actions;
 using Umbraco.Cms.Core.Security;
 using Umbraco.Cms.Core.Services;
-using Umbraco.Cms.Core.Services.OperationStatus;
 using Umbraco.Cms.Core.Web;
 using Umbraco.Extensions;
 
@@ -76,7 +75,7 @@ public sealed class UnpublishElementAction : ActionBase<UnpublishElementSettings
                 StepRunErrorCategory.Validation);
         }
 
-        var requested = ParseCultures(settings.Cultures);
+        var requested = BuiltInActionHelpers.ParseUnpublishCultures(settings.Cultures);
 
         // The CMS refuses null for a culture-variant element and any culture for an invariant one,
         // so "all cultures" is "*" or null depending on the element's type.
@@ -88,9 +87,7 @@ public sealed class UnpublishElementAction : ActionBase<UnpublishElementSettings
             context.AutomationId, context.RunId, elementKey,
             cultures is null ? "invariant" : string.Join(", ", cultures));
 
-        var userKey = _backOfficeSecurityAccessor.BackOfficeSecurity?.CurrentUser?.Key
-            ?? context.ExecutionContext?.ServiceAccountKey
-            ?? throw new InvalidOperationException("No backoffice identity available. Ensure the automation is running within a workspace with a valid service account.");
+        var userKey = BuiltInActionHelpers.GetActingUserKey(_backOfficeSecurityAccessor, context);
 
         // Required when running from the outbox dispatcher, which has no HTTP request scope.
         using var contextRef = _umbracoContextFactory.EnsureUmbracoContext();
@@ -115,33 +112,6 @@ public sealed class UnpublishElementAction : ActionBase<UnpublishElementSettings
 
         return ActionResult.Failed(
             new InvalidOperationException($"Failed to unpublish Library element '{elementKey}': {status}"),
-            MapErrorCategory(status));
+            BuiltInActionHelpers.MapUnpublishErrorCategory(status));
     }
-
-    private static HashSet<string>? ParseCultures(string? cultures)
-    {
-        if (string.IsNullOrWhiteSpace(cultures))
-        {
-            return null;
-        }
-
-        return cultures
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-    }
-
-    private static StepRunErrorCategory MapErrorCategory(ContentPublishingOperationStatus status) => status switch
-    {
-        ContentPublishingOperationStatus.ContentNotFound => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.ContentInvalid => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.InvalidCulture => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.CultureMissing => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.MandatoryCultureMissing => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.CannotPublishInvariantWhenVariant => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.CannotPublishVariantWhenNotVariant => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.InTrash => StepRunErrorCategory.Validation,
-        ContentPublishingOperationStatus.CancelledByEvent => StepRunErrorCategory.Cancelled,
-        ContentPublishingOperationStatus.ConcurrencyViolation => StepRunErrorCategory.ServiceUnavailable,
-        _ => StepRunErrorCategory.Unknown,
-    };
 }

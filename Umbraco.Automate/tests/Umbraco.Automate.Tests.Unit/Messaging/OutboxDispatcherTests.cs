@@ -35,7 +35,8 @@ public class OutboxDispatcherTests
         var eligibility = new ExecutionNodeEligibility(
             Mock.Of<IServerRoleAccessor>(a => a.CurrentServerRole == ServerRole.Single),
             Options.Create(new ExecutionOptions { Mode = ExecutionMode.Distributed }),
-            _readinessSignal);
+            _readinessSignal,
+            new WorkflowEngineShutdown());
         var handler = new EligibilityGatedHandler(eligibility);
         using var dispatcher = CreateDispatcher(handler, eligibility);
 
@@ -46,6 +47,24 @@ public class OutboxDispatcherTests
         _store.Verify(
             s => s.ClaimNextAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_HandsTheHandlerTheClaimedMessage()
+    {
+        var claimed = new OutboxMessage { Id = 42, Topic = "test", Body = "{}" };
+        _store
+            .SetupSequence(s => s.ClaimNextAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(claimed)
+            .ReturnsAsync((OutboxMessage?)null);
+        var handler = new MessageCapturingHandler();
+        using var dispatcher = CreateDispatcher(handler, Mock.Of<IExecutionNodeEligibility>());
+
+        await dispatcher.StartAsync(CancellationToken.None);
+        OutboxMessage received = await handler.Received.WaitAsync(TimeSpan.FromSeconds(5));
+        await dispatcher.StopAsync(CancellationToken.None);
+
+        received.Id.ShouldBe(42);
     }
 
     private OutboxDispatcher CreateDispatcher(IMessageHandler handler, IExecutionNodeEligibility eligibility)
@@ -63,6 +82,24 @@ public class OutboxDispatcherTests
             new AutomateMetrics(meterFactory.Object),
             eligibility,
             NullLogger<OutboxDispatcher>.Instance);
+    }
+
+    private sealed class MessageCapturingHandler : IMessageHandler
+    {
+        private readonly TaskCompletionSource<OutboxMessage> _received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<OutboxMessage> Received => _received.Task;
+
+        public string Topic => "test";
+
+        public Task HandleAsync(string body, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("The dispatcher should pass the whole message.");
+
+        public Task HandleAsync(OutboxMessage message, CancellationToken cancellationToken)
+        {
+            _received.TrySetResult(message);
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>

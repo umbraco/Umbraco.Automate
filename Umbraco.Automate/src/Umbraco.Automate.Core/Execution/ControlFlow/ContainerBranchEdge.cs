@@ -16,7 +16,8 @@ namespace Umbraco.Automate.Core.Execution.ControlFlow;
 /// </remarks>
 /// <param name="TargetStepId">The body branch entry step ID.</param>
 /// <param name="Filter">Optional filter — if all filters across outgoing edges fail, the container suppresses the branch.</param>
-internal sealed record ContainerBranchEdge(Guid TargetStepId, ConditionSet? Filter)
+/// <param name="Target">The body branch entry step, as an error message names it.</param>
+internal sealed record ContainerBranchEdge(Guid TargetStepId, ConditionSet? Filter, string Target)
 {
     /// <summary>
     /// Returns true if at least one edge carries a filter. Useful for skipping
@@ -43,7 +44,8 @@ internal sealed record ContainerBranchEdge(Guid TargetStepId, ConditionSet? Filt
     public static bool AnyEdgePasses(
         IReadOnlyList<ContainerBranchEdge> edges,
         ConditionEvaluator evaluator,
-        IReadOnlyDictionary<string, object?> bindingData)
+        IReadOnlyDictionary<string, object?> bindingData,
+        CancellationToken cancellationToken)
     {
         if (edges.Count == 0 || !AnyHaveFilter(edges))
         {
@@ -52,7 +54,11 @@ internal sealed record ContainerBranchEdge(Guid TargetStepId, ConditionSet? Filt
 
         foreach (var edge in edges)
         {
-            if (edge.Filter is null || evaluator.Evaluate(edge.Filter, bindingData))
+            if (edge.Filter is null
+                || ConnectionFilterException.Evaluate(
+                    edge.Target,
+                    () => evaluator.Evaluate(edge.Filter, bindingData),
+                    cancellationToken))
             {
                 return true;
             }

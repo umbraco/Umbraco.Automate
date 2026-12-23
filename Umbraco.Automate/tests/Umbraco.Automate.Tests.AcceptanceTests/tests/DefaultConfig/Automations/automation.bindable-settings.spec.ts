@@ -99,10 +99,6 @@ test.describe('Field value kind', () => {
 });
 
 test.describe('Pick or bind', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   test('shows the picker and the switch when bindings are in scope', async ({
     automateServiceAccountWorkspace,
     umbracoAutomateUi,
@@ -390,10 +386,6 @@ test.describe('Pick or bind', () => {
 });
 
 test.describe('Switching modes', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   test('restores the expression after switching off and on', async ({
     automateServiceAccountWorkspace,
     umbracoAutomateUi,
@@ -831,10 +823,6 @@ test.describe('Content key fields', () => {
 });
 
 test.describe('Media fields', () => {
-  test.beforeEach(async ({ umbracoUi }) => {
-    await umbracoUi.goToBackOffice();
-  });
-
   test('Move Media can select an image', async ({
     automateServiceAccountWorkspace,
     umbracoAutomateUi,

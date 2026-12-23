@@ -35,8 +35,9 @@ A demo Umbraco site is available at `demos/vN/Umbraco.Automate.DemoSite/` (N = m
 
 - **Path convention:** demo sites live under `demos/vN/` — one directory per CMS major version line (e.g. `demos/v18/`, `demos/v17/`). Never the old top-level `demo/`. The whole `demos/` tree is gitignored and generated per-developer.
 - **If `demos/vN/` doesn't exist**, generate it with `scripts/install-demo-site.{sh,ps1}` (auto-detects the version from your branch) or run `/repo-setup`. Do not create demo files by hand.
-- One `DemoSite` profile for everyone — each worktree gets its own stable port, assigned once by the `Umbraco.Community.WorktreeDevPort` NuGet package and stored in that worktree's own git config. The main checkout gets the familiar `44380` when free; other worktrees get the next free port from the pool
-- Port lookup: `git config --worktree --get wdp.port 2>/dev/null`
+- One `DemoSite` profile for everyone — each worktree gets its own stable port, assigned once by the `Umbraco.Community.WorktreeDevPort` NuGet package and saved in a `wdp-port` file in that worktree's own git dir. The main checkout gets the familiar `44380` when free; other worktrees get the next free port from the pool
+- Port lookup: `git wdp-port` (no output means the site hasn't started in this worktree yet; before the alias exists, use `cat "$(git rev-parse --git-path wdp-port)" 2>/dev/null`)
+- **Demo generated on WorktreeDevPort 0.3.0?** Run `dotnet add package Umbraco.Community.WorktreeDevPort --version 0.4.1` in each checkout's `demos/vN/Umbraco.Automate.DemoSite` (or regenerate with the install script). Each checkout then picks a new port on its next start, as the old `wdp.port` git config is ignored; remove it with `git config --worktree --unset wdp.port`.
 
 ## Build Commands
 
@@ -49,6 +50,23 @@ dotnet build Umbraco.Automate/Umbraco.Automate.slnx
 # Run tests for a product
 dotnet test Umbraco.Automate/Umbraco.Automate.slnx
 ```
+
+### Backoffice client
+
+```bash
+# Run the client's unit and component tests (from Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Client)
+npm test
+npm run test:watch
+
+# Or from the repo root
+npm test -w Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Client
+```
+
+Tests run in headless Chromium through Web Test Runner, with no build and no demo site. Install the browser once first: run `npx playwright install chromium` from the Client folder, and again after a Playwright upgrade. They live next to the code as `*.test.ts` / `*.test.tsx`.
+
+Logic and component behaviour that doesn't need the server (placement, layout, conversions, how a component reacts to a click) goes in a unit or component test. Acceptance tests prove the full journey through the running site.
+
+React and `react-dom` ship only as CommonJS, so `web-test-runner.config.mjs` bundles them (and React Flow's CommonJS dependency `use-sync-external-store`) before the run. List each import path a test uses from a new CommonJS dependency, subpaths included, exactly as written, in `reactPackages` there.
 
 ## Architecture Overview
 

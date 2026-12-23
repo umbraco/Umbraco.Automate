@@ -204,7 +204,7 @@ internal sealed class OutboxDispatcher : BackgroundService
 
         try
         {
-            await handler.HandleAsync(message.Body, cancellationToken);
+            await handler.HandleAsync(message, cancellationToken);
             await _store.MarkCompletedAsync(message.Id, cancellationToken);
             _metrics.OutboxMessageCompleted(message.Topic);
         }
@@ -220,8 +220,18 @@ internal sealed class OutboxDispatcher : BackgroundService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Handler failed for message {MessageId} on topic {Topic} (attempt {Attempt})",
-                message.Id, message.Topic, message.RetryCount + 1);
+            // A rate limit is an expected, transient refusal, so it is logged without the stack
+            // trace: a burst over the limit would otherwise log one per event per attempt.
+            if (ex is RateLimitExceededException)
+            {
+                _logger.LogWarning("Handler for message {MessageId} on topic {Topic} hit a rate limit (attempt {Attempt}): {Reason}",
+                    message.Id, message.Topic, message.RetryCount + 1, ex.Message);
+            }
+            else
+            {
+                _logger.LogWarning(ex, "Handler failed for message {MessageId} on topic {Topic} (attempt {Attempt})",
+                    message.Id, message.Topic, message.RetryCount + 1);
+            }
 
             if (message.RetryCount + 1 >= options.MaxRetries)
             {

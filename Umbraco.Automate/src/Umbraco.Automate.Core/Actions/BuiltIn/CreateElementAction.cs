@@ -180,9 +180,7 @@ public sealed class CreateElementAction : ActionBase<CreateElementSettings, Crea
 
         var culture = variesByCulture ? settings.Culture : null;
 
-        var userKey = _backOfficeSecurityAccessor.BackOfficeSecurity?.CurrentUser?.Key
-            ?? context.ExecutionContext?.ServiceAccountKey
-            ?? throw new InvalidOperationException("No backoffice identity available. Ensure the automation is running within a workspace with a valid service account.");
+        var userKey = BuiltInActionHelpers.GetActingUserKey(_backOfficeSecurityAccessor, context);
 
         var createModel = new ElementCreateModel
         {
@@ -197,6 +195,9 @@ public sealed class CreateElementAction : ActionBase<CreateElementSettings, Crea
         // The create and the follow-up save run in one scope: the CMS services' own scopes nest
         // into it, and nothing is committed (or its notifications published) unless both succeed.
         using var scope = _scopeProvider.CreateCoreScope();
+
+        // Both calls read before they write, which SQLite can only survive with the write lock held.
+        scope.AcquireSqliteWriteLock();
 
         // The name goes in alone so the CMS still applies its Library and folder filters. Property
         // values are applied afterwards in the same JSON format as Create Content: passing them to
@@ -228,7 +229,7 @@ public sealed class CreateElementAction : ActionBase<CreateElementSettings, Crea
                     return ActionResult.Failed(
                         new InvalidOperationException(
                             $"Library element '{element.Name}' was not created because saving its property values failed: {saveResult.Result}"),
-                        MapSaveErrorCategory(saveResult.Result));
+                        BuiltInActionHelpers.MapSaveErrorCategory(saveResult.Result));
                 }
             }
         }
@@ -371,13 +372,6 @@ public sealed class CreateElementAction : ActionBase<CreateElementSettings, Crea
 
         return applied;
     }
-
-    private static StepRunErrorCategory MapSaveErrorCategory(OperationResultType status) => status switch
-    {
-        OperationResultType.FailedCancelledByEvent => StepRunErrorCategory.Cancelled,
-        OperationResultType.FailedCannot => StepRunErrorCategory.Validation,
-        _ => StepRunErrorCategory.Unknown,
-    };
 
     private static StepRunErrorCategory MapErrorCategory(ContentEditingOperationStatus status) => status switch
     {

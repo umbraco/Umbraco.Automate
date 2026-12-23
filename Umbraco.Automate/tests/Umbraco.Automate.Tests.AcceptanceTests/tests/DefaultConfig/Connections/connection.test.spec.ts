@@ -16,7 +16,6 @@ const SLACK = 'slack';
 
 test.describe('Connection testing and authentication', () => {
   test('Test connection saves unsaved edits before testing (#347)', async ({
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -26,7 +25,6 @@ test.describe('Connection testing and authentication', () => {
 
     try {
       // Arrange — an edit that has not been saved.
-      await umbracoUi.goToBackOffice();
       await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.connectionEditUrl(id));
       await umbracoAutomateUi.automate.waitForWorkspaceEditor();
       await umbracoAutomateUi.automate.enterName(editedName);
@@ -44,7 +42,6 @@ test.describe('Connection testing and authentication', () => {
   // @smoke: the connection workspace, and the only test that renders OpenIddict's OAuth editor
   // (a separate front-end bundle) and reaches its challenge endpoint.
   test('@smoke offers a same-tab fallback when the sign-in popup is blocked (#348)', async ({
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -57,7 +54,6 @@ test.describe('Connection testing and authentication', () => {
       await umbracoAutomateUi.automate.blockPopups();
       const challenge = umbracoAutomateUi.automate.interceptOAuthChallenge();
 
-      await umbracoUi.goToBackOffice();
       await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.connectionEditUrl(id));
       await umbracoAutomateUi.automate.waitForWorkspaceEditor();
 

@@ -6,7 +6,9 @@ using Umbraco.Automate.Core.Automations.Transfer;
 using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Connections;
 using Umbraco.Automate.Core.ControlFlow;
+using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Notifications;
+using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Security;
 using Umbraco.Automate.Core.Settings;
@@ -45,6 +47,8 @@ internal sealed class AutomationService : IAutomationService
     private readonly IConnectionService _connectionService;
     private readonly IWorkspaceServiceAccountResolver _serviceAccountResolver;
     private readonly ICoreScopeProvider _scopeProvider;
+    private readonly IAmbientWriteLock _writeLock;
+    private readonly IOutboxStore _outboxStore;
     private readonly IEventMessagesFactory _eventMessagesFactory;
     private readonly ActionCollection _actions;
     private readonly TriggerCollection _triggers;
@@ -62,6 +66,8 @@ internal sealed class AutomationService : IAutomationService
         IConnectionService connectionService,
         IWorkspaceServiceAccountResolver serviceAccountResolver,
         ICoreScopeProvider scopeProvider,
+        IAmbientWriteLock writeLock,
+        IOutboxStore outboxStore,
         IEventMessagesFactory eventMessagesFactory,
         ActionCollection actions,
         TriggerCollection triggers,
@@ -78,6 +84,8 @@ internal sealed class AutomationService : IAutomationService
         _connectionService = connectionService;
         _serviceAccountResolver = serviceAccountResolver;
         _scopeProvider = scopeProvider;
+        _writeLock = writeLock;
+        _outboxStore = outboxStore;
         _eventMessagesFactory = eventMessagesFactory;
         _actions = actions;
         _triggers = triggers;
@@ -120,6 +128,7 @@ internal sealed class AutomationService : IAutomationService
         await ValidateForSaveAsync(automation, cancellationToken);
 
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var eventMessages = _eventMessagesFactory.Get();
 
@@ -145,6 +154,7 @@ internal sealed class AutomationService : IAutomationService
         await ValidateForSaveAsync(automation, cancellationToken);
 
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var eventMessages = _eventMessagesFactory.Get();
 
@@ -167,6 +177,7 @@ internal sealed class AutomationService : IAutomationService
     public async Task<Automation> PublishAutomationAsync(Guid id, Guid? userId = null, CancellationToken cancellationToken = default)
     {
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var automation = await _automationRepository.GetAsync(id, cancellationToken)
             ?? throw new InvalidOperationException($"Automation '{id}' not found.");
@@ -182,6 +193,9 @@ internal sealed class AutomationService : IAutomationService
             throw new OperationCanceledException("Automation publish was cancelled by a notification handler.");
         }
 
+        // Before the status changes: it tells a first publish apart from a republish.
+        await SetPublishMarkerAsync(automation, cancellationToken);
+
         automation.PublishedVersion = automation.Version;
         automation.Status = AutomationStatus.Published;
 
@@ -191,6 +205,23 @@ internal sealed class AutomationService : IAutomationService
         scope.Complete();
 
         return saved;
+    }
+
+    /// <summary>
+    /// Records where the outbox stands, so that events raised before the automation was published
+    /// don't start it. Publishing an already published automation (an edit) leaves the marker alone:
+    /// it was live when the events still waiting were raised, and moving the marker would drop them.
+    /// </summary>
+    private async Task SetPublishMarkerAsync(Automation automation, CancellationToken cancellationToken)
+    {
+        if (automation.Status == AutomationStatus.Published)
+        {
+            return;
+        }
+
+        // An empty outbox gives no marker, which also clears one left from an earlier publish.
+        automation.PublishedAfterMessageId = await _outboxStore.GetNewestMessageIdAsync(cancellationToken);
+        automation.PublishMarkerSetUtc = automation.PublishedAfterMessageId is null ? null : DateTime.UtcNow;
     }
 
     private async Task ValidateForPublishAsync(Automation automation, CancellationToken cancellationToken)
@@ -216,6 +247,7 @@ internal sealed class AutomationService : IAutomationService
         }
 
         AddDisallowedConnectionErrors(automation, workspace, errors);
+        AddConnectionBindingErrors(automation, errors);
         AddDanglingStepReferenceErrors(automation, errors);
         AddUnknownBindingFilterErrors(automation, errors);
         await AddDanglingOutcomeErrorsAsync(automation, errors, cancellationToken);
@@ -244,6 +276,32 @@ internal sealed class AutomationService : IAutomationService
     }
 
     /// <summary>
+    /// Flags steps whose connection is both selected and bound, or whose connection binding holds
+    /// no <c>${ }</c> expression. A bound connection is otherwise only checked at run time (exists,
+    /// allowed in the workspace, matching type), because its value isn't known until then.
+    /// </summary>
+    private static void AddConnectionBindingErrors(Automation automation, List<string> errors)
+    {
+        foreach (var step in automation.Steps)
+        {
+            if (string.IsNullOrWhiteSpace(step.ConnectionBinding))
+            {
+                continue;
+            }
+
+            if (step.ConnectionId.HasValue)
+            {
+                errors.Add($"Step '{step.Name}' has both a selected connection and a connection binding. Use one or the other.");
+            }
+
+            if (!BindingTokenizer.FindBindings(step.ConnectionBinding).Any())
+            {
+                errors.Add($"Step '{step.Name}' has a connection binding '{step.ConnectionBinding}' that is not a binding expression. Use a ${{ }} expression, such as ${{ loop.item.id }}.");
+            }
+        }
+    }
+
+    /// <summary>
     /// Flags binding expressions (e.g. <c>${ steps.myAlias.field }</c>) that reference a step
     /// which no longer exists under that alias or ID — typically left behind after a step's
     /// alias was renamed without updating the expressions that pointed at the old one. Scans
@@ -266,7 +324,8 @@ internal sealed class AutomationService : IAutomationService
 
         foreach (var step in automation.Steps)
         {
-            var haystack = JsonSerializer.Serialize(step.Settings) + " " + string.Join(' ', step.InputMappings.Values);
+            var haystack = JsonSerializer.Serialize(step.Settings) + " " + string.Join(' ', step.InputMappings.Values)
+                + " " + step.ConnectionBinding;
             foreach (var reference in FindDanglingStepReferences(haystack, validReferences))
             {
                 errors.Add($"Step '{step.Name}' has a binding that references unknown step '{reference}' — it may have been renamed or removed.");
@@ -319,6 +378,14 @@ internal sealed class AutomationService : IAutomationService
                 foreach (var alias in UnknownBindingFilterScanner.FindUnknownFilterAliases(expression, _bindingEvaluator))
                 {
                     errors.Add($"{label}: Input '{input}' {UnknownBindingFilterScanner.Describe(alias)}");
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(step.ConnectionBinding))
+            {
+                foreach (var alias in UnknownBindingFilterScanner.FindUnknownFilterAliases(step.ConnectionBinding, _bindingEvaluator))
+                {
+                    errors.Add($"{label}: Connection binding {UnknownBindingFilterScanner.Describe(alias)}");
                 }
             }
         }
@@ -632,6 +699,7 @@ internal sealed class AutomationService : IAutomationService
     public async Task<Automation> UnpublishAutomationAsync(Guid id, Guid? userId = null, CancellationToken cancellationToken = default)
     {
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var automation = await _automationRepository.GetAsync(id, cancellationToken)
             ?? throw new InvalidOperationException($"Automation '{id}' not found.");
@@ -664,6 +732,7 @@ internal sealed class AutomationService : IAutomationService
     public async Task<bool> DeleteAutomationAsync(Guid id, CancellationToken cancellationToken = default)
     {
         using ICoreScope scope = _scopeProvider.CreateCoreScope();
+        _writeLock.Acquire();
 
         var automation = await _automationRepository.GetAsync(id, cancellationToken);
         if (automation is null)
@@ -847,6 +916,7 @@ internal sealed class AutomationService : IAutomationService
             ConnectionId = s.ConnectionAlias is not null && connectionAliasToId.TryGetValue(s.ConnectionAlias, out var connId)
                 ? connId
                 : null,
+            ConnectionBinding = s.ConnectionBinding,
             Settings = s.Settings,
             InputMappings = s.InputMappings,
             Position = s.Position,
@@ -959,6 +1029,7 @@ internal sealed class AutomationService : IAutomationService
             Name = step.Name,
             Alias = step.Alias,
             ConnectionAlias = connectionAlias,
+            ConnectionBinding = step.ConnectionBinding,
             Settings = strippedSettings,
             InputMappings = step.InputMappings,
             Position = step.Position,

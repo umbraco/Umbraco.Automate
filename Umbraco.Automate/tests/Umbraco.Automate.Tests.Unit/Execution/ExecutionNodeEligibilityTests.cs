@@ -89,6 +89,18 @@ public class ExecutionNodeEligibilityTests
         reason.ShouldNotBeNull().ShouldContain("startup recovery failed");
     }
 
+    [Fact]
+    public void WhenShuttingDown_IsNotEligible()
+    {
+        var shutdown = new WorkflowEngineShutdown();
+        shutdown.Begin();
+        var sut = Build(ServerRole.Single, ExecutionMode.Distributed, shutdown: shutdown);
+
+        sut.CanExecuteWorkflows(out var reason).ShouldBeFalse();
+
+        reason.ShouldNotBeNull().ShouldContain("shutting down");
+    }
+
     private static AutomateReadinessSignal EngineStartFailedSignal()
     {
         var signal = new AutomateReadinessSignal();
@@ -100,13 +112,15 @@ public class ExecutionNodeEligibilityTests
     private static ExecutionNodeEligibility Build(
         ServerRole role,
         ExecutionMode mode,
-        AutomateReadinessSignal? readinessSignal = null)
+        AutomateReadinessSignal? readinessSignal = null,
+        WorkflowEngineShutdown? shutdown = null)
     {
         var serverRole = new Mock<IServerRoleAccessor>();
         serverRole.Setup(s => s.CurrentServerRole).Returns(role);
         return new ExecutionNodeEligibility(
             serverRole.Object,
             Options.Create(new ExecutionOptions { Mode = mode }),
-            readinessSignal ?? new AutomateReadinessSignal());
+            readinessSignal ?? new AutomateReadinessSignal(),
+            shutdown ?? new WorkflowEngineShutdown());
     }
 }

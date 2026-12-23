@@ -87,7 +87,8 @@ public interface IAutomationRunService
     /// Gets the most recent terminal run statuses for an automation, newest first, capped at
     /// <paramref name="windowSize"/> and only including runs started after <paramref name="since"/>.
     /// Used by the circuit breaker; <paramref name="since"/> is the per-automation window floor
-    /// that advances on re-enable / re-publish.
+    /// that advances on re-enable / re-publish. Runs that failed because the server executing them
+    /// stopped are left out: they say nothing about the automation.
     /// </summary>
     Task<IReadOnlyList<AutomationRunStatus>> GetRecentTerminalStatusesAsync(
         Guid automationId,
@@ -126,6 +127,21 @@ public interface IAutomationRunService
         DateTime? to = null,
         int take = 10,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets each automation version that an unfinished run (Pending, Running or Suspended) uses, once.
+    /// The version is the one the engine runs, or <see cref="AutomationRun.AutomationVersion"/> when the
+    /// run has no workflow instance yet. The two only differ for runs started by an older version of
+    /// Automate, which could store the wrong version on the run.
+    /// </summary>
+    // TODO (V20): Remove the default implementation.
+    // The default keeps existing implementations of this interface compiling. It resolves the
+    // internal repository through StaticServiceProvider, which is temporary and goes with the
+    // default implementation.
+    Task<IReadOnlyCollection<(Guid AutomationId, int Version)>> GetUnfinishedRunVersionReferencesAsync(
+        CancellationToken cancellationToken = default)
+        => StaticServiceProvider.Instance.GetRequiredService<IAutomationRunRepository>()
+            .GetRunVersionReferencesByStatusAsync(AutomationRunService.UnfinishedStatuses, cancellationToken);
 
     /// <summary>
     /// Suspends a running workflow, pausing it until <see cref="ResumeRunAsync"/> is called.

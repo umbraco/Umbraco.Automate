@@ -73,6 +73,15 @@ public class AutomateRetryHandlerTests
         workflow.Status.ShouldBe(WorkflowStatus.Runnable);
     }
 
+    [Fact]
+    public void FailureInAConnectionFilter_SchedulesARetry()
+    {
+        // ConnectionFilterErrorMiddleware wraps the ones that retrying can't fix.
+        var (_, pointer) = Handle(new ConnectionFilterException("'next' (next)", new HttpRequestException("unavailable")));
+
+        pointer.RetryCount.ShouldBe(1);
+    }
+
     // --- Registration ---
 
     [Fact]

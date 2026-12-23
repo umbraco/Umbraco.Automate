@@ -8,6 +8,7 @@ import {
   manualTrigger,
   uniqueName
 } from '../../../lib/index';
+import { runAllSteps } from '../../../lib/helpers/CleanUp';
 
 /**
  * Building a workflow on the canvas: where new steps land, how they are wired, and what survives
@@ -40,7 +41,6 @@ function connectionsFrom(automation: any, stepId: string, handle?: string | null
 test.describe('Automation canvas', () => {
   test('publishes when two branches rejoin on a shared step (#323)', async ({
     automateServiceAccountWorkspace,
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -63,7 +63,6 @@ test.describe('Automation canvas', () => {
     const mergeId = umbracoAutomateApi.automations.stepByAlias(seeded, 'merge').id;
 
     // Act — draw If(false) into the step the true branch already reaches, then publish.
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
     await umbracoAutomateUi.automate.waitForCanvas();
     await umbracoAutomateUi.automate.connectHandles(ifId, handles.ifFalse, mergeId);
@@ -82,7 +81,6 @@ test.describe('Automation canvas', () => {
 
   test('leaves Space and Backspace to a code editor in the step settings (#511)', async ({
     automateServiceAccountWorkspace,
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -97,7 +95,6 @@ test.describe('Automation canvas', () => {
 
     // Act — select the step, open its settings and type in the editor. Space is the canvas's
     // pan key, and Backspace deletes the selected node.
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
     await umbracoAutomateUi.automate.waitForCanvas();
     await umbracoAutomateUi.automate.selectCanvasNode(scriptId);
@@ -116,7 +113,6 @@ test.describe('Automation canvas', () => {
 
   test("adding to an Approval's rejected output keeps the approved step connected", async ({
     automateServiceAccountWorkspace,
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -136,7 +132,6 @@ test.describe('Automation canvas', () => {
     const approvedId = umbracoAutomateApi.automations.stepByAlias(seeded, 'approvedStep').id;
 
     // Act
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
     await umbracoAutomateUi.automate.waitForCanvas();
     await umbracoAutomateUi.automate.addActionFromNode(approvalId, await umbracoAutomateApi.catalogue.getStepTypeName(actions.delay), handles.rejected);
@@ -153,7 +148,6 @@ test.describe('Automation canvas', () => {
 
   test('places a step added to a second output beside the existing one, not on top of it (#322)', async ({
     automateServiceAccountWorkspace,
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -170,7 +164,6 @@ test.describe('Automation canvas', () => {
     const trueId = umbracoAutomateApi.automations.stepByAlias(seeded, 'trueStep').id;
 
     // Act
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
     await umbracoAutomateUi.automate.waitForCanvas();
     await umbracoAutomateUi.automate.addActionFromNode(ifId, await umbracoAutomateApi.catalogue.getStepTypeName(actions.delay), handles.ifFalse);
@@ -202,7 +195,6 @@ test.describe('Automation canvas', () => {
   // that only gets the smoke tests still proves a step can be added on the canvas and saved.
   test('@smoke inserts a step between an output and its existing target (#346)', async ({
     automateServiceAccountWorkspace,
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -219,7 +211,6 @@ test.describe('Automation canvas', () => {
     const oldId = umbracoAutomateApi.automations.stepByAlias(seeded, 'oldStep').id;
 
     // Act — + on the already-connected true output.
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
     await umbracoAutomateUi.automate.waitForCanvas();
     await umbracoAutomateUi.automate.addActionFromNode(ifId, await umbracoAutomateApi.catalogue.getStepTypeName(actions.delay), handles.ifTrue);
@@ -243,7 +234,6 @@ test.describe('Automation canvas', () => {
 
   test('inserting a container step keeps the downstream step after it (#324)', async ({
     automateServiceAccountWorkspace,
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -260,7 +250,6 @@ test.describe('Automation canvas', () => {
     const secondId = umbracoAutomateApi.automations.stepByAlias(seeded, 'second').id;
 
     // Act — + on first's connected output, choosing a While loop.
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
     await umbracoAutomateUi.automate.waitForCanvas();
     await umbracoAutomateUi.automate.addActionFromNode(firstId, await umbracoAutomateApi.catalogue.getStepTypeName(actions.while));
@@ -281,7 +270,6 @@ test.describe('Automation canvas', () => {
 
   test('renders the graph again after the canvas element is re-attached (#521)', async ({
     automateWorkspace,
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -294,7 +282,6 @@ test.describe('Automation canvas', () => {
     });
     const stepId = umbracoAutomateApi.automations.stepByAlias(await umbracoAutomateApi.automations.getById(id), 'step').id;
 
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
     await umbracoAutomateUi.automate.waitForCanvas();
     await expect(umbracoAutomateUi.automate.canvasNode(stepId)).toBeVisible();
@@ -310,7 +297,6 @@ test.describe('Automation canvas', () => {
 
   test('marks an action whose connection the workspace does not allow as unavailable (#325)', async ({
     automateServiceAccountWorkspace,
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -323,7 +309,6 @@ test.describe('Automation canvas', () => {
     });
 
     // Act
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
     await umbracoAutomateUi.automate.waitForCanvas();
     await umbracoAutomateUi.automate.addActionButton(AutomateUiHelper.triggerNodeId).click({ force: true });
@@ -350,7 +335,6 @@ test.describe('Automation canvas', () => {
   });
 
   test('offers the action once the workspace allows a connection of its type (#325)', async ({
-    umbracoUi,
     umbracoAutomateUi,
     umbracoAutomateApi
   }) => {
@@ -358,7 +342,7 @@ test.describe('Automation canvas', () => {
     const connectionName = uniqueName('Canvas Slack Connection');
     const connectionId = await umbracoAutomateApi.connections.create(connectionName, slackAction.connectionTypeAlias);
     // Built by hand rather than from a fixture, because it needs an allowed connection.
-    const serviceAccountKey = await umbracoAutomateApi.serviceAccounts.create('Canvas Service Account');
+    const serviceAccountKey = await umbracoAutomateApi.serviceAccounts.getShared();
     const workspace = await umbracoAutomateApi.workspaces.createForTest('Canvas Connected Workspace', {
       serviceAccountKey,
       allowedConnections: [connectionId]
@@ -370,7 +354,6 @@ test.describe('Automation canvas', () => {
       });
 
       // Act
-      await umbracoUi.goToBackOffice();
       await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
       await umbracoAutomateUi.automate.waitForCanvas();
       await umbracoAutomateUi.automate.addActionButton(AutomateUiHelper.triggerNodeId).click({ force: true });
@@ -381,9 +364,10 @@ test.describe('Automation canvas', () => {
       await expect(item).toBeVisible();
       await expect(item).not.toHaveAttribute('disabled', '');
     } finally {
-      await umbracoAutomateApi.workspaces.cleanUp(workspace.id);
-      await umbracoAutomateApi.serviceAccounts.deleteById(serviceAccountKey);
-      await umbracoAutomateApi.connections.deleteById(connectionId);
+      await runAllSteps(
+        () => umbracoAutomateApi.workspaces.cleanUp(workspace.id),
+        () => umbracoAutomateApi.connections.deleteById(connectionId)
+      );
     }
   });
 });

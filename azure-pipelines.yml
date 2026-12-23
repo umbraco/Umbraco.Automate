@@ -83,6 +83,15 @@ parameters:
           - force
           - skip
 
+    # Where the jobs run. On: DXP's own Managed DevOps Pool, mdop-live-dxp (Umbraco.Build's
+    # tools/agent-pool), so builds don't queue behind the CMS on the shared Microsoft-hosted agents.
+    # Every stage but Test moves, and so do the acceptance tests; Test stays Microsoft-hosted for its
+    # macOS leg. Off: Microsoft-hosted agents, e.g. for a run while the pool is down or full.
+    - name: useDxpAgentPool
+      displayName: Run on the DXP agent pool (off = Microsoft-hosted agents)
+      type: boolean
+      default: true
+
 # Feature branches are not listed: their pull request builds them, and a branch
 # trigger as well would build every push twice.
 # batch: a burst of merges builds once, from the latest commit, rather than once per merge.
@@ -128,6 +137,7 @@ extends:
         generate_sbom: ${{ parameters.generateSbom }}
         run_tests: ${{ parameters.runTests }}
         publish: ${{ parameters.publish }}
+        use_dxp_agent_pool: ${{ parameters.useDxpAgentPool }}
         # Automate publishes no npm packages
         nightly_npm_connection: ''
         prerelease_npm_connection: ''
@@ -135,21 +145,27 @@ extends:
         release_environment: Umbraco Automate Release
         release_variable_group: umbraco-automate-release
 
-        # Playwright end-to-end tests against the demo site, on Windows + SQL Server LocalDB.
+        # Playwright end-to-end tests against the demo site, on Linux + SQL Server (a Docker container).
         # Automate shares the CMS connection string (Umbraco:Automate:UseNamedConnectionString =
-        # umbracoDbDSN), so the stage's LocalDB connection string moves Automate onto it too.
+        # umbracoDbDSN), so the stage's SQL Server connection string moves Automate onto it too.
         # The stage is Automate's own (devops/ci/acceptance-tests.yml), built from Umbraco.Build's
         # step templates, and inserted through additional_tests, as Umbraco Forms does.
         additional_tests:
+            # The backoffice client's unit and component tests (Web Test Runner, in headless Chromium).
+            # It builds nothing and needs nothing Build produces, so it runs alongside Build and gates
+            # pull requests too. Same agent pool rule as the acceptance tests below.
+            - template: devops/ci/client-unit-tests.yml
+              parameters:
+                  node_version: 24.x
+                  agent_pool: ${{ iif(parameters.useDxpAgentPool, 'mdop-live-dxp', '') }}
             - template: devops/ci/acceptance-tests.yml
               parameters:
                   node_version: 24.x
                   tests_dir: Umbraco.Automate/tests/Umbraco.Automate.Tests.AcceptanceTests
                   demo_project_file: Umbraco.Automate.DemoSite.csproj
-                  # windows-2025, not windows-latest: on the windows-2025-vs2026 image that windows-latest
-                  # started serving on 17-11-2026, LocalDB refuses the AttachDbFilename .mdf (SqlException
-                  # 15350) and the demo site never boots. Move back once that attach works there.
-                  vm_image: windows-2025
+                  # The template's use_dxp_agent_pool doesn't reach stages inserted here. The stage
+                  # runs on ubuntu-latest (its vm_image default).
+                  agent_pool: ${{ iif(parameters.useDxpAgentPool, 'mdop-live-dxp', '') }}
                   # A PR that only touches these never runs the suite: docs, repo tooling, the dotnet new
                   # templates (not scripts/templates/), changelog and release tooling, marketplace JSON.
                   skip_paths:
@@ -177,6 +193,7 @@ extends:
                   test_paths:
                       - "Umbraco.Automate/tests/Umbraco.Automate.Tests.Unit/*"
                       - "Umbraco.Automate/tests/Umbraco.Automate.Tests.Integration/*"
+                      - "Umbraco.Automate/tests/Umbraco.Automate.Tests.CmsIntegration/*"
                       - "Umbraco.Automate/tests/Umbraco.Automate.Tests.Common/*"
                       - "Umbraco.Automate/tests/Directory.*"
                       - "Umbraco.Automate.OpenIddict/tests/*"
@@ -185,9 +202,10 @@ extends:
                   # Management API and the frontends alike. The .NET tests in Build cover the server
                   # side, and the smoke set proves the site still builds, migrates, boots and serves its
                   # main screens. The push to vN/dev after merge runs the whole suite, and a manual run
-                  # of the PR's branch forces it. A PR that also changes specs runs the whole suite, and
-                  # so does anything not listed here: Directory.Packages.props, the root package*.json,
-                  # scripts/install-demo-site.*, the acceptance project outside its specs.
+                  # of the PR's branch or `[full acceptance]` in a commit message forces it. Files not
+                  # listed here (Directory.Packages.props, the root package*.json, the pipeline files)
+                  # come out of Build's detection as `full`, and the stage's matrix step narrows them to
+                  # smoke too on a PR into vN/dev; see devops/ci/acceptance-tests.yml.
                   smoke_paths:
                       - "Umbraco.Automate/src/*"
                       - "Umbraco.Automate.OpenIddict/src/*"

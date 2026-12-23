@@ -167,7 +167,7 @@ internal sealed class ForEachContainerStepBody : ContainerStepBody
         // not persisted anywhere.
         var iterationContext = new ForEachIterationContext(item, index, _stepConfig.Id, parent);
         var bindingData = BindingDataBuilder.Build(data, iterationContext, _collectionCache, _hydrationCache, cancellationToken);
-        return ContainerBranchEdge.AnyEdgePasses(_branchEdges, _conditionEvaluator, bindingData);
+        return ContainerBranchEdge.AnyEdgePasses(_branchEdges, _conditionEvaluator, bindingData, cancellationToken);
     }
 
     private void TrackStepRun(AutomationWorkflowData data, CancellationToken ct, int? iterationIndex, int iterationTotal)

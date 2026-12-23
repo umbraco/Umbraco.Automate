@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Umbraco.Automate.Core.Automations;
 using Umbraco.Automate.Core.Execution;
+using Umbraco.Automate.Core.Settings;
 using Umbraco.Automate.Core.Triggers;
 using Umbraco.Cms.Api.Common.Builders;
 using Umbraco.Cms.Core.Security;
@@ -97,17 +98,22 @@ public sealed class TriggerAutomationController : AutomationControllerBase
         var trigger = automation.Trigger is not null ? _triggers.GetByAlias(automation.Trigger.TriggerAlias) : null;
         if (trigger is ISupportsManualRun runnableTrigger)
         {
-            var settings = automation.Trigger?.Settings is { Count: > 0 } rawSettings
-                ? trigger.ResolveSettings(rawSettings)
-                : null;
+            object? settings;
+            try
+            {
+                settings = automation.Trigger?.Settings is { Count: > 0 } rawSettings
+                    ? trigger.ResolveSettings(rawSettings)
+                    : null;
+            }
+            catch (SettingsResolutionException ex)
+            {
+                return TriggerSettingsInvalid(ex.Message);
+            }
 
             var manualRunOutput = runnableTrigger.CreateManualRunOutput(settings);
             if (!manualRunOutput.Success)
             {
-                return BadRequest(new ProblemDetailsBuilder()
-                    .WithTitle("Trigger settings invalid")
-                    .WithDetail(manualRunOutput.Error!)
-                    .Build());
+                return TriggerSettingsInvalid(manualRunOutput.Error!);
             }
 
             triggerOutputData = manualRunOutput.Data;
@@ -129,7 +135,27 @@ public sealed class TriggerAutomationController : AutomationControllerBase
                 .WithDetail(ex.Message)
                 .Build());
         }
+        catch (AutomationWorkspaceNotFoundException ex)
+        {
+            return Conflict(new ProblemDetailsBuilder()
+                .WithTitle("Workspace not found")
+                .WithDetail(ex.Message)
+                .Build());
+        }
+        catch (RateLimitExceededException ex)
+        {
+            return Conflict(new ProblemDetailsBuilder()
+                .WithTitle("Rate limit exceeded")
+                .WithDetail(ex.Message)
+                .Build());
+        }
 
         return Accepted();
     }
+
+    private BadRequestObjectResult TriggerSettingsInvalid(string reason)
+        => BadRequest(new ProblemDetailsBuilder()
+            .WithTitle("Trigger settings invalid")
+            .WithDetail(reason)
+            .Build());
 }

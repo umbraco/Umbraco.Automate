@@ -6,9 +6,11 @@ using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Conditions;
 using Umbraco.Automate.Core.Configuration;
 using Umbraco.Automate.Core.Diagnostics;
+using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Notifications;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Workspaces;
+using Umbraco.Automate.Extensions;
 using Umbraco.Cms.Core.Events;
 using WorkflowCore.Interface;
 
@@ -100,7 +102,7 @@ internal sealed class AutomationExecutor : IAutomationExecutor
 
         // Resolve workspace and service account.
         var workspace = await _workspaceService.GetWorkspaceAsync(automation.WorkspaceId, cancellationToken)
-            ?? throw new InvalidOperationException($"Workspace '{automation.WorkspaceId}' not found for automation '{automation.Name}'.");
+            ?? throw new AutomationWorkspaceNotFoundException(automation.WorkspaceId, automation.Name);
 
         // Serialized once and reused: it is both the run's persisted TriggerData and the size
         // measurement that decides whether the workflow data carries the payload inline or only
@@ -114,7 +116,7 @@ internal sealed class AutomationExecutor : IAutomationExecutor
         {
             Id = Guid.NewGuid(),
             AutomationId = automation.Id,
-            AutomationVersion = automation.PublishedVersion ?? automation.Version,
+            AutomationVersion = automation.Version,
             WorkspaceId = workspace.Id,
             ServiceAccountKey = workspace.ServiceAccountKey,
             Status = AutomationRunStatus.Running,
@@ -145,14 +147,40 @@ internal sealed class AutomationExecutor : IAutomationExecutor
 
         using var _ = ExecutionContextAccessor.Set(executionContext);
 
+        // The run record exists now, so an error from here on ends that run instead of reaching the
+        // caller. Most come from how the automation is set up, and a retry would add another failed
+        // run and alert each time. The run shows the error and can be replayed. Only the caller
+        // giving up is passed on.
+        try
+        {
+            await StartRunAsync(automation, run, executionContext, triggerOutputData, triggerJson, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            await FailRunBeforeStartAsync(automation, run, ex.Message, ex);
+        }
+
+        return run.Id;
+    }
+
+    /// <summary>
+    /// Compiles the automation and starts the workflow for a run that has been saved.
+    /// </summary>
+    private async Task StartRunAsync(
+        Automation automation,
+        AutomationRun run,
+        AutomationExecutionContext executionContext,
+        Dictionary<string, object?>? triggerOutputData,
+        string? triggerJson,
+        CancellationToken cancellationToken)
+    {
         // Register the workflow definition if not already registered.
         var workflowId = $"automate-{automation.Id}-v{automation.Version}";
         var existing = _workflowRegistry.GetDefinition(workflowId);
 
         if (existing is null)
         {
-            var definition = _compiler.Compile(automation, workflowId);
-            _workflowRegistry.RegisterWorkflow(definition);
+            _workflowRegistry.RegisterWorkflowIfMissing(_compiler.Compile(automation, workflowId));
         }
 
         // Start the workflow with our data. Trigger output starts out inline so the trigger-edge
@@ -173,16 +201,18 @@ internal sealed class AutomationExecutor : IAutomationExecutor
         // A connection filter that uses an unknown binding filter fails the run before it starts.
         // Filters on connections from the trigger are checked first, so they fail with a clear
         // error instead of comparing the unfiltered value.
-        if (await FailRunOnUnknownConnectionFiltersAsync(automation, run, c => c.SourceStepId == Guid.Empty, cancellationToken))
+        if (await FailRunOnUnknownConnectionFiltersAsync(automation, run, c => c.SourceStepId == Guid.Empty))
         {
-            return run.Id;
+            return;
         }
 
         // Trigger-edge filters can't be wired as ValueOutcomes (the trigger isn't a
         // WorkflowCore step), so evaluate them here against trigger data only.
         // If the entry edge's filter rejects the run, complete it without starting
         // the workflow at all.
-        if (!EvaluateTriggerFilter(automation, workflowData))
+        var proceed = EvaluateTriggerFilter(automation, workflowData, cancellationToken);
+
+        if (!proceed)
         {
             run.Status = AutomationRunStatus.Completed;
             run.CompletedUtc = DateTime.UtcNow;
@@ -194,17 +224,17 @@ internal sealed class AutomationExecutor : IAutomationExecutor
                 "Skipped run {RunId} for automation {AutomationName}: trigger-edge filter evaluated to false",
                 run.Id, automation.Name);
 
-            return run.Id;
+            return;
         }
 
-        // Filters on connections between steps run inside WorkflowCore outcome expressions after the
-        // source step has completed. An exception there cannot fail the run (WorkflowCore marks the
-        // workflow Complete once every pointer has ended, overriding a Terminate), so the connection
-        // would be skipped silently. The check is static, so it is made up front, but only after the
-        // trigger-edge filter: a run that filter skips stays a quiet skip, not a failure alert.
-        if (await FailRunOnUnknownConnectionFiltersAsync(automation, run, c => c.SourceStepId != Guid.Empty, cancellationToken))
+        // Filters on connections between steps are evaluated by the source step's wrapped body right
+        // after the body runs, so an exception there is handled as that step's error and would only
+        // surface once the step has already done its work. The check is static, so it is made up
+        // front, but only after the trigger-edge filter: a run that filter skips stays a quiet skip,
+        // not a failure alert.
+        if (await FailRunOnUnknownConnectionFiltersAsync(automation, run, c => c.SourceStepId != Guid.Empty))
         {
-            return run.Id;
+            return;
         }
 
         // A large trigger payload would be re-serialized into the WorkflowCore instance blob on
@@ -217,7 +247,23 @@ internal sealed class AutomationExecutor : IAutomationExecutor
                 triggerOutputData, triggerJson, run.Id, _executionOptions.Value.MaxInlineOutputBytes);
         }
 
-        var instanceId = await _workflowHost.StartWorkflow(workflowId, workflowData);
+        string instanceId;
+        var queued = true;
+        try
+        {
+            instanceId = await _workflowHost.StartWorkflow(workflowId, workflowData);
+        }
+        catch (WorkflowNotQueuedException ex)
+        {
+            // WorkflowCore saves the workflow before it queues it, and its poller queues a saved
+            // workflow again, so the run still goes ahead and needs its instance ID stored.
+            instanceId = ex.WorkflowInstanceId;
+            queued = false;
+            _logger.LogWarning(
+                ex,
+                "Workflow {WorkflowId} for run {RunId} could not be queued, so it starts once the outbox has room again",
+                workflowId, run.Id);
+        }
 
         // Scoped update so lifecycle operations (suspend / resume / terminate) can
         // map the run back to its workflow. A full SaveAsync here would overwrite
@@ -225,13 +271,28 @@ internal sealed class AutomationExecutor : IAutomationExecutor
         // and race with RunFinalizer when the first step is WaitForEvent or
         // fast-completing.
         run.WorkflowInstanceId = instanceId;
-        await _runRepository.SetWorkflowInstanceIdAsync(run.Id, instanceId, cancellationToken);
+        try
+        {
+            // The workflow is saved, so a shutdown or an aborted request must not lose the link.
+            await _runRepository.SetWorkflowInstanceIdAsync(run.Id, instanceId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Started workflow instance {InstanceId} for run {RunId}, but could not store the instance ID on the run",
+                instanceId, run.Id);
+            return;
+        }
+
+        if (!queued)
+        {
+            return;
+        }
 
         _logger.LogInformation(
             "Started workflow {WorkflowId} (instance {InstanceId}) for run {RunId} as service account {ServiceAccountKey}",
-            workflowId, instanceId, run.Id, workspace.ServiceAccountKey);
-
-        return run.Id;
+            workflowId, instanceId, run.Id, executionContext.ServiceAccountKey);
     }
 
     /// <summary>
@@ -241,8 +302,7 @@ internal sealed class AutomationExecutor : IAutomationExecutor
     private async Task<bool> FailRunOnUnknownConnectionFiltersAsync(
         Automation automation,
         AutomationRun run,
-        Func<StepConnection, bool> include,
-        CancellationToken cancellationToken)
+        Func<StepConnection, bool> include)
     {
         var errors = UnknownBindingFilterScanner.GetConnectionFilterErrors(automation, _bindingEvaluator, include);
         if (errors.Count == 0)
@@ -250,12 +310,12 @@ internal sealed class AutomationExecutor : IAutomationExecutor
             return false;
         }
 
-        await FailRunBeforeStartAsync(automation, run, string.Join(" ", errors), cancellationToken);
+        await FailRunBeforeStartAsync(automation, run, string.Join(" ", errors), null);
         return true;
     }
 
     /// <summary>
-    /// Fails a run before any workflow exists for it. No step runs, so RunFinalizer never sees this
+    /// Fails a run whose workflow did not start. No step runs, so RunFinalizer never sees this
     /// run: it is finalized here instead, and
     /// <see cref="AutomationRunCompletedNotification"/> is published as RunFinalizer would, so
     /// failure alerts and the circuit breaker still count it.
@@ -264,16 +324,19 @@ internal sealed class AutomationExecutor : IAutomationExecutor
         Automation automation,
         AutomationRun run,
         string error,
-        CancellationToken cancellationToken)
+        Exception? exception)
     {
         _logger.LogError(
+            exception,
             "Run {RunId} for automation {AutomationName} failed before it started: {Error}",
             run.Id, automation.Name, error);
 
         run.Status = AutomationRunStatus.Failed;
         run.CompletedUtc = DateTime.UtcNow;
         run.Error = error;
-        await _runRepository.SaveAsync(run, cancellationToken);
+
+        // Not the caller's token: once the run has failed, a caller that gave up must not leave it Running.
+        await _runRepository.SaveAsync(run, CancellationToken.None);
 
         _metrics.RunFailed(automation.Alias);
         if (run.StartedUtc.HasValue)
@@ -281,9 +344,17 @@ internal sealed class AutomationExecutor : IAutomationExecutor
             _metrics.RecordRunDuration((run.CompletedUtc.Value - run.StartedUtc.Value).TotalMilliseconds, automation.Alias);
         }
 
-        await _eventAggregator.PublishAsync(
-            new AutomationRunCompletedNotification(run, new EventMessages()),
-            cancellationToken);
+        try
+        {
+            await _eventAggregator.PublishAsync(
+                new AutomationRunCompletedNotification(run, new EventMessages()),
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // The run is saved as Failed. Letting this out would retry the event and add another one.
+            _logger.LogError(ex, "A handler of the completed notification for run {RunId} threw", run.Id);
+        }
     }
 
     /// <summary>
@@ -293,7 +364,11 @@ internal sealed class AutomationExecutor : IAutomationExecutor
     /// — at least one trigger-edge filter passes.
     /// Returns false only when every trigger-edge has a filter and all of them fail.
     /// </summary>
-    private bool EvaluateTriggerFilter(Automation automation, AutomationWorkflowData workflowData)
+    /// <exception cref="ConnectionFilterException">A filter threw before any edge let the run proceed.</exception>
+    private bool EvaluateTriggerFilter(
+        Automation automation,
+        AutomationWorkflowData workflowData,
+        CancellationToken cancellationToken)
     {
         var triggerEdges = automation.Connections
             .Where(c => c.SourceStepId == Guid.Empty)
@@ -317,7 +392,10 @@ internal sealed class AutomationExecutor : IAutomationExecutor
             }
 
             any = true;
-            if (_conditionEvaluator.Evaluate(edge.Filter, bindingData))
+            var target = WorkflowCompiler.DescribeTarget(
+                automation.Steps.FirstOrDefault(s => s.Id == edge.TargetStepId), edge.TargetStepId);
+            if (ConnectionFilterException.Evaluate(
+                target, () => _conditionEvaluator.Evaluate(edge.Filter, bindingData), cancellationToken))
             {
                 passed = true;
                 break;

@@ -4,6 +4,7 @@ Playwright end-to-end tests that drive a **running** demo site
 (`demos/vN/Umbraco.Automate.DemoSite`) through the backoffice, using
 `@umbraco-cms/acceptance-test-helpers`. Specs live under `tests/DefaultConfig/`; auth is
 bootstrapped by `tests/auth.setup.ts`. Commands are in [README.md](README.md).
+Logic that doesn't need the running site (placement, layout, conversions) belongs in the client's unit tests instead: `npm test` in the Client folder, see the root CLAUDE.md.
 
 Runs locally and in CI. The `AcceptanceTests` stage (Umbraco.Build's shared monorepo stage,
 inserted by `azure-pipelines.yml`) runs alongside `Build` and gates pull requests too — see "How the CI stage works" below.
@@ -17,12 +18,12 @@ whole `demos/` tree is gitignored and generated per-developer by `scripts/instal
 Consequences for this suite:
 
 - There is **no fixed URL**. `Umbraco.Community.WorktreeDevPort` assigns each worktree its own
-  stable port the first time its demo site starts, and stores it in that worktree's git config
-  under `wdp.port`. The main checkout gets `44380` when free. `config.js` reads it with
-  `git config --worktree --get wdp.port`.
+  stable port the first time its demo site starts, and saves it in a `wdp-port` file in that
+  worktree's git dir. The main checkout gets `44380` when free. `git wdp-port` prints it, and
+  `config.js` reads the same file.
 - A demo site started from a **different worktree** has a different port, so `npm run config`
-  will not find it. Pass `--worktree <path>` or `--port <number>` in that case. If `wdp.port` is
-  unset, the site has never started in this worktree.
+  will not find it. Pass `--worktree <path>` or `--port <number>` in that case. If `git wdp-port`
+  is empty, the site has not started in this worktree under WorktreeDevPort 0.4.x yet.
 - If `demos/vN/` does not exist, generate it with `scripts/install-demo-site.{sh,ps1}` or
   `/repo-setup`. Never create demo files by hand.
 
@@ -121,13 +122,14 @@ Inject one of two fixtures rather than building a workspace by hand:
 | Fixture | Gives you | Use when |
 | --- | --- | --- |
 | `automateWorkspace` | A workspace with **no** service account (empty Guid key) | The default. Sidebar, tree, automation CRUD |
-| `automateServiceAccountWorkspace` | A workspace plus a real `UserKind.Api` user in Administrators, and user groups | The spec **runs** an automation, or **saves the workspace from the UI** |
+| `automateServiceAccountWorkspace` | A workspace with the shared `UserKind.Api` service account (Administrators) and user groups | The spec **runs** an automation, or **saves the workspace from the UI** |
 
 The second case is easy to miss: the workspace settings view marks Service Account Key and User
 Groups as required, so a tier-1 workspace cannot be saved from the UI at all even though the API
 created it happily.
 
-Both create a uniquely-named workspace and tear it down afterwards. Playwright only sets up a
+Both create a uniquely-named workspace and tear it down afterwards. The service account is not
+torn down. Playwright only sets up a
 fixture a test injects, so specs that need neither pay nothing.
 
 Why two tiers: `serviceAccountKey` is marked `[Required]` but is a non-nullable `Guid`, so
@@ -141,6 +143,12 @@ Automate's — `ServiceAccountApiHelper` wraps `umbracoApi.user.createDefaultUse
 The user group it lands in decides what the automation may do; tests use Administrators so
 permissions are never the reason a spec fails.
 
+Specs share **one** account, from `serviceAccounts.getShared()`. It is found by email or created,
+and never deleted, so one account stays on the site. The reason is a CMS limitation: a user that
+`umbracoLog` or `umbracoContentVersion` refers to cannot be deleted (500, foreign key error), and
+any automation that saves or publishes content gets its account referred to. Create a separate
+account only when the spec needs different permissions, as `LibraryApiHelper.workspaceFor` does.
+
 ### Things that bite
 
 - **Create and delete both require an admin backoffice user** (`RequireAdmin`). The test user is
@@ -150,8 +158,10 @@ permissions are never the reason a spec fails.
 - **Workspaces have no alias uniqueness check** on the server (only workspace *groups* validate
   unique names), so a fixed alias quietly piles up duplicates whenever a run dies before
   teardown. `createForTest` adds a random suffix for exactly this reason — do not remove it.
-- **Teardown deletes automations before the workspace.** It is not confirmed that deleting a
-  workspace cascades to its automations. Verify that, then simplify `WorkspaceApiHelper.cleanUp`.
+- **Teardown deletes automations before the workspace.** The server refuses (409) to delete a
+  workspace that still has automations.
+- **Run clean-up through `runAllSteps()`** (`CleanUp.ts`). It runs every step even when one fails,
+  then throws one error listing the failures.
 
 ## Route Automate UI interaction through `AutomateUiHelper`
 
@@ -218,9 +228,13 @@ any helper you add. A helper that ignores a failed response hides the real error
 rejected `create` showed up one step later as "Unexpected end of JSON input" from `getById`, and
 the spec failed the same way on every CI attempt.
 
-Two deliberate exceptions. `postRunLifecycle` returns the raw response, because a refusal (409)
-is behaviour a spec asserts on. `deleteById` returns it too, so teardown doesn't fail on something
-that is already gone.
+Deletes are checked too. Automate's own (`deleteById`) use `ensureDeleted()`: a 404 passes, any
+other failure throws, so a leftover fails its own test and not a later one. CMS items use
+`deleteCmsItem()`, which only warns, because the suite cannot fix CMS delete failures. A CMS
+delete that hangs (30 s on SQLite) can still use up the teardown time and fail the test.
+
+One deliberate exception: `postRunLifecycle` returns the raw response, because a refusal (409) is
+behaviour a spec asserts on.
 
 ## Connection types come from installed packages
 
@@ -263,6 +277,12 @@ every test around it passed.
 again. **Route every UI navigation through it** rather than calling `page.goto` or
 `AutomateUiHelper.goToUrl` directly from a spec.
 
+**Start a test with that navigation, not with `umbracoUi.goToBackOffice()`.** The CMS helper's
+`goToBackOffice()` is a plain `page.goto('/umbraco')` that waits for the whole backoffice to boot,
+and the `goToUrl` after it boots it again, so the first load is thrown away (about 5 s a test on
+hosted agents). `goToUrl` already re-logs in when the session has expired. Only `auth.setup.ts`
+needs it, to reach the login form.
+
 Two details that make the detection work, both of which caught me out:
 
 - The backoffice answers with a redirect chain, so the outcome is not decided at
@@ -281,8 +301,8 @@ The `AcceptanceTests` stage is Automate's own `devops/ci/acceptance-tests.yml`, 
 `additional_tests` in `azure-pipelines.yml`, as Umbraco Forms does with its `devops/ci/` stages.
 `azure-pipelines.yml` passes it the path patterns, the image and the Node version. The stage is
 built from Umbraco.Build's step templates (`devops/monorepo/steps/*.yml@build`, unchanged). The
-matrix, the npm cache, the demo site's start and wait, and the results upload are Automate's own
-steps.
+matrix, the npm cache, the frontend build cache, the demo site's start and wait, and the results
+upload are Automate's own steps.
 
 - **Depends on nothing (`dependsOn: []`), so it runs alongside `Build`.** It uses nothing
   `Build` produces, so waiting for it only cost ~3.5 min of wall-clock; the price is a wasted
@@ -298,20 +318,29 @@ steps.
   .NET unit/integration test projects skips the suite. A PR whose only acceptance changes are
   specs (`tests/`, `umbraco.config.ts`) runs **one** unsharded leg with Playwright's
   `--only-changed=HEAD~1 --pass-with-no-tests`: the changed specs plus any spec importing a
-  changed file, plus the setup project. `lib/` changes run the whole sharded suite: every spec
-  imports `lib/index`, so `--only-changed` would pick everything and run it on one agent.
-  `package*.json`, `playwright.config.ts`, `tsconfig.json` or install-script changes run the whole
-  suite too, because specs don't import those files and `--only-changed` would miss them. A PR
-  whose only product changes are under a product's `src/` (core, OpenIddict and Slack, front end
-  and Management API included) runs **one** leg of the `@smoke` tests. A PR that changes specs as
-  well runs the whole suite: Playwright ANDs `--grep` with `--only-changed`, so no single leg
-  covers both. Anything else, such as `Directory.Packages.props`, the root `package*.json` or
-  `scripts/install-demo-site.*`, runs the whole suite. All of that narrowing is for PRs into a
-  `vN/dev` branch: a PR into anything else (`vN/main`, a release or hotfix branch) always runs the
-  whole suite, as in Umbraco Forms, since no `vN/dev` push after merge will. The stage's matrix
-  step applies that rule from the PR's target branch. Pushes always run the whole suite, so a
-  regression the smoke set misses shows up on the `vN/dev` push after merge. A manual run of the
-  PR's branch forces it too. Use `HEAD~1`, never `HEAD^1`: npm runs the
+  changed file, plus the setup project. Every other acceptance-relevant change runs **one** leg of
+  the `@smoke` tests: product `src/` (core, OpenIddict and Slack, front end and Management API
+  included), `Directory.Packages.props`, the root `package*.json`, `scripts/install-demo-site.*`
+  and the pipeline files alike. A PR that changes specs as well runs **two** legs, smoke and
+  changed specs (`smoke+changed`): Playwright ANDs `--grep` with `--only-changed`, so no single leg
+  covers both. A PR that changes `lib/` as well as specs (most feature PRs: new specs plus new
+  helpers) runs smoke plus a leg with the spec files it adds or changes, by name
+  (`smoke+files`): every spec imports `lib/index`, so `--only-changed` would pick the whole suite.
+  That leg calls `npx playwright test <files>`, not `npm run test`, whose `DefaultConfig` filter
+  Playwright would OR with the files. Build's change detection still says `full` for most of
+  these; the stage's matrix step narrows it, as Umbraco Forms does. The whole sharded suite still
+  runs on a PR that:
+  - changes the acceptance project's config or packages (`package*.json`, `playwright.config.ts`,
+    `tsconfig.json`), or `lib/` without adding or changing a spec: there is nothing narrower that
+    would exercise it, and specs don't import the config files
+  - has `[full acceptance]` in any of its commit messages. Use it for a change that warrants the
+    whole suite (a CMS bump, a wide front-end change); pushing an empty commit with it works.
+    A manual run of the PR's branch also runs everything.
+  - targets anything but a `vN/dev` branch (`vN/main`, a release or hotfix branch), as in
+    Umbraco Forms, since no `vN/dev` push after merge will run it
+
+  Pushes and the nightly always run the whole suite, so a regression the smoke set misses shows
+  up on the `vN/dev` push after merge. Use `HEAD~1`, never `HEAD^1`: npm runs the
   script through cmd.exe on Windows, where `^` is the escape character. The job condition skips
   only on an explicit `'false'`.
 - **`@smoke` gates most product PRs, front end included.** Keep the tagged set small: one test
@@ -324,42 +353,77 @@ steps.
   leg missed, consider tagging the test that caught it. The automation list in a workspace and the
   version history have no tests yet, so smoke cannot cover them.
 - **Is sharded across three parallel agents** (`shards` in the stage; a matrix from the `Changes`
-  job, each leg with its own `testCommand`), each against its **own** demo site and LocalDB. Specs
+  job, each leg with its own `testCommand`), each against its **own** demo site and SQL Server container. Specs
   share site data and the suite runs a single worker, so shards must not share a site. The shards
   are split by recorded test duration, not `--shard`: see "CI shards are split by duration" below.
   Every shard runs `auth.setup.ts` itself. Each shard pays the full setup (about 6 min of build,
   scaffold and first boot), so extra shards only help while the tests themselves dominate.
   Results and artifacts are named per leg.
 - **Scaffolds the site with `scripts/install-demo-site.ps1`**, the same script developers run, so
-  the CI leg and the local workflow cannot drift apart. No test site is committed.
-- **Builds the frontend first.** Without `wwwroot` the Automate section silently fails to
-  register and every UI spec fails with element-not-found.
+  the CI leg and the local workflow cannot drift apart. No test site is committed. CI passes three
+  switches developers don't use: `-SkipSolution` (no local `.slnx`), `-NoRestore` (no restore
+  while scaffolding, since "Build demo site" restores once against the final package list) and
+  `-SkipDevPort` (no `Umbraco.Community.WorktreeDevPort`, as `ASPNETCORE_URLS` fixes the port).
+- **Builds the frontend first, or restores it from a cache.** Without `wwwroot` the Automate
+  section silently fails to register and every UI spec fails with element-not-found. Every leg
+  rebuilt the same bundles (median 52 s on the DXP pool, 78 s Microsoft-hosted) though most PRs
+  change no frontend source, so each workspace's `wwwroot` (vite's `outDir`) has a `Cache@2`, and
+  `npm ci` and `npm run build` run only when one misses. The key hashes everything the build
+  reads: the root `package.json`, `package-lock.json` and `.npmrc`, every `*/src/*/Client/`
+  folder (sources, the generated API client, `public/`, vite and tsconfig) and the stage file,
+  which holds the build command. There are no `restoreKeys`: a near match would serve stale
+  bundles, and CI would test old UI. A PR run reads what its target branch's runs saved and what
+  its own earlier runs saved, and saves only for itself, so a PR that leaves the frontend alone
+  hits from its first run, and one that changes it misses once. A leg saves only when it passes.
+  **Adding a frontend workspace:** give its `wwwroot` its own `Cache@2` next to the others, and
+  keep its Client folder under `*/src/*/`; until then "Check frontend cache" warns and every leg
+  rebuilds. Nothing later in the leg needs the root `node_modules` that a hit skips: the
+  acceptance project installs its own packages, and the scaffold and demo build need only `node`.
 - **Caches npm packages, not NuGet packages.** Restoring the NuGet cache took a median 29 s (p90
   51 s) per leg, and Umbraco Forms found its acceptance NuGet cache cost more than it saved, so
   "Build demo site" restores from nuget.org. The npm and Playwright browser caches stay.
-- **Starts the demo site early.** "Start demo site" runs as soon as the site is built and LocalDB
-  is up, and the test project's `npm ci`, the Playwright install and the `.env` run while it boots
+- **Starts the demo site early.** "Start demo site" runs as soon as the site is built, and the test project's `npm ci`, the Playwright install and the `.env` run while it boots
   (a first boot creates the database and runs the unattended install and the migrations). "Wait
-  for demo site" then polls `/umbraco` for up to 15 minutes, fails at once if the site process has
-  exited, and prints the end of the site's logs on a failure. Umbraco.Build's `demo-site.yml`
+  for demo site" then polls `/umbraco/management/api/v1/manifest/manifest/public` until it
+  answers 200, for up to 15 minutes, fails at once if the site process has exited, and prints the
+  last response and the end of the site's logs on a failure. Umbraco.Build's `demo-site.yml`
   starts and waits in one go, which is why these two steps are Automate's own; its `stop` is used.
-- **Runs on Windows (`windows-2025`, see `azure-pipelines.yml`) against SQL Server LocalDB, not
-  SQLite.** It overrides the
-  scaffold's connection string with `CONNECTIONSTRINGS__UMBRACODBDSN` and its provider name.
+- **Waits for the login screen's API, not `/umbraco`.** `/umbraco` answers 200 as soon as the site
+  listens, but a first boot then runs the package migrations in the background (the Clean
+  starter kit's import and publish take 15-20 s). Until they finish, and while the CMS (17.6+)
+  seeds its content caches afterwards, every Management API controller answers 503 except
+  `server/status` and `server/configuration`. The login screen's `manifest/public` and
+  `authorize` calls landed in that window, the browser stayed on the 503 ("starting up" JSON, or
+  "Website is Under Maintenance"), and `auth.setup.ts` timed out waiting for the login form: 9 of
+  about 138 legs on hosted agents (builds 304554 to 311475), each costing 40+ s on retry.
+  `manifest/public` is anonymous and behind the same maintenance filter, so its 200 means the
+  login screen will load. Don't go back to polling `/umbraco`, and don't raise the login timeout
+  instead.
+- **`auth.setup.ts` waits for the login form or the "Sign in with Umbraco" button, whichever
+  shows first** (`locator.or()`), and clicks the button only if it appeared. It used to give the
+  button 10 s of its own first, which every leg spent, as the demo site has no external login
+  provider.
+- **Runs on Linux (`ubuntu-latest`) against SQL Server in a Docker container, not SQLite.** The
+  legs run on the DXP agent pool `mdop-live-dxp`, or on Microsoft-hosted agents when a run is
+  queued with `useDxpAgentPool` off. Umbraco.Build's `devops/steps/start-sql-server.yml` starts SQL
+  Server 2022 and sets `CONNECTIONSTRINGS__UMBRACODBDSN` (random `sa` password per job), which with
+  its provider name overrides the scaffold's connection string.
   Automate shares that connection (`UseNamedConnectionString = umbracoDbDSN`), so both move.
   The reason is a CMS deadlock on SQLite. The CMS cache-instruction sync job and an
   end-of-request cache-instruction insert can deadlock on `umbracoCacheInstruction`. With the
   CMS default `Cache=Shared`, the stuck write blocks every connection in the process, so
   `SQLite Error 6: 'database table is locked'` hits unrelated Automate and OpenIddict tables.
   The CMS retry policy then retries for ~9.5 min, and every spec in that window fails in fixture
-  setup (build 289321). Forms moved its acceptance and integration legs to LocalDB for the same
-  reason (umbraco/Forms#1420, #1537). **Do not move this back to SQLite to save time.** Local
+  setup (build 289321). Forms moved its acceptance and integration legs to SQL Server for the same
+  reason (umbraco/Forms#1420, #1537). Not LocalDB on Windows: released CMS versions don't detect
+  SQL Server 2025 LocalDB (the `windows-latest` image's), so they never create the site's `.mdf`
+  and the boot fails with SqlException 15350. **Do not move this back to SQLite to save time.** Local
   development stays on SQLite, where the stall is rare.
-- **Windows step shells matter.** `script:` is cmd on Windows, where the first `npm` (a `.cmd`)
+- **Windows step shells matter** if a step ever runs there again. `script:` is cmd on Windows, where the first `npm` (a `.cmd`)
   ends a multi-line step, so multi-line npm steps use `bash:`. `npx playwright install` stays on
   `script:`, because under `pwsh` it hangs after the download (seen in Forms).
-- **Stops the site with `taskkill /T /F` on `always()`.** The recorded PID is the `dotnet run`
-  launcher. Killing only that orphans the site process, which keeps the log open and fails the
+- **Stops the site's whole process tree on `always()`** (`Process.Kill($true)`, which works on
+  Linux, unlike Umbraco.Build's `taskkill` stop). The recorded PID is the `dotnet run` launcher. Killing only that orphans the site process, which keeps the log open and fails the
   upload.
 - **Sets `CI: true` explicitly.** Azure does not set it, and the Playwright config keys its
   junit reporter, retries and timeouts off it — as does `postinstall.js`, which would otherwise
@@ -378,10 +442,10 @@ macro-expands `$(name)` before bash or pwsh sees the script. PowerShell subexpre
 `$($process.Id)` are safe, because Azure only matches a variable name after `$(`, but bash
 `$(command)` substitution is not. And
 `config.js` is deliberately **not** used in CI: it is interactive and reads the per-worktree
-port from git config, which is a local-development affordance, whereas CI fixes the URL via
-`ASPNETCORE_URLS` and writes `.env` directly. The checkout needs `fetchDepth: 0`, like the
-Build stage: the demo site builds from project references, and Nerdbank.GitVersioning fails
-on a shallow clone.
+port from the `wdp-port` file (what `git wdp-port` prints), which is a local-development
+affordance, whereas CI fixes the URL via `ASPNETCORE_URLS` and writes `.env` directly.
+The checkout needs `fetchDepth: 0`, like the Build stage: the demo site builds from project
+references, and Nerdbank.GitVersioning fails on a shallow clone.
 
 `Pack` waits for this stage. A failed or cancelled run stops packaging; a skipped one (a pull
 request that didn't need the suite) doesn't.

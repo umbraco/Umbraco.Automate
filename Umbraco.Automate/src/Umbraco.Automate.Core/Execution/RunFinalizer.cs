@@ -76,7 +76,7 @@ internal sealed class RunFinalizer
                     break;
 
                 case WorkflowStatus.Suspended:
-                    await SyncSuspendedAsync(data, cancellationToken);
+                    await SyncSuspendedAsync(workflow, data, cancellationToken);
                     break;
             }
         }
@@ -102,10 +102,8 @@ internal sealed class RunFinalizer
         }
 
         // Clean up step runs left in Running status (e.g. from retries that threw
-        // before the step status could be updated). IAutomationRunRepository.SaveAsync
-        // does not cascade to StepRuns (see its own doc comment and
-        // AutomationRunFactory.UpdateEntity, which only writes the run's own columns), so
-        // each mutated step must be persisted explicitly via UpdateStepRunAsync — the same
+        // before the step status could be updated). Updating the run does not cascade to its step
+        // runs, so each mutated step must be persisted explicitly via UpdateStepRunAsync — the same
         // pattern ActionStepBody and AutomationRunService.TerminateRunAsync use — or the
         // status change here is silently dropped.
         var now = DateTime.UtcNow;
@@ -118,13 +116,28 @@ internal sealed class RunFinalizer
             await _runRepository.UpdateStepRunAsync(stepRun, cancellationToken);
         }
 
+        // A step in another branch can end the run while this one waits for input. Nobody can answer
+        // it any more, so cancel it, or it stays on the pending approvals list.
+        foreach (var stepRun in run.StepRuns.Where(sr => sr.Status == StepRunStatus.WaitingForInput))
+        {
+            stepRun.Status = StepRunStatus.Cancelled;
+            stepRun.CompletedUtc = now;
+            stepRun.Duration = stepRun.CompletedUtc - stepRun.StartedUtc;
+            stepRun.Error = StepRun.AwaitingInputWhenRunEndedError;
+            await _runRepository.UpdateStepRunAsync(stepRun, cancellationToken);
+        }
+
         var hasFailedStep = run.StepRuns.Any(sr => sr.Status == StepRunStatus.Failed);
         var hasRejectedStep = run.StepRuns.Any(sr => sr.Status == StepRunStatus.Rejected);
+
+        // A connection's filter that threw leaves its step Completed, and under Compensate the workflow
+        // Complete, so nothing else here says the run failed.
+        var filterError = FindFilterError(workflow.ExecutionPointers);
 
         // Precedence: a real error outranks a refusal. If something broke on the rejected path, the
         // run is Failed — that is the more urgent truth and the one alerting should act on. Only when
         // nothing failed does a refusal surface as Rejected, which is terminal but not an error.
-        run.Status = (workflow.Status == WorkflowStatus.Terminated || hasFailedStep, hasRejectedStep) switch
+        run.Status = (workflow.Status == WorkflowStatus.Terminated || hasFailedStep || filterError is not null, hasRejectedStep) switch
         {
             (true, _) => AutomationRunStatus.Failed,
             (false, true) => AutomationRunStatus.Rejected,
@@ -133,7 +146,12 @@ internal sealed class RunFinalizer
 
         run.CompletedUtc = now;
 
-        if (workflow.Status == WorkflowStatus.Terminated)
+        if (filterError is not null)
+        {
+            // Ahead of a failed step's error, which is what an attempt before the step succeeded leaves.
+            run.Error = filterError;
+        }
+        else if (workflow.Status == WorkflowStatus.Terminated)
         {
             // A terminated workflow is almost always a step failing with the Terminate error
             // behaviour. Report that step's error, which says what went wrong; "Workflow
@@ -150,7 +168,11 @@ internal sealed class RunFinalizer
             run.Error = firstFailed.Error;
         }
 
-        await _runRepository.SaveAsync(run, cancellationToken);
+        // A user can have terminated the run since it was read above; it stays Cancelled then.
+        if (!await _runRepository.TryUpdateStatusAsync(run, AutomationRunService.UnfinishedStatuses, cancellationToken))
+        {
+            return;
+        }
 
         using (ICoreScope scope = _scopeProvider.CreateCoreScope())
         {
@@ -181,9 +203,24 @@ internal sealed class RunFinalizer
             run.Id, data.AutomationAlias, run.Status);
     }
 
-    private async Task SyncSuspendedAsync(AutomationWorkflowData data, CancellationToken cancellationToken)
+    private async Task SyncSuspendedAsync(
+        WorkflowInstance workflow,
+        AutomationWorkflowData data,
+        CancellationToken cancellationToken)
     {
         var run = await _runRepository.GetAsync(data.RunId, cancellationToken);
+
+        // Only a pointer that is still active suspended the workflow. One a Compensate step ended
+        // earlier has an error too, and that one is for when the run ends.
+        var filterError = FindFilterError(workflow.ExecutionPointers.Where(p => p.Active));
+
+        // A step waiting for input had already suspended the run, so the error is all that's new.
+        if (run is { Status: AutomationRunStatus.Suspended } && filterError is not null && run.Error != filterError)
+        {
+            run.Error = filterError;
+            await _runRepository.TryUpdateStatusAsync(run, [AutomationRunStatus.Suspended], cancellationToken);
+            return;
+        }
 
         // Only transition Running → Suspended. Other states (Suspended already, or any
         // terminal state we haven't processed yet) are left alone.
@@ -192,8 +229,13 @@ internal sealed class RunFinalizer
             return;
         }
 
+        // Every step on such a run says Completed, so without the error nothing explains the pause.
         run.Status = AutomationRunStatus.Suspended;
-        await _runRepository.SaveAsync(run, cancellationToken);
+        run.Error = filterError;
+        if (!await _runRepository.TryUpdateStatusAsync(run, [AutomationRunStatus.Running], cancellationToken))
+        {
+            return;
+        }
 
         // The dispatcher handles NotifyOn.Suspended via this notification.
         using (ICoreScope scope = _scopeProvider.CreateCoreScope())
@@ -208,4 +250,13 @@ internal sealed class RunFinalizer
             run.Id, data.AutomationAlias);
     }
 
+    /// <summary>
+    /// The error of the connection filter that threw first. There can only be more than one when a step
+    /// set to Compensate ended its own branch and the others ran on.
+    /// </summary>
+    private static string? FindFilterError(IEnumerable<ExecutionPointer> pointers)
+        => pointers
+            .OrderBy(p => p.EndTime ?? DateTime.MaxValue)
+            .Select(ConnectionFilterErrorMiddleware.GetError)
+            .FirstOrDefault(error => error is not null);
 }

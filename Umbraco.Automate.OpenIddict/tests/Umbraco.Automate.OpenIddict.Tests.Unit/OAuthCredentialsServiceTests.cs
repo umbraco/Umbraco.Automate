@@ -127,6 +127,80 @@ public class OAuthCredentialsServiceTests
     }
 
     [Fact]
+    public async Task RefreshAccessTokenAsync_ReturnsTheStoredToken_WhenItIsNoLongerTheRejectedOne()
+    {
+        var id = SetupCredentials(accessToken: "new", refreshToken: "refresh");
+
+        (await _service.RefreshAccessTokenAsync(id, "old")).ShouldBe("new");
+
+        _repo.Verify(r => r.SaveAsync(It.IsAny<OAuthCredentials>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RefreshAccessTokenAsync_ReturnsNull_WhenTheRejectedTokenIsTheUserToken()
+    {
+        // The main (bot) token must not stand in for a rejected user token.
+        var id = SetupCredentials(accessToken: "bot", refreshToken: "refresh", userAccessToken: "user");
+
+        (await _service.RefreshAccessTokenAsync(id, "user")).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task RefreshAccessTokenAsync_ReturnsNull_WhenThereIsNoRefreshToken()
+    {
+        var id = SetupCredentials(accessToken: "token", refreshToken: null);
+
+        (await _service.RefreshAccessTokenAsync(id, "token")).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task RefreshAccessTokenAsync_ReturnsNull_WhenCredentialsNotFound()
+        => (await _service.RefreshAccessTokenAsync(Guid.NewGuid(), "token")).ShouldBeNull();
+
+    [Fact]
+    public async Task RefreshAccessTokenAsync_ReturnsNull_WhenTheDatabaseFails()
+    {
+        // The caller still holds the service's own answer, which says more than a database error would.
+        _repo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database is locked"));
+
+        (await _service.RefreshAccessTokenAsync(Guid.NewGuid(), "token")).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task RefreshAccessTokenAsync_RunsOutsideTheCallersExecutionContext()
+    {
+        // An ambient Umbraco scope lives in the execution context. If it reached the refresh, rolling it
+        // back would lose tokens the service has already issued.
+        var ambient = new AsyncLocal<string?> { Value = "caller's scope" };
+        var seen = "not called";
+        _repo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Callback(() => seen = ambient.Value)
+            .ReturnsAsync((OAuthCredentials?)null);
+
+        await _service.RefreshAccessTokenAsync(Guid.NewGuid(), "token");
+
+        seen.ShouldBeNull();
+        ambient.Value.ShouldBe("caller's scope");
+    }
+
+    private Guid SetupCredentials(string accessToken, string? refreshToken, string? userAccessToken = null)
+    {
+        var id = Guid.NewGuid();
+        _repo.Setup(r => r.GetAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new OAuthCredentials
+            {
+                Id = id,
+                Provider = "Slack",
+                AccessToken = accessToken,
+                RefreshToken = refreshToken,
+                UserAccessToken = userAccessToken,
+            });
+
+        return id;
+    }
+
+    [Fact]
     public async Task DeleteCredentialsAsync_DelegatesToRepository()
     {
         var id = Guid.NewGuid();

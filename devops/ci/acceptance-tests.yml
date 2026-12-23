@@ -6,28 +6,41 @@
 # Automate's own stage, built from Umbraco.Build's step templates (`@build`). It started
 # as Umbraco.Build's devops/monorepo/stages/acceptance-tests.yml. What is Automate's own:
 #   - the matrix (Compute acceptance matrix below): full runs split the shards by recorded test
-#     duration with the acceptance folder's shard-test-list.js, not Playwright's --shard, and a
-#     pull request into anything but a vN/dev branch always runs the whole suite
-#   - the demo site starts as soon as it is built and LocalDB is up, and boots while the test
-#     tooling installs (Start demo site, then Wait for demo site)
+#     duration with the acceptance folder's shard-test-list.js, not Playwright's --shard; a pull
+#     request into a vN/dev branch runs the smoke tests unless it asks for more (see the step),
+#     and one into anything else always runs the whole suite
+#   - the demo site starts as soon as it is built, and boots while the test
+#     tooling installs (Start demo site, then Wait for demo site, which waits until the login
+#     screen's Management API calls answer, not just until /umbraco does)
 #   - the results upload skips the results folder when a leg has none
 #   - the package cache is npm only (the main template's cache-restore.yml@build), with no NuGet
 #     cache
+#   - the frontend build (Umbraco.Build's build-frontend.yml) is cached: the built bundles are
+#     restored, keyed on every file the build reads, and `npm ci` and `npm run build` run only on
+#     a miss. Every leg rebuilt the same bundles (median 52 s on the DXP pool, 78 s
+#     Microsoft-hosted) though most PRs change no frontend source. A PR run reads the caches its
+#     target branch's runs saved and its own earlier runs saved, and saves only for itself. So a
+#     PR that leaves the frontend as its target has it hits from the start, and one that changes it
+#     misses on its first run only. A leg saves only when it passes.
 # Every other step is Umbraco.Build's, unchanged.
 #
 # Jobs:
 #   Changes         - whether a pull request needs the suite, and whether only its changed specs or
 #                     its smoke tests (detect-acceptance-changes.yml@build), and the matrix
-#   AcceptanceTests - one Windows job per leg (shards of the whole suite, or one changed-specs or
-#                     smoke leg), each with its own demo site and LocalDB, as the specs share site
-#                     data
+#   AcceptanceTests - one Linux job per leg (shards of the whole suite, or a changed-specs and/or
+#                     smoke leg), each with its own demo site and SQL Server container, as the specs
+#                     share site data
 #
 # It depends on nothing, so it runs alongside Build and gates pull requests too: it builds the site
 # itself and needs nothing Build produces.
 #
-# SQL Server LocalDB, not the scaffold's SQLite: under the CMS SQLite connection string's shared
-# cache, the CMS cache-instruction sync job and an end-of-request insert can deadlock, stalling the
-# site for minutes and failing every spec in that window. See the acceptance tests' CLAUDE.md.
+# SQL Server, not the scaffold's SQLite: under the CMS SQLite connection string's shared cache, the
+# CMS cache-instruction sync job and an end-of-request insert can deadlock, stalling the site for
+# minutes and failing every spec in that window. See the acceptance tests' CLAUDE.md. SQL Server runs
+# in a Docker container on Linux (Umbraco.Build's start-sql-server.yml), as the Umbraco CMS pipeline
+# runs its pull request E2E legs, not LocalDB on Windows: released CMS versions don't detect SQL
+# Server 2025 LocalDB (windows-latest), so they never create the site's database file
+# (SqlException 15350). On full SQL Server the CMS creates the database itself.
 
 parameters:
   # The acceptance test project's folder, relative to the repo root.
@@ -62,11 +75,16 @@ parameters:
     default: 24.x
   - name: vm_image
     type: string
-    default: windows-latest
-  # Windows agents build slowly, and a first boot against a new database runs the full install.
+    default: ubuntu-latest
+  # A first boot against a new database runs the full install.
   - name: timeout_minutes
     type: number
     default: 60
+  # Blank: Microsoft-hosted agents. Set: the Managed DevOps Pool of that name (Umbraco.Build's
+  # tools/agent-pool), asking for ubuntu-latest and vm_image as its image aliases.
+  - name: agent_pool
+    type: string
+    default: ''
 
 stages:
   - stage: AcceptanceTests
@@ -76,11 +94,16 @@ stages:
       - job: Changes
         displayName: Detect acceptance changes
         pool:
-          vmImage: ubuntu-latest
+          ${{ if eq(parameters.agent_pool, '') }}:
+            vmImage: ubuntu-latest
+          ${{ else }}: # Managed DevOps Pool: its image aliases are the Microsoft-hosted image names
+            name: ${{ parameters.agent_pool }}
+            demands:
+              - ImageOverride -equals ubuntu-latest
         steps:
-          # Only the PR merge commit and its two parents are needed
+          # Full history: the PR's own commits (HEAD^1..HEAD^2) are searched for [full acceptance]
           - checkout: self
-            fetchDepth: 2
+            fetchDepth: 0
 
           - template: /devops/monorepo/steps/detect-acceptance-changes.yml@build
             parameters:
@@ -101,29 +124,105 @@ stages:
           #   smoke    one leg running the @smoke tests. Setup projects still run: --grep filters
           #            only the tests in the projects that depend on them. --grep=@smoke keeps the
           #            tag attached, so no shell can read @smoke on its own.
-          # Only a pull request into a vN/dev branch narrows to changed or smoke: one into anything
-          # else (vN/main, a release or hotfix branch) runs the whole suite, as in Umbraco Forms,
-          # because no vN/dev push after merge will run it. Pushes and manual runs are full already.
+          #   smoke+changed  both of those legs, for a PR that changes specs and something else.
+          #            Playwright ANDs --grep with --only-changed, so no single leg covers both.
+          #   smoke+files  the smoke leg, plus one leg running the spec files the PR adds or changes,
+          #            by name, for a PR that changes lib/ as well as specs. --only-changed can't
+          #            narrow that: every spec imports lib/index, so it would pick the whole suite.
+          #            The leg calls `npx playwright test` itself, not `npm run test`: that script
+          #            passes `DefaultConfig` as a file filter, and Playwright ORs file filters, so
+          #            it would run everything. A file filter still runs the setup project.
+          #
+          # A pull request into a vN/dev branch runs the smoke tests, not the whole suite, as in
+          # Umbraco Forms. detect-acceptance-changes.yml@build says `full` for anything outside
+          # smoke_paths (dependency bumps, Directory.Packages.props, the pipeline files), for lib/,
+          # and for specs changed alongside anything else; this step narrows that to `smoke`,
+          # `smoke+changed` or `smoke+files`. The whole suite still runs on the vN/dev push after
+          # merge and on the nightly, so a regression the smoke set misses (a lib/ change breaking
+          # a spec the PR didn't touch, say) shows up there. A PR keeps the whole suite when:
+          #   - it changes the acceptance project's config or packages (package.json,
+          #     playwright.config.ts, ...), or lib/ without adding or changing a spec: there is
+          #     nothing narrower that would exercise the change
+          #   - any of its commits has `[full acceptance]` in its message, for a change that warrants
+          #     it (a CMS bump, a wide frontend change). Pushing an empty commit with it works.
+          #     Queuing the pipeline on the PR's branch by hand also runs everything.
+          #   - it targets anything but a vN/dev branch (vN/main, a release or hotfix branch):
+          #     no vN/dev push after merge will run the suite
+          # Pushes and manual runs are `full` already.
+          #
           # Each leg has a `leg` name (for step titles, test run titles and artifact names) and its
           # `testCommand`, which run-acceptance-tests.yml@build runs in tests_dir.
           - bash: |
               shards=${{ parameters.shards }}
               list=playwright/shard-test-list.txt
+              acc='${{ parameters.tests_dir }}'
               scope="$(changes.acceptanceScope)"
               target="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
               target="${target#refs/heads/}"
-              if [ "$BUILD_REASON" = PullRequest ] && [ "$scope" != full ]; then
+              if [ "$BUILD_REASON" = PullRequest ] && git rev-parse -q --verify HEAD^2 >/dev/null; then
                 case "$target" in
-                  v*/dev) ;;
-                  *) echo "Into $target, not a vN/dev branch: running the whole suite, not $scope."; scope=full ;;
+                  v*/dev)
+                    if git log --format=%B HEAD^1..HEAD^2 | grep -qi '\[full acceptance\]'; then
+                      echo "A commit asks for [full acceptance]: running the whole suite, not $scope."
+                      scope=full
+                    elif [ "$scope" = full ]; then
+                      # Narrow `full` to smoke, plus the changed specs if there are any. The same
+                      # rules as detect-acceptance-changes.yml@build for the acceptance project:
+                      # skip_paths first (its CLAUDE.md is docs), then specs, then the rest of it.
+                      specs=false
+                      lib=false
+                      project=false
+                      while IFS= read -r file; do
+                        case "$file" in
+                          ${{ coalesce(join('|', parameters.skip_paths), '/no-skip-paths/') }}) ;;
+                          "$acc"/tests/*|"$acc"/umbraco.config.ts) specs=true ;;
+                          "$acc"/lib/*) lib=true ;;
+                          "$acc"/*) project=true; echo "Acceptance project change: $file" ;;
+                        esac
+                      done <<< "$(git diff --name-only --no-renames HEAD^1 HEAD)"
+                      # The spec files the PR adds or changes, relative to tests_dir, on one line
+                      files=$(git diff --name-only --no-renames --diff-filter=d HEAD^1 HEAD -- "$acc/tests/*.spec.ts" | sed "s|^$acc/||" | tr '\n' ' ')
+                      files="${files% }"
+                      if [ "$project" = true ]; then
+                        echo "The acceptance project's config or packages changed: running the whole suite."
+                      elif [ "$lib" = true ] && [ -z "$files" ]; then
+                        echo "lib/ changed with no spec to run: running the whole suite."
+                      elif [ "$lib" = true ] && [ "${#files}" -gt 6000 ]; then
+                        echo "Too many changed specs for one command line: running the whole suite."
+                      elif [ "$lib" = true ]; then
+                        echo "Into $target: running the smoke tests and the PR's specs ($files), not the whole suite."
+                        scope=smoke+files
+                      elif [ "$specs" = true ]; then
+                        echo "Into $target: running the smoke tests and the changed specs, not the whole suite."
+                        scope=smoke+changed
+                      else
+                        echo "Into $target: running the smoke tests, not the whole suite."
+                        scope=smoke
+                      fi
+                    fi
+                    ;;
+                  *)
+                    if [ "$scope" != full ]; then
+                      echo "Into $target, not a vN/dev branch: running the whole suite, not $scope."
+                      scope=full
+                    fi
+                    ;;
                 esac
               fi
+              changed='"Changed specs":{"leg":"Changed specs","testCommand":"npm run test -- --only-changed=HEAD~1 --pass-with-no-tests"}'
+              smoke='"Smoke":{"leg":"Smoke","testCommand":"npm run test -- --grep=@smoke"}'
               case "$scope" in
                 changed)
-                  matrix='{"Changed specs":{"leg":"Changed specs","testCommand":"npm run test -- --only-changed=HEAD~1 --pass-with-no-tests"}}'
+                  matrix="{$changed}"
                   ;;
                 smoke)
-                  matrix='{"Smoke":{"leg":"Smoke","testCommand":"npm run test -- --grep=@smoke"}}'
+                  matrix="{$smoke}"
+                  ;;
+                smoke+changed)
+                  matrix="{$smoke,$changed}"
+                  ;;
+                smoke+files)
+                  matrix="{$smoke,\"Changed spec files\":{\"leg\":\"Changed spec files\",\"testCommand\":\"npx playwright test $files\"}}"
                   ;;
                 *)
                   if [ "$shards" -le 1 ]; then
@@ -152,7 +251,12 @@ stages:
           matrix: $[ dependencies.Changes.outputs['acceptance.acceptanceMatrix'] ]
         timeoutInMinutes: ${{ parameters.timeout_minutes }}
         pool:
-          vmImage: ${{ parameters.vm_image }}
+          ${{ if eq(parameters.agent_pool, '') }}:
+            vmImage: ${{ parameters.vm_image }}
+          ${{ else }}: # Managed DevOps Pool: its image aliases are the Microsoft-hosted image names
+            name: ${{ parameters.agent_pool }}
+            demands:
+              - ImageOverride -equals ${{ parameters.vm_image }}
         variables:
           # Makes the Playwright config pick its CI profile and the npm postinstall skip prompts
           CI: "true"
@@ -164,8 +268,8 @@ stages:
           # MSBuild reads environment variables as properties, so this stops nbgv's MSBuild targets
           # replacing the run's build number with a product version when the demo site is built
           DisableCloudBuildNumber: "true"
-          # InstallMissingDatabase lets the unattended install create the database file
-          CONNECTIONSTRINGS__UMBRACODBDSN: Data Source=(localdb)\MSSQLLocalDB;AttachDbFilename=|DataDirectory|\Umbraco.mdf;Integrated Security=True
+          # CONNECTIONSTRINGS__UMBRACODBDSN itself is set by "Start SQL Server (Docker)": its sa
+          # password is random for each job.
           CONNECTIONSTRINGS__UMBRACODBDSN_PROVIDERNAME: Microsoft.Data.SqlClient
           UMBRACO__CMS__GLOBAL__INSTALLMISSINGDATABASE: true
         steps:
@@ -173,9 +277,12 @@ stages:
           - checkout: self
             fetchDepth: 0
 
-          - template: /devops/monorepo/steps/localdb.yml@build
+          # About 25 s: pulling the image, then SQL Server recovering its system databases
+          - template: /devops/steps/start-sql-server.yml@build
             parameters:
-              action: start
+              database: UmbracoAutomate
+              connection_string_variables:
+                - CONNECTIONSTRINGS__UMBRACODBDSN
 
           # The image's own SDK when one satisfies global.json, so most legs skip the SDK cache and
           # install; the cache only serves a leg that has to install one
@@ -196,20 +303,75 @@ stages:
               path: $(npm_config_cache)
 
           # The demo site serves the built bundles; without them the products' sections don't
-          # register and every UI spec fails with element-not-found
-          - template: /devops/monorepo/steps/build-frontend.yml@build
+          # register and every UI spec fails with element-not-found. They are cached, as most PRs
+          # change no frontend source and every leg rebuilt the same bundles (median 52 s on the DXP
+          # pool, 78 s Microsoft-hosted). The cache holds the build output, each workspace's wwwroot
+          # (vite's outDir), one Cache@2 per folder, as `path` takes one. The key hashes everything
+          # the build reads: the root package.json, package-lock.json and .npmrc, every workspace's
+          # Client folder (its package.json, src/ with the generated API client, public/, vite and
+          # tsconfig), and this file, which holds the build command. No restoreKeys: a near match
+          # would serve stale bundles, and CI would test old UI. A new workspace needs a Cache@2
+          # here and its Client folder under */src/*/; until it has one, the check below rebuilds
+          # every leg.
+          # Nothing later needs the root node_modules a hit skips: the acceptance project installs
+          # its own packages, and the demo site's scaffold and build need only node itself. A hit
+          # does leave the npm cache above without the root packages when it is saved under a new
+          # key (an acceptance package-lock.json change); a later miss then downloads them.
+          - task: Cache@2
+            displayName: Cache Automate frontend build
+            inputs:
+              key: 'frontend-automate | "$(Agent.OS)" | "${{ parameters.node_version }}" | package.json, package-lock.json, .npmrc, devops/ci/acceptance-tests.yml, */src/*/Client/**, !**/node_modules/**'
+              path: $(Build.SourcesDirectory)/Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/wwwroot
+              cacheHitVar: frontendAutomateCacheHit
 
+          - task: Cache@2
+            displayName: Cache OpenIddict frontend build
+            inputs:
+              key: 'frontend-openiddict | "$(Agent.OS)" | "${{ parameters.node_version }}" | package.json, package-lock.json, .npmrc, devops/ci/acceptance-tests.yml, */src/*/Client/**, !**/node_modules/**'
+              path: $(Build.SourcesDirectory)/Umbraco.Automate.OpenIddict/src/Umbraco.Automate.OpenIddict.Core/wwwroot
+              cacheHitVar: frontendOpenIddictCacheHit
+
+          # Builds unless both caches hit exactly and every workspace in the root package.json has
+          # its output (Client/../wwwroot), so a workspace without a Cache@2 above is still built
+          - bash: |
+              restored=true
+              if [ "$(frontendAutomateCacheHit)" != true ] || [ "$(frontendOpenIddictCacheHit)" != true ]; then
+                echo "Frontend cache miss: building it."
+                restored=false
+              fi
+              for workspace in $(node -p "require('./package.json').workspaces.join(' ')"); do
+                if [ ! -d "$workspace/../wwwroot" ]; then
+                  echo "##vso[task.logissue type=warning]No cached frontend build for $workspace: add a Cache@2 for its wwwroot in devops/ci/acceptance-tests.yml"
+                  restored=false
+                fi
+              done
+              if [ "$restored" = true ]; then
+                echo "Frontend restored from the cache: skipping the build."
+              fi
+              echo "##vso[task.setvariable variable=frontendRestored]$restored"
+            displayName: Check frontend cache
+            workingDirectory: $(Build.SourcesDirectory)
+
+          # Umbraco.Build's build-frontend.yml, on a miss only: bash, as on Windows `script` is
+          # cmd, where the first npm (a .cmd batch file) ends the step before the build runs
+          - bash: |
+              set -e
+              npm ci --include=optional
+              npm run build
+            displayName: Build frontend
+            condition: and(succeeded(), ne(variables['frontendRestored'], 'true'))
+            workingDirectory: $(Build.SourcesDirectory)
+
+          # The script's CI switches: -SkipSolution (no local .slnx), -NoRestore (no restore while
+          # scaffolding: "Build demo site" restores once, against the final package list) and
+          # -SkipDevPort (no WorktreeDevPort: ASPNETCORE_URLS fixes the port here)
           - template: /devops/monorepo/steps/scaffold-demo-site.yml@build
             parameters:
               install_script: scripts/install-demo-site.ps1
-              install_arguments: -SkipSolution
+              install_arguments: -SkipSolution -NoRestore -SkipDevPort
               project_file: ${{ parameters.demo_project_file }}
 
-          - template: /devops/monorepo/steps/localdb.yml@build
-            parameters:
-              action: wait
-
-          # Start the site as soon as it is built and its database is up, and install the test
+          # Start the site as soon as it is built, and install the test
           # tooling while it boots (a first boot creates the database and runs the unattended
           # install and the migrations). Umbraco.Build's demo-site.yml starts and waits in one go,
           # so the start and the wait are Automate's own; its stop is used below. The output goes
@@ -230,17 +392,35 @@ stages:
               user_login: admin@example.com
               user_password: password1234
 
-          # Polls /umbraco every 3s for up to 15 minutes. Fails at once if the site has exited
-          # (the recorded PID is the `dotnet run` launcher, which exits with it), and prints the end
-          # of its logs on a failure.
+          # Polls manifest/manifest/public, the login screen's first call that the CMS holds back while
+          # it starts, every 3s for up to 15 minutes, until it answers 200. /umbraco is not enough:
+          # it answers 200 as soon as the site listens, but a first boot then runs the package
+          # migrations in the background (the Clean starter kit's import and publish take 15-20 s),
+          # and until they finish the Management API answers 503 ("currently being upgraded", then
+          # "starting up" while the content caches are seeded). The login screen's manifest and
+          # authorize calls landed in that window, the browser stayed on the 503, and auth.setup
+          # timed out waiting for the login form (9 legs in about 138 on hosted agents, builds
+          # 304554 to 311475). manifest/public is anonymous and behind the same maintenance filter,
+          # so its 200 means the login screen will load, and the poll warms it. Fails at once if
+          # the site has exited (the recorded PID is the `dotnet run` launcher, which exits with
+          # it), and prints the last response and the end of the site's logs on a failure.
           - pwsh: |
+              $url = "$(ASPNETCORE_URLS)/umbraco/management/api/v1/manifest/manifest/public"
               $exited = $false
+              $last = "no response"
+              $timer = [Diagnostics.Stopwatch]::StartNew()
               for ($i = 0; $i -lt 300; $i++) {
                 try {
-                  Invoke-WebRequest "$(ASPNETCORE_URLS)/umbraco" -SkipCertificateCheck -UseBasicParsing -TimeoutSec 10 | Out-Null
-                  Write-Host "Demo site is up (attempt $i)"
+                  Invoke-WebRequest $url -SkipCertificateCheck -UseBasicParsing -TimeoutSec 10 | Out-Null
+                  Write-Host "Demo site is ready after $([int]$timer.Elapsed.TotalSeconds) s (attempt $i)"
                   exit 0
                 } catch {
+                  $status = $_.Exception.Response.StatusCode
+                  $current = if ($status) { "HTTP $([int]$status)" } else { "no response" }
+                  if ($current -ne $last) {
+                    Write-Host "$([int]$timer.Elapsed.TotalSeconds) s: $current"
+                    $last = $current
+                  }
                   if (-not (Get-Process -Id $(demoSitePid) -ErrorAction SilentlyContinue)) {
                     $exited = $true
                     break
@@ -249,9 +429,9 @@ stages:
                 }
               }
               if ($exited) {
-                Write-Host "##vso[task.logissue type=error]Demo site exited before it responded"
+                Write-Host "##vso[task.logissue type=error]Demo site exited before it was ready (last: $last)"
               } else {
-                Write-Host "##vso[task.logissue type=error]Demo site did not respond within 15 minutes"
+                Write-Host "##vso[task.logissue type=error]Demo site was not ready within 15 minutes (last: $last)"
               }
               Get-Content "$(Build.ArtifactStagingDirectory)/demo-site.log" -Tail 100 -ErrorAction SilentlyContinue
               Get-Content "$(Build.ArtifactStagingDirectory)/demo-site.err.log" -Tail 100 -ErrorAction SilentlyContinue
@@ -263,14 +443,12 @@ stages:
               tests_dir: ${{ parameters.tests_dir }}
 
           # Always runs, and kills the whole process tree (the site is a child of `dotnet run` and
-          # holds the log open)
-          - template: /devops/monorepo/steps/demo-site.yml@build
-            parameters:
-              action: stop
-
-          - template: /devops/monorepo/steps/localdb.yml@build
-            parameters:
-              action: stop
+          # holds the log open). Not Umbraco.Build's demo-site.yml stop, which uses taskkill (Windows).
+          - pwsh: |
+              $process = Get-Process -Id $(demoSitePid) -ErrorAction SilentlyContinue
+              if ($process) { $process.Kill($true) }
+            displayName: Stop demo site
+            condition: and(always(), ne(variables.demoSitePid, ''))
 
           # The leg's JUnit results, plus, as artifacts, the results folder (traces, screenshots and
           # video for failed tests) and the demo site logs. Umbraco.Build's

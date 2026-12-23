@@ -1,3 +1,4 @@
+using Umbraco.Automate.Core.Automations;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -7,18 +8,19 @@ namespace Umbraco.Automate.Core.Execution;
 /// Custom WorkflowCore step that returns a pre-constructed <see cref="ActionStepBody"/>
 /// instead of resolving from DI.
 /// </summary>
-internal sealed class ActionWorkflowStep : WorkflowStep
+internal sealed class ActionWorkflowStep : ConnectionFilteringWorkflowStep
 {
     private readonly ActionStepBody _stepBody;
 
-    public ActionWorkflowStep(ActionStepBody stepBody)
+    public ActionWorkflowStep(StepConfiguration configuration, ActionStepBody stepBody)
+        : base(configuration)
     {
         _stepBody = stepBody;
     }
 
     public override Type BodyType => typeof(ActionStepBody);
 
-    public override IStepBody ConstructBody(IServiceProvider serviceProvider) => _stepBody;
+    protected override IStepBody ConstructInnerBody(IServiceProvider serviceProvider) => _stepBody;
 
     /// <summary>
     /// Called by WorkflowCore's Retry and Suspend error handlers before the failed step runs again.

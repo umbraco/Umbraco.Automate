@@ -6,7 +6,8 @@ namespace Umbraco.Automate.Core.Versioning;
 /// <remarks>
 /// When both <see cref="MaxVersionsPerEntity"/> and <see cref="RetentionDays"/> are set,
 /// versions must satisfy both conditions to be retained. Age-based cleanup runs first,
-/// followed by count-based cleanup.
+/// followed by count-based cleanup. The published version of an automation and the versions that
+/// unfinished runs use are always kept, on top of these limits.
 /// </remarks>
 public sealed class VersionCleanupPolicy
 {

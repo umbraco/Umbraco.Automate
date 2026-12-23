@@ -260,6 +260,87 @@ public class UpdateContentPropertyActionTests
         result.ErrorCategory.ShouldBe(StepRunErrorCategory.Cancelled);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_BlankCulture_SetsValueWithNoCulture()
+    {
+        var (content, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: null);
+
+        content.Verify(x => x.SetValue("prop", "Hello", null, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_BlankCulture_OutputsNoCulture()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: null);
+
+        ((UpdateContentPropertyOutput)result.OutputData!).Culture.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_RequestedCulture_SetsValueWithNoCulture()
+    {
+        var (content, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: "en-US");
+
+        content.Verify(x => x.SetValue("prop", "Hello", null, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_RequestedCulture_OutputsNoCulture()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: "en-US");
+
+        ((UpdateContentPropertyOutput)result.OutputData!).Culture.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SegmentOnPropertyThatDoesNotVaryBySegment_SetsValueWithNoSegment()
+    {
+        var (content, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: null, segment: "mobile");
+
+        content.Verify(x => x.SetValue("prop", "Hello", null, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SegmentOnPropertyThatDoesNotVaryBySegment_OutputsNoSegment()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Nothing, culture: null, segment: "mobile");
+
+        ((UpdateContentPropertyOutput)result.OutputData!).Segment.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CultureVariantProperty_RequestedCulture_SetsValueWithThatCulture()
+    {
+        var (content, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Culture, culture: "en-US");
+
+        content.Verify(x => x.SetValue("prop", "Hello", "en-US", null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CultureVariantProperty_BlankCulture_SetsValueWithFirstAvailableCulture()
+    {
+        var (content, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Culture, culture: " ");
+
+        content.Verify(x => x.SetValue("prop", "Hello", "da-DK", null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SegmentVariantProperty_SetsValueWithSegment()
+    {
+        var (content, _) = await ExecuteOnCultureVariantTypeAsync(ContentVariation.Segment, culture: null, segment: "mobile", typeVariation: ContentVariation.Segment);
+
+        content.Verify(x => x.SetValue("prop", "Hello", null, "mobile"), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvariantPropertyOnCultureVariantType_CultureAndSegmentRequested_ReadsPreviousValueWithNoCultureOrSegment()
+    {
+        var (_, result) = await ExecuteOnCultureVariantTypeAsync(
+            ContentVariation.Nothing, culture: "en-US", segment: "mobile", previousValue: "Previous");
+
+        ((UpdateContentPropertyOutput)result.OutputData!).PreviousValue.ShouldBe("Previous");
+    }
+
     private Guid SetupTrashedContent()
     {
         var contentKey = Guid.NewGuid();
@@ -269,18 +350,26 @@ public class UpdateContentPropertyActionTests
         return contentKey;
     }
 
-    private static Mock<IContent> MockContent(Guid key, string[] propertyAliases)
+    private static Mock<IContent> MockContent(
+        Guid key,
+        string[] propertyAliases,
+        ContentVariation contentTypeVariations = ContentVariation.Nothing,
+        IReadOnlyDictionary<string, ContentVariation>? propertyVariations = null,
+        string[]? availableCultures = null)
     {
         var contentType = new Mock<ISimpleContentType>();
         contentType.SetupGet(x => x.Alias).Returns("page");
-        contentType.SetupGet(x => x.Variations).Returns(ContentVariation.Nothing);
+        contentType.SetupGet(x => x.Variations).Returns(contentTypeVariations);
 
         var properties = new PropertyCollection(
             propertyAliases.Select(alias =>
             {
                 var propertyType = new Mock<IPropertyType>();
                 propertyType.SetupGet(x => x.Alias).Returns(alias);
-                propertyType.SetupGet(x => x.Variations).Returns(ContentVariation.Nothing);
+                propertyType.SetupGet(x => x.Variations).Returns(
+                    propertyVariations is not null && propertyVariations.TryGetValue(alias, out var variations)
+                        ? variations
+                        : ContentVariation.Nothing);
                 return new Property(propertyType.Object);
             }));
 
@@ -288,8 +377,45 @@ public class UpdateContentPropertyActionTests
         content.SetupGet(x => x.Key).Returns(key);
         content.SetupGet(x => x.ContentType).Returns(contentType.Object);
         content.SetupGet(x => x.Properties).Returns(properties);
-        content.SetupGet(x => x.AvailableCultures).Returns([]);
+        content.SetupGet(x => x.AvailableCultures).Returns(availableCultures ?? []);
         return content;
+    }
+
+    private async Task<(Mock<IContent> Content, ActionResult Result)> ExecuteOnCultureVariantTypeAsync(
+        ContentVariation propertyVariation,
+        string? culture,
+        string? segment = null,
+        ContentVariation typeVariation = ContentVariation.Culture,
+        string? previousValue = null)
+    {
+        var contentKey = Guid.NewGuid();
+        var content = MockContent(
+            contentKey,
+            propertyAliases: ["prop"],
+            contentTypeVariations: typeVariation,
+            propertyVariations: new Dictionary<string, ContentVariation> { ["prop"] = propertyVariation },
+            availableCultures: ["da-DK", "en-US"]);
+        content.Setup(x => x.GetValue("prop", null, null, false)).Returns(previousValue);
+
+        _contentService.Setup(x => x.GetById(contentKey)).Returns(content.Object);
+        _contentService
+            .Setup(x => x.Save(content.Object, It.IsAny<int?>(), It.IsAny<ContentScheduleCollection?>()))
+            .Returns(new OperationResult(OperationResultType.Success, new EventMessages()));
+
+        var result = await _action.ExecuteAsync(
+            CreateContext(
+                new UpdateContentPropertySettings
+                {
+                    ContentKey = contentKey.ToString(),
+                    PropertyAlias = "prop",
+                    Value = "Hello",
+                    Culture = culture,
+                    Segment = segment,
+                },
+                Guid.NewGuid()),
+            CancellationToken.None);
+
+        return (content, result);
     }
 
     private static ActionContext CreateContext(UpdateContentPropertySettings settings, Guid? serviceAccountKey = null)

@@ -135,17 +135,11 @@ internal sealed class ActionStepBody : StepBodyAsync
                 _settingsBindingResolver.ResolveBindings(settings, bindingData);
             }
 
-            // Resolve connection for this step.
-            // Priority: explicit step connectionId > auto-resolve by action's connection type alias.
-            connection = null;
-            if (_stepConfig.ConnectionId is { } connectionId)
-            {
-                connection = await _connectionService.GetConfiguredConnectionAsync(connectionId, cancellationToken);
-            }
-            else if (_action.ConnectionTypeAlias is { } typeAlias)
-            {
-                connection = await ResolveConnectionByTypeAsync(typeAlias, data.ExecutionContext, cancellationToken);
-            }
+            // Resolve connection for this step: explicit connectionId > connection binding >
+            // auto-resolve by the action's connection type alias. A binding that resolves to
+            // a connection the step may not use throws a terminal ConnectionBindingException.
+            connection = await new StepConnectionResolver(_connectionService, _bindingEvaluator, _logger)
+                .ResolveConnectionAsync(_stepConfig, _action.ConnectionTypeAlias, data.ExecutionContext, bindingData, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -481,7 +475,10 @@ internal sealed class ActionStepBody : StepBodyAsync
         }
 
         run.Status = AutomationRunStatus.Suspended;
-        await _runRepository.SaveAsync(run, cancellationToken);
+        if (!await _runRepository.TryUpdateStatusAsync(run, [AutomationRunStatus.Running], cancellationToken))
+        {
+            return;
+        }
 
         // The dispatcher handles NotifyOn.Suspended via this notification, as it does for RunFinalizer.
         await _eventAggregator.PublishAsync(
@@ -514,11 +511,12 @@ internal sealed class ActionStepBody : StepBodyAsync
         if (run is not null && run.Status == AutomationRunStatus.Suspended)
         {
             run.Status = AutomationRunStatus.Running;
-            await _runRepository.SaveAsync(run, cancellationToken);
-
-            await _eventAggregator.PublishAsync(
-                new AutomationRunResumedNotification(run, new EventMessages()),
-                cancellationToken);
+            if (await _runRepository.TryUpdateStatusAsync(run, [AutomationRunStatus.Suspended], cancellationToken))
+            {
+                await _eventAggregator.PublishAsync(
+                    new AutomationRunResumedNotification(run, new EventMessages()),
+                    cancellationToken);
+            }
         }
 
         stepRun.CompletedUtc = DateTime.UtcNow;
@@ -610,7 +608,7 @@ internal sealed class ActionStepBody : StepBodyAsync
     /// <remarks>
     /// After a restart this is only reached because stuck-run recovery leaves such a run alone: its
     /// instance still holds the delivered event on this step's pointer (see
-    /// <c>EFCoreStuckRunRecovery.ReadRunsWithUnroutedEventsAsync</c>). A run that also has a step left
+    /// <c>InterruptedRuns.ReadRunsWithUnroutedEventsAsync</c>). A run that also has a step left
     /// Pending or Running is still failed there, so this method never runs alongside a repeated step.
     /// <para>
     /// The latest step run for this step is taken as the one the event belongs to: a step only waits
@@ -802,37 +800,6 @@ internal sealed class ActionStepBody : StepBodyAsync
             iterOutputs[_stepConfig.Id] = unwrapped;
             data.IterationLastCompletedStepId[scopePath] = _stepConfig.Id;
         }
-    }
-
-    private async Task<ConfiguredConnection?> ResolveConnectionByTypeAsync(
-        string connectionTypeAlias,
-        AutomationExecutionContext executionContext,
-        CancellationToken cancellationToken)
-    {
-        var allConfigured = await _connectionService.GetConfiguredConnectionsByIdsAsync(
-            executionContext.AllowedConnections, cancellationToken);
-
-        var matches = allConfigured
-            .Where(c => string.Equals(c.Type, connectionTypeAlias, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        if (matches.Count == 0)
-        {
-            _logger.LogWarning(
-                "No connection of type '{ConnectionTypeAlias}' found in workspace '{WorkspaceId}' for step {StepId}",
-                connectionTypeAlias, executionContext.WorkspaceId, _stepConfig.Id);
-
-            return null;
-        }
-
-        if (matches.Count > 1)
-        {
-            _logger.LogWarning(
-                "Multiple connections of type '{ConnectionTypeAlias}' found in workspace '{WorkspaceId}' for step {StepId}. Using first match '{ConnectionId}'",
-                connectionTypeAlias, executionContext.WorkspaceId, _stepConfig.Id, matches[0].Id);
-        }
-
-        return matches[0];
     }
 
     /// <summary>

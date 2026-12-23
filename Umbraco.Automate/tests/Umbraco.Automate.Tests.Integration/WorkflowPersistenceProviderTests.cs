@@ -1,7 +1,10 @@
 using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Data.Sqlite;
 using Newtonsoft.Json;
+using NPoco;
+using Umbraco.Automate.Core.Migrations;
 using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Diagnostics;
 using Umbraco.Automate.Core.Execution;
@@ -163,6 +166,31 @@ public class WorkflowPersistenceProviderTests : IDisposable
 
         loaded.TriggerOutput["date"].ShouldBe(raw);
         loaded.StepOutputs[stepId]["date"].ShouldBe(raw);
+    }
+
+    [Fact]
+    public async Task RoundTrip_KeepsThatAStepsWorkIsDoneAndTheErrorOfItsConnectionsFilter()
+    {
+        // FinishedUtc is compared with a step run's completion time, so it has to come back exactly.
+        var finishedUtc = new DateTime(2026, 7, 7, 10, 0, 0, DateTimeKind.Utc).AddTicks(1234567);
+        var workflow = NewWorkflow();
+        var pointer = new ExecutionPointer
+        {
+            Id = "ptr-1",
+            StartTime = finishedUtc.AddTicks(-1),
+            PersistenceData = new FinishedStepPersistenceData { Outcome = "2026-07-07T10:00:00", FinishedUtc = finishedUtc },
+        };
+        pointer.ExtensionAttributes[ConnectionFilterErrorMiddleware.ErrorAttribute] = "filter failed";
+        workflow.ExecutionPointers.Add(pointer);
+
+        await _provider.CreateNewWorkflow(workflow, CancellationToken.None);
+        var reloaded = (await _provider.GetWorkflowInstance(workflow.Id, CancellationToken.None)).ExecutionPointers.Single();
+
+        var finished = reloaded.PersistenceData.ShouldBeOfType<FinishedStepPersistenceData>();
+        finished.Outcome.ShouldBe("2026-07-07T10:00:00");
+        finished.FinishedUtc.ShouldBe(finishedUtc);
+        reloaded.StartTime.ShouldBe(finishedUtc.AddTicks(-1));
+        ConnectionFilterErrorMiddleware.GetError(reloaded).ShouldBe("filter failed");
     }
 
     [Fact]
@@ -347,6 +375,198 @@ public class WorkflowPersistenceProviderTests : IDisposable
         entity.SchemaVersion.ShouldBe(1);
         db.WorkflowExecutionPointers.Count(p => p.WorkflowInstanceId == legacy.Id).ShouldBe(1);
         entity.Data.ShouldNotContain("legacy-ptr");
+    }
+
+    private static Dictionary<string, object?> StoredWebhookOutput() => new()
+    {
+        ["method"] = "POST",
+        ["body"] = "{\"token\":\"t\"}",
+        ["headers"] = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Cookie"] = "session=abc",
+            ["Authorization"] = "Bearer abc",
+            ["Proxy-Authorization"] = "Basic abc",
+            ["X-Custom"] = "c",
+        },
+        ["query"] = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["a"] = "1" },
+    };
+
+    private WebhookHeaderCleaner.CleanResult CleanStoredWorkflowData()
+    {
+        using var connection = new SqliteConnection(_fixture.CreateContext().Database.GetConnectionString());
+        connection.Open();
+        using var database = new Database(connection, DatabaseType.SQLite);
+        return new WebhookHeaderCleaner(database, NullLogger.Instance)
+            .Clean(runTableExists: false, outboxTableExists: false, workflowInstanceTableExists: true);
+    }
+
+    private static void AssertWebhookOutputCleaned(AutomationWorkflowData loaded)
+    {
+        loaded.TriggerOutput["method"].ShouldBe("POST");
+        loaded.TriggerOutput["body"].ShouldBe("{\"token\":\"t\"}");
+        var headers = loaded.TriggerOutput["headers"].ShouldBeAssignableTo<IDictionary<string, object?>>()!;
+        headers.Keys.ShouldBe(["X-Custom"]);
+        headers["X-Custom"].ShouldBe("c");
+        loaded.TriggerOutput["query"].ShouldBeAssignableTo<IDictionary<string, object?>>()!["a"].ShouldBe("1");
+    }
+
+    [Fact]
+    public async Task Migration_removes_credential_headers_from_stored_workflow_data_and_it_still_loads()
+    {
+        var runId = Guid.NewGuid();
+        var workflow = NewWorkflow();
+        workflow.Data = new AutomationWorkflowData { RunId = runId, TriggerOutput = StoredWebhookOutput() };
+        await _provider.CreateNewWorkflow(workflow, CancellationToken.None);
+
+        var result = CleanStoredWorkflowData();
+
+        result.WorkflowInstances.ShouldBe(1);
+        var loaded = (AutomationWorkflowData)(await _provider.GetWorkflowInstance(workflow.Id, CancellationToken.None)).Data;
+        loaded.RunId.ShouldBe(runId);
+        AssertWebhookOutputCleaned(loaded);
+    }
+
+    [Fact]
+    public async Task Migration_removes_credential_headers_from_legacy_workflow_blobs_and_they_still_load()
+    {
+        var workflow = NewWorkflow();
+        workflow.Data = new AutomationWorkflowData { RunId = Guid.NewGuid(), TriggerOutput = StoredWebhookOutput() };
+        workflow.ExecutionPointers.Add(new ExecutionPointer { Id = "legacy-ptr", StepId = 2, Active = true });
+
+        await using (var seed = _fixture.CreateContext())
+        {
+            seed.WorkflowInstances.Add(new WorkflowInstanceEntity
+            {
+                Id = workflow.Id,
+                WorkflowDefinitionId = workflow.WorkflowDefinitionId,
+                Version = workflow.Version,
+                Status = (int)workflow.Status,
+                CreateTime = workflow.CreateTime,
+                SchemaVersion = 0,
+                Data = JsonConvert.SerializeObject(workflow, JsonSettings),
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        CleanStoredWorkflowData().WorkflowInstances.ShouldBe(1);
+
+        var read = await _provider.GetWorkflowInstance(workflow.Id, CancellationToken.None);
+        read.ExecutionPointers.Single().Id.ShouldBe("legacy-ptr");
+        AssertWebhookOutputCleaned((AutomationWorkflowData)read.Data);
+    }
+
+    [Fact]
+    public async Task Migration_leaves_workflow_data_with_a_trigger_marker_alone()
+    {
+        var workflow = NewWorkflow();
+        workflow.Data = new AutomationWorkflowData { RunId = Guid.NewGuid(), TriggerOutput = new() { ["headers"] = "not-a-headers-object" } };
+        await _provider.CreateNewWorkflow(workflow, CancellationToken.None);
+
+        CleanStoredWorkflowData().WorkflowInstances.ShouldBe(0);
+    }
+
+    // WorkflowCore's poller passes local time. The July date makes a missing conversion show up on a
+    // machine that observes summer time; on a UTC build agent this passes either way.
+    [Theory]
+    [InlineData(-30, false)]
+    [InlineData(30, true)]
+    public async Task GetRunnableInstances_WithALocalTime_ComparesInUtc(int minutesFromDue, bool isDue)
+    {
+        var due = new DateTime(2026, 7, 7, 10, 0, 0, DateTimeKind.Utc);
+        var workflow = NewWorkflow();
+        workflow.NextExecution = due.Ticks;
+        await _provider.CreateNewWorkflow(workflow, CancellationToken.None);
+
+        var runnable = await _provider.GetRunnableInstances(due.AddMinutes(minutesFromDue).ToLocalTime(), CancellationToken.None);
+
+        runnable.Contains(workflow.Id).ShouldBe(isDue);
+    }
+
+    [Theory]
+    [InlineData(-30, false)]
+    [InlineData(30, true)]
+    public async Task GetRunnableEvents_WithALocalTime_ComparesInUtc(int minutesFromDue, bool isDue)
+    {
+        var due = new DateTime(2026, 7, 7, 10, 0, 0, DateTimeKind.Utc);
+        var id = await _provider.CreateEvent(
+            new Event { EventName = "myEvent", EventKey = "myKey", EventTime = due }, CancellationToken.None);
+
+        var runnable = await _provider.GetRunnableEvents(due.AddMinutes(minutesFromDue).ToLocalTime(), CancellationToken.None);
+
+        runnable.Contains(id).ShouldBe(isDue);
+    }
+
+    [Fact]
+    public async Task ScheduleCommand_RepeatedFutureCommand_KeepsOneRow()
+    {
+        var command = NewCommand(DateTime.UtcNow.AddHours(1));
+
+        await _provider.ScheduleCommand(command);
+        await _provider.ScheduleCommand(command);
+
+        CountScheduledCommands().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ScheduleCommand_LaterThanAPendingOne_IsSkipped()
+    {
+        await _provider.ScheduleCommand(NewCommand(DateTime.UtcNow.AddHours(1)));
+
+        await _provider.ScheduleCommand(NewCommand(DateTime.UtcNow.AddHours(2)));
+
+        CountScheduledCommands().ShouldBe(1);
+    }
+
+    // A due row is queued before it is deleted, so it can't stand in for a later wake-up.
+    [Fact]
+    public async Task ScheduleCommand_WhenTheExistingRowIsAlreadyDue_AddsTheFutureOne()
+    {
+        await _provider.ScheduleCommand(NewCommand(DateTime.UtcNow.AddMinutes(-1)));
+
+        await _provider.ScheduleCommand(NewCommand(DateTime.UtcNow.AddHours(1)));
+
+        CountScheduledCommands().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ScheduleCommand_EarlierThanAPendingOne_IsAdded()
+    {
+        await _provider.ScheduleCommand(NewCommand(DateTime.UtcNow.AddHours(2)));
+
+        await _provider.ScheduleCommand(NewCommand(DateTime.UtcNow.AddHours(1)));
+
+        CountScheduledCommands().ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData(ScheduledCommand.ProcessWorkflow, "other-item")]
+    [InlineData(ScheduledCommand.ProcessEvent, "item")]
+    public async Task ScheduleCommand_ForAnotherItemOrCommand_IsAdded(string commandName, string data)
+    {
+        var executeTime = DateTime.UtcNow.AddHours(1);
+        await _provider.ScheduleCommand(NewCommand(executeTime));
+
+        await _provider.ScheduleCommand(new ScheduledCommand
+        {
+            CommandName = commandName,
+            Data = data,
+            ExecuteTime = executeTime.Ticks,
+        });
+
+        CountScheduledCommands().ShouldBe(2);
+    }
+
+    private static ScheduledCommand NewCommand(DateTime executeTimeUtc) => new()
+    {
+        CommandName = ScheduledCommand.ProcessWorkflow,
+        Data = "item",
+        ExecuteTime = executeTimeUtc.Ticks,
+    };
+
+    private int CountScheduledCommands()
+    {
+        using var db = _fixture.CreateContext();
+        return db.ScheduledCommands.Count();
     }
 
     private static WorkflowInstance NewWorkflow() => new()

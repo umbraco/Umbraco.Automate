@@ -15,6 +15,10 @@ namespace Umbraco.Automate.Core.StepTypes;
 /// are malformed. This runs only on publish, so it is the place to require a setting to be filled in
 /// or a referenced entity to exist — checks that would otherwise stop an author saving work in progress.
 /// </para>
+/// <para>
+/// Keep the check quick, and do not write to the database on a separate connection: on SQLite, other
+/// writers wait while it runs.
+/// </para>
 /// </remarks>
 public interface IPublishValidatableStepType
 {

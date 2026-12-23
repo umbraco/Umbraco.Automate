@@ -3,11 +3,9 @@ import { test, ConstantHelper } from '../../../lib/index';
 
 test.describe('Automate section', () => {
   test('@smoke loads the Automate section and renders the Overview dashboard', async ({
-    umbracoUi,
     umbracoAutomateUi
   }) => {
     // Act
-    await umbracoUi.goToBackOffice();
     await umbracoAutomateUi.goToAutomateSection();
 
     // Assert

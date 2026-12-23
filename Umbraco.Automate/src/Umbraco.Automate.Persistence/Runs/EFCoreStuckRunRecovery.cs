@@ -5,14 +5,15 @@ using Umbraco.Automate.Core.Execution;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Persistence.Workflows;
 using Umbraco.Cms.Core.Sync;
-using WorkflowCore.Models;
+using static Umbraco.Automate.Persistence.Runs.InterruptedRuns;
 
 namespace Umbraco.Automate.Persistence.Runs;
 
 /// <summary>
 /// On application startup, marks any automation runs left in <see cref="AutomationRunStatus.Running"/>
 /// or <see cref="AutomationRunStatus.Pending"/> as <see cref="AutomationRunStatus.Failed"/>, and
-/// terminates their WorkflowCore instances.
+/// terminates their WorkflowCore instances. So is a <see cref="AutomationRunStatus.Suspended"/> run
+/// with a step cut short in one branch while another waited for an approval.
 /// These represent workflows that were in-flight when the previous process stopped.
 /// <para>
 /// Terminating the instance is what makes the Failed status true. Left Runnable, the engine resumes
@@ -21,6 +22,11 @@ namespace Umbraco.Automate.Persistence.Runs;
 /// failed and will not let a user terminate. For the same reason this runs before the host starts
 /// (see <see cref="WorkflowHostLifecycle"/>) rather than on <c>UmbracoApplicationStartedNotification</c>,
 /// by which point the engine may already have picked the instance up.
+/// </para>
+/// <para>
+/// A run whose last pass was saved and its lock released has no interrupted step to repeat, so it is
+/// left for the engine to carry on. A clean shutdown leaves the runs it was executing this way. A run
+/// that waits for an approval or a delay, and has no step Pending or Running, is left to go on waiting.
 /// </para>
 /// Skipped on <see cref="ServerRole.Subscriber"/> nodes — subscribers must not mark runs
 /// as failed that may still be executing elsewhere. Runs on all other roles including
@@ -41,34 +47,18 @@ namespace Umbraco.Automate.Persistence.Runs;
 /// A node that joins while recovery is failing runs is still protected: an instance is only terminated
 /// when no lease on it is held, other than a lease owned by a node recovery has just seen stop.
 /// </para>
+/// <para>
+/// A node that dies while others stay up is caught elsewhere, when one of them takes over its lease
+/// (see <see cref="EFCoreWorkflowLockStore"/>). Both follow <see cref="InterruptedRuns"/>.
+/// </para>
 /// </summary>
 internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
 {
-    private const string InterruptedError = "Recovered after application restart — workflow was interrupted";
-
-    private static readonly int[] NonTerminalStatuses =
-    [
-        (int)AutomationRunStatus.Running,
-        (int)AutomationRunStatus.Pending,
-    ];
-
-    private static readonly int[] LiveInstanceStatuses =
-    [
-        (int)WorkflowStatus.Runnable,
-        (int)WorkflowStatus.Suspended,
-    ];
-
     private readonly IDbContextFactory<UmbracoAutomateDbContext> _dbContextFactory;
     private readonly IServerRoleAccessor _serverRoleAccessor;
     private readonly IOptions<WorkflowLockOptions> _lockOptions;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<EFCoreStuckRunRecovery> _logger;
-
-    // Only runs started before this process began starting up were left behind by a previous one. The
-    // outbox can create runs while recovery is still reading and updating, and those must be left for
-    // the engine to execute. This singleton is resolved when the hosted services are built, before
-    // any of them starts, so before this process can create a run.
-    private readonly DateTime _processStartingUtc;
 
     public EFCoreStuckRunRecovery(
         IDbContextFactory<UmbracoAutomateDbContext> dbContextFactory,
@@ -82,7 +72,6 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
         _lockOptions = lockOptions;
         _timeProvider = timeProvider;
         _logger = logger;
-        _processStartingUtc = timeProvider.GetUtcNow().UtcDateTime;
     }
 
     public async Task RecoverStuckRunsAsync(CancellationToken cancellationToken)
@@ -97,11 +86,9 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
 
         await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-        var stuckStepStatuses = new[] { (int)StepRunStatus.Pending, (int)StepRunStatus.Running };
-
         // 1. Recover stuck runs and their step runs — but only when no other node is live to carry
         //    them on (see class remarks).
-        var stuckRuns = await ReadCandidateRunsAsync(db, _processStartingUtc, cancellationToken);
+        var stuckRuns = await ReadCandidateRunsAsync(db, cancellationToken);
         var stoppedNodeIds = new List<Guid>();
 
         if (stuckRuns.Count > 0)
@@ -129,7 +116,7 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
             else if (liveness.Waited)
             {
                 // Runs finish while we wait, so the candidates read before it are stale: read them again.
-                stuckRuns = await ReadCandidateRunsAsync(db, _processStartingUtc, cancellationToken);
+                stuckRuns = await ReadCandidateRunsAsync(db, cancellationToken);
             }
         }
 
@@ -142,70 +129,20 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
 
         if (stuckRunIds.Count > 0)
         {
-            // Terminate the engine instances first: if a later update fails, the worst case is a run
-            // that still reads Running over a stopped instance — which the next startup recovers —
-            // rather than a Failed run whose instance the engine is about to resume.
             var instanceIds = stuckRuns
                 .Where(r => !string.IsNullOrEmpty(r.WorkflowInstanceId))
                 .Select(r => r.WorkflowInstanceId!)
                 .ToList();
 
-            if (instanceIds.Count > 0)
-            {
-                // Checked in the statement itself: a node that joined after the liveness check and
-                // took the lease must not have its instance terminated mid-pass — it would persist its
-                // in-memory copy as Runnable behind a Failed run. Leases owned by a node just seen to
-                // stop are not held by anyone, so they don't count.
-                var leaseNow = _timeProvider.GetUtcNow().UtcDateTime;
-
-                // Status is a real column for both instance schema versions, and it is what the
-                // poller and WorkflowDefinitionRecovery filter on, so updating it is enough to stop
-                // the engine. Execution pointers are left as they are, mirroring WorkflowCore's own
-                // terminate.
-                terminatedInstances = await db.WorkflowInstances
-                    .Where(wi => instanceIds.Contains(wi.Id)
-                        && LiveInstanceStatuses.Contains(wi.Status)
-                        && !db.WorkflowLocks.Any(l => l.LockId == wi.Id
-                            && l.ExpiresUtc >= leaseNow
-                            && !stoppedNodeIds.Contains(l.OwnerToken)))
-                    .ExecuteUpdateAsync(
-                        s => s
-                            .SetProperty(wi => wi.Status, (int)WorkflowStatus.Terminated)
-                            .SetProperty(wi => wi.CompleteTime, now)
-                            .SetProperty(wi => wi.NextExecution, (long?)null),
-                        cancellationToken);
-            }
-
-            // The run and step updates re-check status and instance state so they only touch runs that
-            // are still in flight and whose instance is no longer live: a run that finished meanwhile,
-            // or whose instance was skipped above because a node just leased it, is left alone.
-            recoveredSteps = await db.StepRuns
-                .Where(sr => stuckRunIds.Contains(sr.RunId)
-                    && stuckStepStatuses.Contains(sr.Status)
-                    && db.AutomationRuns.Any(r => r.Id == sr.RunId
-                        && NonTerminalStatuses.Contains(r.Status)
-                        && (r.WorkflowInstanceId == null
-                            || !db.WorkflowInstances.Any(wi => wi.Id == r.WorkflowInstanceId
-                                && LiveInstanceStatuses.Contains(wi.Status)))))
-                .ExecuteUpdateAsync(
-                    s => s
-                        .SetProperty(sr => sr.Status, (int)StepRunStatus.Failed)
-                        .SetProperty(sr => sr.CompletedUtc, now)
-                        .SetProperty(sr => sr.Error, InterruptedError),
-                    cancellationToken);
-
-            recoveredRuns = await db.AutomationRuns
-                .Where(r => stuckRunIds.Contains(r.Id)
-                    && NonTerminalStatuses.Contains(r.Status)
-                    && (r.WorkflowInstanceId == null
-                        || !db.WorkflowInstances.Any(wi => wi.Id == r.WorkflowInstanceId
-                            && LiveInstanceStatuses.Contains(wi.Status))))
-                .ExecuteUpdateAsync(
-                    s => s
-                        .SetProperty(r => r.Status, (int)AutomationRunStatus.Failed)
-                        .SetProperty(r => r.CompletedUtc, now)
-                        .SetProperty(r => r.Error, InterruptedError),
-                    cancellationToken);
+            // Leases owned by a node just seen to stop are not held by anyone, so they don't count.
+            (recoveredRuns, recoveredSteps, terminatedInstances) = await FailRunsAsync(
+                db,
+                stuckRunIds,
+                instanceIds,
+                stoppedNodeIds,
+                now,
+                _timeProvider.GetUtcNow().UtcDateTime,
+                cancellationToken);
         }
 
         // 2. Recover orphaned step runs whose parent run already reached a terminal state
@@ -220,13 +157,13 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
         };
 
         var orphanedSteps = await db.StepRuns
-            .Where(sr => stuckStepStatuses.Contains(sr.Status)
+            .Where(sr => InterruptedStepStatuses.Contains(sr.Status)
                 && db.AutomationRuns.Any(r => r.Id == sr.RunId && terminalRunStatuses.Contains(r.Status)))
             .ExecuteUpdateAsync(
                 s => s
                     .SetProperty(sr => sr.Status, (int)StepRunStatus.Failed)
                     .SetProperty(sr => sr.CompletedUtc, now)
-                    .SetProperty(sr => sr.Error, "Recovered after application restart — parent run already completed"),
+                    .SetProperty(sr => sr.Error, OrphanedStepError),
                 cancellationToken);
 
         recoveredSteps += orphanedSteps;
@@ -249,64 +186,19 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
     }
 
     private static async Task<List<StuckRun>> ReadCandidateRunsAsync(
-        UmbracoAutomateDbContext db, DateTime startedBeforeUtc, CancellationToken cancellationToken)
+        UmbracoAutomateDbContext db, CancellationToken cancellationToken)
     {
-        // Exclude runs that have steps in a durable status (Sleeping, WaitingForInput) —
-        // WorkflowCore will resume these naturally via its persistence mechanism.
-        var durableStepStatuses = new[]
-        {
-            (int)StepRunStatus.Sleeping,
-            (int)StepRunStatus.WaitingForInput,
-        };
-
-        var durableRunIds = await db.StepRuns
-            .Where(sr => durableStepStatuses.Contains(sr.Status))
-            .Select(sr => sr.RunId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        var durableRunIds = await ReadRunsWithWaitingStepsAsync(db, cancellationToken);
 
         var unroutedEventRunIds = await ReadRunsWithUnroutedEventsAsync(db, cancellationToken);
 
-        return await db.AutomationRuns
-            .Where(r => NonTerminalStatuses.Contains(r.Status)
-                && (r.StartedUtc == null || r.StartedUtc < startedBeforeUtc)
-                && !durableRunIds.Contains(r.Id)
-                && !unroutedEventRunIds.Contains(r.Id))
+        var betweenPassesRunIds = await RunsBetweenPasses(db).ToListAsync(cancellationToken);
+
+        return await PossiblyInterruptedRuns(db)
+            .Where(r => !durableRunIds.Contains(r.Id)
+                && !unroutedEventRunIds.Contains(r.Id)
+                && !betweenPassesRunIds.Contains(r.Id))
             .Select(r => new StuckRun(r.Id, r.WorkflowInstanceId))
-            .ToListAsync(cancellationToken);
-    }
-
-    /// <summary>
-    /// Reads the runs whose instance holds an event the engine has delivered to a step but no step has
-    /// acted on yet, such as an approval decision whose step saved it and moved the run back to Running
-    /// before the process stopped (#467). Such a run has no step waiting, yet it is not stuck: the
-    /// engine re-runs the step with the event, and the step routes by the decision it recorded.
-    /// </summary>
-    /// <remarks>
-    /// The signal is WorkflowCore's own pointer state. <c>EventConsumer.SeedSubscription</c> sets
-    /// <c>EventPublished</c> and <c>Active</c> on the waiting pointer and persists the instance as
-    /// runnable before the step runs; only the persist after the step sets <c>EndTime</c>. So an active,
-    /// published, unended pointer on a Runnable instance is exactly that window. The event subscription
-    /// is no signal: SeedSubscription ends it before the step runs, so it is already gone in the window,
-    /// while one still open only means the decision has not arrived. An instance that is not Runnable is
-    /// never executed, so its run is still recovered. So is a run with a step left Pending or Running:
-    /// re-running its instance would repeat that interrupted step's side effects.
-    /// </remarks>
-    private static Task<List<Guid>> ReadRunsWithUnroutedEventsAsync(
-        UmbracoAutomateDbContext db, CancellationToken cancellationToken)
-    {
-        var interruptedStepStatuses = new[] { (int)StepRunStatus.Pending, (int)StepRunStatus.Running };
-
-        return db.AutomationRuns
-            .Where(r => NonTerminalStatuses.Contains(r.Status)
-                && db.WorkflowInstances.Any(wi => wi.Id == r.WorkflowInstanceId
-                    && wi.Status == (int)WorkflowStatus.Runnable)
-                && db.WorkflowExecutionPointers.Any(p => p.WorkflowInstanceId == r.WorkflowInstanceId
-                    && p.Active
-                    && p.EventPublished
-                    && p.EndTime == null)
-                && !db.StepRuns.Any(sr => sr.RunId == r.Id && interruptedStepStatuses.Contains(sr.Status)))
-            .Select(r => r.Id)
             .ToListAsync(cancellationToken);
     }
 

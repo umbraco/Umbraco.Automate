@@ -9,7 +9,6 @@ using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.PublishedCache;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Web;
-using Umbraco.Extensions;
 
 namespace Umbraco.Automate.Core.Actions.BuiltIn;
 
@@ -125,7 +124,7 @@ public sealed class GetElementAction : ActionBase<GetElementSettings, GetElement
             return SuccessWithOutcome(OutcomeNotFound, new GetElementOutput { ElementKey = elementKey });
         }
 
-        var culture = NormaliseCulture(settings.Culture, element);
+        var culture = BuiltInActionHelpers.NormaliseCulture(settings.Culture, element);
         var creatorKey = await TryResolveUserKeyAsync(element.CreatorId);
         var writerKey = await TryResolveUserKeyAsync(element.WriterId);
 
@@ -142,18 +141,6 @@ public sealed class GetElementAction : ActionBase<GetElementSettings, GetElement
     {
         var attempt = await _userIdKeyResolver.TryGetAsync(userId);
         return attempt.Success ? attempt.Result : null;
-    }
-
-    private static string? NormaliseCulture(string? requested, IPublishedElement element)
-    {
-        if (!element.ContentType.VariesByCulture())
-        {
-            return null;
-        }
-
-        return !string.IsNullOrWhiteSpace(requested)
-            ? requested
-            : element.Cultures.Keys.FirstOrDefault();
     }
 
     private GetElementOutput Project(IPublishedElement element, string? culture, Guid? creatorKey, Guid? writerKey)

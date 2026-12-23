@@ -39,8 +39,20 @@ internal interface IAutomationRunRepository
 
     /// <summary>
     /// Saves a run (insert or update). Does not cascade to step runs.
+    /// An update without a <see cref="AutomationRun.WorkflowInstanceId"/> keeps the stored one.
     /// </summary>
     Task<AutomationRun> SaveAsync(AutomationRun run, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes a run's status, error and completion time, but only while its stored status is still one
+    /// of <paramref name="expected"/>. The check and the write are one statement, so a copy of the run
+    /// read earlier cannot overwrite a status it reached since.
+    /// </summary>
+    /// <returns><c>false</c> when the stored status was another one, or the run is gone. Nothing is written then.</returns>
+    Task<bool> TryUpdateStatusAsync(
+        AutomationRun run,
+        IReadOnlyCollection<AutomationRunStatus> expected,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Sets the WorkflowCore instance ID for a run. Scoped update — writes only that
@@ -132,7 +144,8 @@ internal interface IAutomationRunRepository
     /// <paramref name="windowSize"/> and only including runs that started after <paramref name="since"/>.
     /// Used by the circuit breaker to derive consecutive-failure count and error rate without a
     /// persisted counter; <paramref name="since"/> is the per-automation window floor that
-    /// advances on re-enable / re-publish so stale failures don't re-trip the breaker.
+    /// advances on re-enable / re-publish so stale failures don't re-trip the breaker. Runs that
+    /// failed because their server stopped are left out, and don't use up the window.
     /// </summary>
     Task<IReadOnlyList<AutomationRunStatus>> GetRecentTerminalStatusesAsync(
         Guid automationId,
@@ -169,6 +182,14 @@ internal interface IAutomationRunRepository
         DateTime? from = null,
         DateTime? to = null,
         int take = 10,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets each automation version that a run in one of the given statuses uses, once. The version is
+    /// the one of the run's workflow instance, or the run's own when it has no instance.
+    /// </summary>
+    Task<IReadOnlyCollection<(Guid AutomationId, int Version)>> GetRunVersionReferencesByStatusAsync(
+        IReadOnlyCollection<AutomationRunStatus> statuses,
         CancellationToken cancellationToken = default);
 
     /// <summary>

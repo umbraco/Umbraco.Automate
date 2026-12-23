@@ -82,7 +82,7 @@ public class ParallelContainerStepBodyTests
             ],
         };
 
-        var body = CreateBody(branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), alwaysFalse)]);
+        var body = CreateBody(branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), alwaysFalse, "'next' (next)")]);
         var context = CreateContext(childCount: 3);
         var result = body.Run(context);
 
@@ -101,7 +101,7 @@ public class ParallelContainerStepBodyTests
             ],
         };
 
-        var body = CreateBody(branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), alwaysTrue)]);
+        var body = CreateBody(branchEdges: [new ContainerBranchEdge(Guid.NewGuid(), alwaysTrue, "'next' (next)")]);
         var context = CreateContext(childCount: 3);
         var result = body.Run(context);
 

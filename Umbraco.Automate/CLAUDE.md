@@ -16,11 +16,14 @@ Umbraco.Automate/
 │   ├── Umbraco.Automate.Persistence/        # EF Core DbContext, repositories
 │   ├── Umbraco.Automate.Persistence.SqlServer/  # SQL Server migrations
 │   ├── Umbraco.Automate.Persistence.Sqlite/     # SQLite migrations
-│   └── Umbraco.Automate.Startup/            # Umbraco Composer, DI registration
+│   ├── Umbraco.Automate.Startup/            # Umbraco Composer, DI registration
+│   └── Umbraco.Automate.Testing/            # Test harness and builders for unit testing actions and triggers
 └── tests/
     ├── Umbraco.Automate.Tests.Common/       # Shared test utilities
     ├── Umbraco.Automate.Tests.Unit/         # Unit tests (xUnit + Shouldly + Moq)
-    └── Umbraco.Automate.Tests.Integration/  # Integration tests
+    ├── Umbraco.Automate.Tests.Integration/  # Integration tests
+    ├── Umbraco.Automate.Tests.CmsIntegration/  # Tests on a booted CMS (NUnit + Umbraco.Cms.Tests.Integration)
+    └── Umbraco.Automate.Tests.AcceptanceTests/  # Playwright acceptance tests (see its own CLAUDE.md)
 ```
 
 ## Build & Test
@@ -29,6 +32,8 @@ Umbraco.Automate/
 dotnet build Umbraco.Automate.slnx
 dotnet test Umbraco.Automate.slnx
 ```
+
+The backoffice client's tests (Web Test Runner) are covered in the root `CLAUDE.md`, under "Backoffice client".
 
 ## Key Concepts
 

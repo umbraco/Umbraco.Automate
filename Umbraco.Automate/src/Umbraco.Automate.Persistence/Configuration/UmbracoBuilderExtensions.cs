@@ -80,6 +80,9 @@ public static partial class UmbracoBuilderExtensions
         // WorkflowHostLifecycle once migrations are done and before the engine starts.
         builder.Services.AddSingleton<IStuckRunRecovery, EFCoreStuckRunRecovery>();
 
+        // Cleans up what a node left behind when it died while others stayed up, without a restart.
+        builder.Services.AddSingleton<IAbandonedRunCleanup, EFCoreAbandonedRunCleanup>();
+
         return builder;
     }
 

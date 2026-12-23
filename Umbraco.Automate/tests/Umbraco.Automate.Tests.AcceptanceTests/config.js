@@ -1,9 +1,10 @@
 // Writes .env for the acceptance test suite.
 //
 // Each git worktree's demo site gets its own stable port, assigned by the
-// Umbraco.Community.WorktreeDevPort package and stored in that worktree's own git config under
-// wdp.port. This script reads it with the same `git config` call the package's npm helper uses,
-// and only falls back to prompting if no port has been assigned yet.
+// Umbraco.Community.WorktreeDevPort package (0.4.x) and saved in a `wdp-port` file in that
+// worktree's own git dir; `git wdp-port` prints it. This script reads that file directly, since
+// the alias only exists once a site has started in the clone, and only falls back to prompting if
+// no port has been assigned yet.
 //
 // Run: npm run config
 //   Optional: --worktree <path> to target a demo site started from a different worktree or
@@ -14,7 +15,7 @@
 const fs = require('fs');
 const https = require('https');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 const prompt = require('prompt');
 
 const DEFAULT_LOGIN = 'admin@example.com';
@@ -26,6 +27,18 @@ function getArg(name) {
   return argIndex !== -1 ? process.argv[argIndex + 1] : undefined;
 }
 
+function runGit(args, cwd) {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf-8',
+    stdio: ['ignore', 'pipe', 'ignore']
+  }).trim();
+}
+
+// Reads the port from the worktree's `wdp-port` file. There is deliberately no fallback to the old
+// `git config --worktree wdp.port` (WorktreeDevPort 0.3.0): `git worktree add` copies the main
+// checkout's value (44300) into every new worktree, and a demo on 0.4.x no longer listens on it,
+// so the tests would be pointed at another worktree's site.
 function getAssignedPort() {
   const port = getArg('--port');
   if (port) {
@@ -34,15 +47,31 @@ function getAssignedPort() {
 
   const cwd = getArg('--worktree') || process.cwd();
   try {
-    const value = execSync('git config --worktree --get wdp.port', {
-      cwd,
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore']
-    }).trim();
-    return value ? parseInt(value, 10) : null;
+    const file = runGit(['rev-parse', '--path-format=absolute', '--git-path', 'wdp-port'], cwd);
+    const value = fs.readFileSync(file, 'utf-8').trim();
+    const number = /^\d+$/.test(value) ? parseInt(value, 10) : 0;
+    if (number >= 1 && number <= 65535) {
+      return number;
+    }
   } catch {
-    // Exits non-zero when the key is unset, i.e. the demo site has never started here.
-    return null;
+    // No file (the demo site has never started here under 0.4.x) or not a git checkout.
+  }
+
+  if (hasOldPortConfig(cwd)) {
+    console.log(
+      'Found the old wdp.port git config but no wdp-port file. If this worktree\'s demo site is ' +
+        'still on WorktreeDevPort 0.3.0, update it to 0.4.1 (see the repo root CLAUDE.md), then ' +
+        'start it once.'
+    );
+  }
+  return null;
+}
+
+function hasOldPortConfig(cwd) {
+  try {
+    return runGit(['config', '--worktree', '--get', 'wdp.port'], cwd) !== '';
+  } catch {
+    return false;
   }
 }
 
@@ -78,7 +107,7 @@ async function main() {
       console.log('Start it with /demo-site-management start before running the tests.');
     }
   } else {
-    console.log('No demo site port assigned to this worktree yet (git config wdp.port is unset).');
+    console.log('No demo site port assigned to this worktree yet (`git wdp-port` is empty).');
     console.log('Start the demo site once to assign one, or pass --port <number>.');
   }
 

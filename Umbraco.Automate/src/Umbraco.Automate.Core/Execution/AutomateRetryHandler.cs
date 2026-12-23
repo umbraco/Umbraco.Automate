@@ -11,7 +11,9 @@ namespace Umbraco.Automate.Core.Execution;
 /// (<see cref="NonRetryableStepFailureException"/>, or a binding that uses an unknown filter,
 /// <see cref="UnknownBindingFilterException"/>) is handed to WorkflowCore's
 /// <see cref="TerminateHandler"/>; every other exception goes to the stock
-/// <see cref="RetryHandler"/>, unchanged.
+/// <see cref="RetryHandler"/>, unchanged. That includes a <see cref="ConnectionFilterException"/>:
+/// <see cref="ConnectionFilterErrorMiddleware"/> only lets one through when checking the filter again
+/// can help, and wraps the rest.
 /// </summary>
 /// <remarks>
 /// WorkflowCore picks the handler from the failing step's compile-time <c>ErrorBehavior</c> only
@@ -56,8 +58,8 @@ internal sealed class AutomateRetryHandler : IWorkflowErrorHandler
     /// If condition, a ForEach collection) evaluate bindings without the failure handling
     /// <see cref="ActionStepBody"/> applies, and they fall back to the workflow's default Retry
     /// behaviour, so the exception reaches here as thrown and retrying it would loop forever.
-    /// Filters on connections never get here: <see cref="AutomationExecutor"/> checks them before
-    /// the workflow starts.
+    /// An unknown filter alias on a connection is normally caught by <see cref="AutomationExecutor"/>
+    /// before the workflow starts.
     /// </summary>
     private static bool IsNonRetryable(Exception exception)
         => exception is NonRetryableStepFailureException or UnknownBindingFilterException;
