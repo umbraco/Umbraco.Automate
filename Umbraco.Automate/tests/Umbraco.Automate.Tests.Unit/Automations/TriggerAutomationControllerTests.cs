@@ -179,6 +179,28 @@ public class TriggerAutomationControllerTests
             .Value.ShouldBeOfType<ProblemDetails>().Detail.ShouldBe(error.Message);
     }
 
+    [Fact]
+    public async Task TriggerAutomation_OverTheRateLimit_Returns409()
+    {
+        var controller = GivenController(new FakeTrigger(ManualRunOutput.None));
+        var automation = GivenPublishedAutomation();
+        var error = new RateLimitExceededException(automation.Id, "exceeded rate limit of 60 runs per minute");
+        _executor
+            .Setup(e => e.ExecuteAsync(
+                It.IsAny<Automation>(),
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<Dictionary<string, object?>?>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<IReadOnlyList<Guid>?>()))
+            .ThrowsAsync(error);
+
+        var result = await controller.TriggerAutomation(automation.Id);
+
+        result.ShouldBeOfType<ConflictObjectResult>()
+            .Value.ShouldBeOfType<ProblemDetails>().Detail.ShouldBe(error.Message);
+    }
+
     private TriggerAutomationController GivenController(ITrigger trigger)
     {
         var authorizationService = new Mock<IAuthorizationService>();

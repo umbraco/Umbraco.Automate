@@ -109,6 +109,26 @@ public sealed class ActionTestHarness<TAction> where TAction : class, IAction
     }
 
     /// <summary>
+    /// Sets a configured connection on the context with the given connection type and settings, for
+    /// an action that calls its connection type.
+    /// </summary>
+    public ActionTestHarness<TAction> WithConnection<TConnectionSettings>(
+        IConnectionType connectionType,
+        TConnectionSettings settings) where TConnectionSettings : class, new()
+    {
+        var connection = new Connection
+        {
+            Id = Guid.NewGuid(),
+            Alias = "test-connection",
+            Name = "Test Connection",
+            Type = connectionType.Alias,
+        };
+
+        _connection = new ConfiguredConnection(connection, connectionType, settings);
+        return this;
+    }
+
+    /// <summary>
     /// Sets the execution context (service account identity, workspace info).
     /// </summary>
     public ActionTestHarness<TAction> WithExecutionContext(AutomationExecutionContext context)

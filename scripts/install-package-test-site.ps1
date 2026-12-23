@@ -58,6 +58,10 @@ if ((Test-Path $sitePath) -and -not $Force) {
     exit 0
 }
 
+if ($SkipTemplateInstall) {
+    . (Join-Path $ScriptDir "require-template.ps1") -Major $VersionMajor
+}
+
 # Clean up existing site if Force
 if ($Force -and (Test-Path $sitePath)) {
     Write-Host "Removing existing site folder '$sitePath'..." -ForegroundColor Yellow

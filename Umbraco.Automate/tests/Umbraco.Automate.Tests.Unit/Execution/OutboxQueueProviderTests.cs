@@ -41,6 +41,21 @@ public class OutboxQueueProviderTests
     }
 
     [Fact]
+    public async Task QueueWork_WithWorkflowType_NamesTheWorkflow_WhenTheOutboxIsFull()
+    {
+        var outbox = new Mock<IOutbox>();
+        outbox
+            .Setup(o => o.PublishAsync(It.IsAny<string>(), It.IsAny<object>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
+            .ThrowsAsync(new OutboxBackpressureException(10, 10));
+        var provider = new OutboxQueueProvider(outbox.Object, NullLogger<OutboxQueueProvider>.Instance);
+
+        var error = await Should.ThrowAsync<WorkflowNotQueuedException>(
+            () => provider.QueueWork("some-workflow-instance-id", QueueType.Workflow));
+
+        error.WorkflowInstanceId.ShouldBe("some-workflow-instance-id");
+    }
+
+    [Fact]
     public async Task QueueWork_WithEventType_PublishesToEventTopic()
     {
         var outbox = new Mock<IOutbox>();
