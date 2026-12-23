@@ -92,5 +92,15 @@ Choices made during the build that this file left open. Dated, with who decided.
 - A run suspended by a failed step ends as Failed after a resume, even when the step then succeeds, because the first attempt still counts as a failed step.
 - Terminate writes back the waiting steps it read earlier, so an approval decided in between shows as cancelled.
 - `EFCoreWorkflowPersistenceProvider` treats every database update error as a concurrent save and drops it, so a resume can report success with the workflow still suspended.
+- The run window reloads once after Resume, so it keeps showing Running when the run has suspended again a moment later.
 
 ## Log
+
+PR: https://github.com/umbraco/Umbraco.Automate/pull/813
+
+- Task 1: `d2e04c02`. The resume races fail before and pass after, on a real engine. The two-server test fails without the lock change.
+- Task 2: `c396f305`, then `25b5cd3c` and `e3171296` from the review. The terminate race fails before and passes after.
+- Task 3: `5d3a1248`. Three terminate races against the engine fail before and pass after.
+- Whole branch: one review instead of one per task. It failed on two points and passed after they were fixed.
+- Full suites pass: 3208 unit, 480 integration, 7 CMS integration. The new queries also passed a throwaway test on SQL Server LocalDB.
+- Demo site (SQLite): resume of a failing step, two resumes at once, approval, suspend and terminate all behaved.
