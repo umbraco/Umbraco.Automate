@@ -221,6 +221,9 @@ public static partial class UmbracoBuilderExtensions
         builder.Services.AddSingleton<ITriggerDispatcher, OutboxTriggerDispatcher>();
         builder.Services.AddSingleton<IMessageHandler, TriggerEventHandler>();
 
+        // Alerts for runs that recovery failed, queued in the transaction that fails them
+        builder.Services.AddSingleton<IMessageHandler, InterruptedRunHandler>();
+
         // Rate limiting
         builder.Services.AddSingleton<IRateLimitService, RateLimitService>();
 
