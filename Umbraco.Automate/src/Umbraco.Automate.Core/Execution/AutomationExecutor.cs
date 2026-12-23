@@ -10,6 +10,7 @@ using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Notifications;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Workspaces;
+using Umbraco.Automate.Extensions;
 using Umbraco.Cms.Core.Events;
 using WorkflowCore.Interface;
 
@@ -179,15 +180,7 @@ internal sealed class AutomationExecutor : IAutomationExecutor
 
         if (existing is null)
         {
-            var definition = _compiler.Compile(automation, workflowId);
-            try
-            {
-                _workflowRegistry.RegisterWorkflow(definition);
-            }
-            catch (InvalidOperationException) when (_workflowRegistry.GetDefinition(workflowId) is not null)
-            {
-                // Another start of the same version registered it since the check above. Use that one.
-            }
+            _workflowRegistry.RegisterWorkflowIfMissing(_compiler.Compile(automation, workflowId));
         }
 
         // Start the workflow with our data. Trigger output starts out inline so the trigger-edge

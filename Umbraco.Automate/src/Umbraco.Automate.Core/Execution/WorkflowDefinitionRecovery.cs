@@ -1,6 +1,4 @@
-using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
-using Umbraco.Automate.Core.Automations;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -9,39 +7,31 @@ namespace Umbraco.Automate.Core.Execution;
 /// <summary>
 /// Re-registers WorkflowCore definitions for in-flight workflow instances after app restart.
 /// WorkflowCore stores definitions in an in-memory registry that is lost on restart, but
-/// persisted instances still reference them. Without recovery, the poller logs
-/// "Workflow X version Y is not registered" on every tick.
+/// persisted instances still reference them. A definition missed here is built when its instance is
+/// next executed, by <see cref="DefinitionBuildingWorkflowExecutor"/>.
 /// </summary>
 internal sealed class WorkflowDefinitionRecovery
 {
-    private static readonly Regex WorkflowIdPattern = new(
-        @"^automate-(?<id>[0-9a-f\-]{36})-v(?<version>\d+)$",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
     private readonly IPersistenceProvider _persistence;
     private readonly IWorkflowRegistry _registry;
-    private readonly IWorkflowCompiler _compiler;
-    private readonly IAutomationService _automationService;
+    private readonly WorkflowDefinitionRegistrar _registrar;
     private readonly ILogger<WorkflowDefinitionRecovery> _logger;
 
     public WorkflowDefinitionRecovery(
         IPersistenceProvider persistence,
         IWorkflowRegistry registry,
-        IWorkflowCompiler compiler,
-        IAutomationService automationService,
+        WorkflowDefinitionRegistrar registrar,
         ILogger<WorkflowDefinitionRecovery> logger)
     {
         _persistence = persistence;
         _registry = registry;
-        _compiler = compiler;
-        _automationService = automationService;
+        _registrar = registrar;
         _logger = logger;
     }
 
     /// <summary>
     /// Finds all in-flight workflow instances and registers their definitions.
-    /// Instances whose definitions cannot be recovered are terminated to prevent
-    /// WorkflowCore's poller from logging "not registered" errors indefinitely.
+    /// Instances of a deleted automation, or of one that cannot be compiled, are terminated.
     /// </summary>
     public async Task RecoverAsync(CancellationToken cancellationToken)
     {
@@ -60,8 +50,8 @@ internal sealed class WorkflowDefinitionRecovery
                 continue;
             }
 
-            var recovered = await TryRegisterDefinitionAsync(key.WorkflowId, key.Version, cancellationToken);
-            if (!recovered)
+            var recoverable = await TryRecoverDefinitionAsync(key.WorkflowId, key.Version, cancellationToken);
+            if (!recoverable)
             {
                 await TerminateOrphanedInstancesAsync(instances, key.WorkflowId, cancellationToken);
             }
@@ -95,49 +85,34 @@ internal sealed class WorkflowDefinitionRecovery
         return result;
     }
 
-    /// <returns><c>true</c> if the definition was successfully registered; otherwise <c>false</c>.</returns>
-    private async Task<bool> TryRegisterDefinitionAsync(string workflowId, int version, CancellationToken cancellationToken)
+    /// <returns><c>false</c> if the instances of this definition should be terminated.</returns>
+    private async Task<bool> TryRecoverDefinitionAsync(string workflowId, int version, CancellationToken cancellationToken)
     {
-        var match = WorkflowIdPattern.Match(workflowId);
-        if (!match.Success)
+        var registration = await _registrar.TryRegisterAsync(
+            workflowId, version, requireStepTypes: false, cancellationToken);
+
+        switch (registration.Outcome)
         {
-            _logger.LogWarning("Cannot parse automation ID from workflow definition '{WorkflowId}', skipping recovery", workflowId);
-            return false;
-        }
+            case WorkflowDefinitionOutcome.AutomationDeleted:
+                _logger.LogWarning(
+                    "Automation not found, cannot recover workflow definition '{WorkflowId}'", workflowId);
+                return false;
 
-        var automationId = Guid.Parse(match.Groups["id"].Value);
-        var automationVersion = int.Parse(match.Groups["version"].Value);
+            case WorkflowDefinitionOutcome.VersionGone:
+                // Not terminated: a node still running may have this version registered.
+                _logger.LogWarning(
+                    "The automation version of workflow definition '{WorkflowId}' is gone, cannot recover it", workflowId);
+                return true;
 
-        // Try the version snapshot first (exact version that was running), fall back to current automation.
-        var automation = await _automationService.GetAutomationVersionSnapshotAsync(
-            automationId, automationVersion, cancellationToken);
+            case WorkflowDefinitionOutcome.CannotBeBuilt:
+                _logger.LogError(
+                    registration.Error,
+                    "Failed to recover workflow definition '{WorkflowId}': {Reason}",
+                    workflowId, registration.Reason);
+                return false;
 
-        automation ??= await _automationService.GetAutomationAsync(automationId, cancellationToken);
-
-        if (automation is null)
-        {
-            _logger.LogWarning(
-                "Automation {AutomationId} not found, cannot recover workflow definition '{WorkflowId}'",
-                automationId, workflowId);
-            return false;
-        }
-
-        try
-        {
-            var definition = _compiler.Compile(automation, workflowId);
-            _registry.RegisterWorkflow(definition);
-
-            _logger.LogInformation(
-                "Recovered workflow definition '{WorkflowId}' for automation '{AutomationName}'",
-                workflowId, automation.Name);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex,
-                "Failed to recover workflow definition '{WorkflowId}' for automation {AutomationId}",
-                workflowId, automationId);
-            return false;
+            default:
+                return true;
         }
     }
 
