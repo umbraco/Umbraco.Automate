@@ -135,6 +135,26 @@ internal sealed class EFCoreAutomationRunRepository : IAutomationRunRepository
         return run;
     }
 
+    public async Task<IReadOnlyCollection<(Guid AutomationId, int Version)>> GetRunVersionReferencesByStatusAsync(
+        IReadOnlyCollection<AutomationRunStatus> statuses,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        var statusValues = statuses.Select(s => (int)s).ToArray();
+
+        var results = await (
+                from run in db.AutomationRuns.AsNoTracking()
+                where statusValues.Contains(run.Status)
+                join instance in db.WorkflowInstances on run.WorkflowInstanceId equals instance.Id into instances
+                from instance in instances.DefaultIfEmpty()
+                select new { run.AutomationId, Version = instance == null ? run.AutomationVersion : instance.Version })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return results.Select(r => (r.AutomationId, r.Version)).ToList();
+    }
+
     public async Task<bool> TryUpdateStatusAsync(
         AutomationRun run,
         IReadOnlyCollection<AutomationRunStatus> expected,
