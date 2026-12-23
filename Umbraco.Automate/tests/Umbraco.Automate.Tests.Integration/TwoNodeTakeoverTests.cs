@@ -107,6 +107,8 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
         run.Error.ShouldBe("Recovered after application restart — workflow was interrupted");
         (await db.StepRuns.SingleAsync()).Status.ShouldBe((int)StepRunStatus.Failed);
         (await db.WorkflowInstances.SingleAsync()).Status.ShouldBe((int)WorkflowStatus.Terminated);
+        (await db.OutboxMessages.SingleAsync(m => m.Topic == InterruptedRunMessage.TopicName))
+            .IdempotencyKey.ShouldBe(run.Id.ToString());
     }
 
     [Fact]

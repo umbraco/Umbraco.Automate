@@ -18,8 +18,6 @@ namespace Umbraco.Automate.Persistence.Runs;
 /// </summary>
 internal sealed class EFCoreAbandonedRunCleanup : IAbandonedRunCleanup
 {
-    private const int BatchSize = 500;
-
     private static readonly int[] TerminalRunStatuses =
     [
         (int)AutomationRunStatus.Completed,

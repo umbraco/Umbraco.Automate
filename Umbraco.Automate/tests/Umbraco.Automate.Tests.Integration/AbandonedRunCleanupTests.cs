@@ -58,10 +58,10 @@ public class AbandonedRunCleanupTests : IDisposable
 
         var (run, step) = await ReadAsync(seeded);
         run.Status.ShouldBe((int)AutomationRunStatus.Failed);
-        run.Error.ShouldBe(InterruptedRuns.InterruptedError);
+        run.Error.ShouldBe(AutomationRun.InterruptedError);
         run.CompletedUtc.ShouldNotBeNull();
         step.Status.ShouldBe((int)StepRunStatus.Failed);
-        step.Error.ShouldBe(InterruptedRuns.InterruptedError);
+        step.Error.ShouldBe(AutomationRun.InterruptedError);
     }
 
     [Fact]
