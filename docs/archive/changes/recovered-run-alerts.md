@@ -1,5 +1,7 @@
 # Send the failure alert for runs that recovery fails
 
+> **Status:** Shipped in #811 into `v18/dev`. Two follow-ups still open (below); the v19 and v17 ports are to come.
+
 Branch `v18/feature/recovered-run-alerts`, cut from `v18/dev`. Source: #798.
 
 ## Problem
@@ -63,6 +65,7 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 23-12-2026: The alert is sent by a server that may run automations, as for any failed run. If a server's engine didn't start, its alerts wait for a restart or another server (change-build, task 2, agent)
 - 23-12-2026: A listener that throws is logged and the message is not delivered again, so alerts already sent aren't repeated. An alert lost to such an error stays lost, as for other runs (change-build, task 2, agent)
 - 23-12-2026: The handler sends nothing when the run has another outcome by then, because a server that was thought dead but wasn't has already reported that outcome (change-build, task 2, agent)
+- 23-12-2026: A run that had finished, but whose server stopped before saving that, is still marked failed and now sends an alert too: accepted (Rick)
 
 ## Follow-ups
 
