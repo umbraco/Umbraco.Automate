@@ -88,7 +88,7 @@ internal sealed class WhileContainerStepBody : ContainerStepBody
         // a per-item iteration value, so loop.* is unavailable here. If every edge has
         // a filter and they all fail, treat the loop as done — the alternative (looping
         // forever on filters that never become true) would be worse than terminating.
-        if (!ContainerBranchEdge.AnyEdgePasses(_branchEdges, _conditionEvaluator, bindingData))
+        if (!ContainerBranchEdge.AnyEdgePasses(_branchEdges, _conditionEvaluator, bindingData, context.CancellationToken))
         {
             TrackStepRun(data, context.CancellationToken, iteration);
             return ExecutionResult.Next();

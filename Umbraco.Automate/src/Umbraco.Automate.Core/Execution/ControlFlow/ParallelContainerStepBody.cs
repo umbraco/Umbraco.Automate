@@ -70,7 +70,7 @@ internal sealed class ParallelContainerStepBody : ContainerStepBody
         // BranchValues × step.Children when spawning child pointers.)
         var bindingData = BindingDataBuilder.Build(data, parentIteration, _collectionCache, _hydrationCache, context.CancellationToken);
 
-        if (!ContainerBranchEdge.AnyEdgePasses(_branchEdges, _conditionEvaluator, bindingData))
+        if (!ContainerBranchEdge.AnyEdgePasses(_branchEdges, _conditionEvaluator, bindingData, context.CancellationToken))
         {
             return ExecutionResult.Next();
         }

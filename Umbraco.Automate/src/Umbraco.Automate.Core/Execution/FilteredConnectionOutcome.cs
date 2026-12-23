@@ -54,7 +54,8 @@ internal sealed class FilteredConnectionOutcome : IStepOutcome
     public bool Passes(AutomationWorkflowData data, ForEachIterationContext? iterationContext, CancellationToken cancellationToken)
         => Filter is null || ConnectionFilterException.Evaluate(
             Target,
-            () => _evaluator.Passes(Filter, data, iterationContext, cancellationToken));
+            () => _evaluator.Passes(Filter, data, iterationContext, cancellationToken),
+            cancellationToken);
 
     public bool Matches(ExecutionResult executionResult, object data)
         => executionResult.OutcomeValue is FilteredOutcomeValue filtered
@@ -73,7 +74,8 @@ internal sealed class FilteredConnectionOutcome : IStepOutcome
 
 /// <summary>
 /// Wraps a step body so that, when it proceeds, the filters of the step's connections are
-/// evaluated with the iteration context from <see cref="IStepExecutionContext.Item"/>.
+/// evaluated with the iteration context from <see cref="IStepExecutionContext.Item"/>. The body runs
+/// once: when a filter throws and the engine comes back to the step, only the filters are evaluated.
 /// </summary>
 internal sealed class FilteredOutcomeStepBody : IStepBody
 {
@@ -88,10 +90,24 @@ internal sealed class FilteredOutcomeStepBody : IStepBody
 
     public async Task<ExecutionResult> RunAsync(IStepExecutionContext context)
     {
-        var result = await _inner.RunAsync(context);
+        var finished = context.PersistenceData as FinishedStepPersistenceData;
+        var result = finished is null ? await _inner.RunAsync(context) : ExecutionResult.Outcome(finished.Outcome);
         if (!result.Proceed || context.Workflow.Data is not AutomationWorkflowData data)
         {
             return result;
+        }
+
+        if (finished is null)
+        {
+            // Set on the pointer rather than on the result, because WorkflowCore ignores the result of
+            // a step that throws but keeps what its pointer holds. When nothing throws, the result's
+            // own persistence data replaces it. The retries the body used up are not the filters'.
+            context.ExecutionPointer.PersistenceData = new FinishedStepPersistenceData
+            {
+                Outcome = result.OutcomeValue,
+                FinishedUtc = DateTime.UtcNow,
+            };
+            context.ExecutionPointer.RetryCount = 0;
         }
 
         var iterationContext = context.Item as ForEachIterationContext;

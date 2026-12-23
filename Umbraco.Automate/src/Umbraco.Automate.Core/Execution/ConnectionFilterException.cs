@@ -13,16 +13,17 @@ internal sealed class ConnectionFilterException : Exception
     }
 
     /// <summary>
-    /// Evaluates the filter on the connection to <paramref name="target"/>. Cancellation is not the
-    /// filter's failure, so it passes through as it is.
+    /// Evaluates the filter on the connection to <paramref name="target"/>. Cancelling
+    /// <paramref name="cancellationToken"/> is not the filter's failure, so that passes through as it
+    /// is. A filter whose own call was cancelled, such as by a timeout, did fail.
     /// </summary>
-    public static bool Evaluate(string target, Func<bool> filter)
+    public static bool Evaluate(string target, Func<bool> filter, CancellationToken cancellationToken)
     {
         try
         {
             return filter();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             throw new ConnectionFilterException(target, ex);
         }

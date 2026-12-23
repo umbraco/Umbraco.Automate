@@ -271,6 +271,19 @@ public class AutomationRunServiceTests
     }
 
     [Fact]
+    public async Task ResumeRun_SuspendedByAnError_ClearsTheError()
+    {
+        var run = BuildRun(AutomationRunStatus.Suspended);
+        run.Error = "The filter on the connection to 'next' (next) failed: boom";
+        _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(run);
+        _workflowHost.Setup(h => h.ResumeWorkflow("instance-1")).ReturnsAsync(true);
+
+        await _service.ResumeRunAsync(Guid.NewGuid());
+
+        run.Error.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task ResumeRun_WorkflowNotSuspended_ReturnsInvalidStateAndStaysSuspended()
     {
         // A run waiting for an approval is Suspended, but its workflow is still Runnable, so

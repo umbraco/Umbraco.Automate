@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Umbraco.Automate.Core.Actions;
@@ -10,14 +9,10 @@ using Umbraco.Automate.Core.ControlFlow.BuiltIn;
 using Umbraco.Automate.Core.Dispatch;
 using Umbraco.Automate.Core.Execution;
 using Umbraco.Automate.Core.Runs;
-using Umbraco.Automate.Extensions;
 using Umbraco.Automate.Persistence.Runs;
-using Umbraco.Automate.Persistence.Workflows;
 using Umbraco.Automate.Testing.Builders;
 using Umbraco.Automate.Tests.Common;
 using Umbraco.Automate.Tests.Common.Fixtures;
-using Umbraco.Cms.Core.Events;
-using Umbraco.Cms.Core.Scoping;
 using Umbraco.Cms.Core.Sync;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
@@ -58,39 +53,13 @@ public class TerminalStepFailureTests : IAsyncLifetime
         _runRepository = _host.RunRepository;
         _persistence = _host.Persistence;
 
-        _runService = new AutomationRunService(
-            _runRepository,
-            Mock.Of<IRunDataSanitizer>(),
-            _workflowHost,
-            _host.Services.GetRequiredService<IEventAggregator>(),
-            _host.Services.GetRequiredService<ILogger<AutomationRunService>>());
+        _runService = _host.CreateRunService();
     }
 
     private static void ConfigureServices(IServiceCollection services, TestDbContextFactory dbContextFactory)
     {
         services.AddSingleton<IGreyList, NoGreyList>();
-        services.ReplaceWorkflowRetryHandler();
-
-        // The run row only reaches its final status through RunFinalizer, which the production
-        // persistence provider calls on every persist. Register it exactly as the Persistence
-        // composer does — WorkflowCore's consumers inject the sub-interfaces directly — so the
-        // tests can assert on AutomationRun.Status as production sees it.
-        services.AddSingleton(sp => new EFCoreWorkflowPersistenceProvider(
-            dbContextFactory,
-            sp.GetRequiredService<RunFinalizer>(),
-            sp.GetRequiredService<ILogger<EFCoreWorkflowPersistenceProvider>>()));
-        services.AddSingleton<IPersistenceProvider>(sp => sp.GetRequiredService<EFCoreWorkflowPersistenceProvider>());
-        services.AddSingleton<IWorkflowRepository>(sp => sp.GetRequiredService<EFCoreWorkflowPersistenceProvider>());
-        services.AddSingleton<ISubscriptionRepository>(sp => sp.GetRequiredService<EFCoreWorkflowPersistenceProvider>());
-        services.AddSingleton<IEventRepository>(sp => sp.GetRequiredService<EFCoreWorkflowPersistenceProvider>());
-
-        services.AddMemoryCache();
-        services.AddWorkflowStepMiddleware<RunCancellationStepMiddleware>();
-
-        var scopeProvider = new Mock<ICoreScopeProvider> { DefaultValue = DefaultValue.Mock };
-        services.AddSingleton(scopeProvider.Object);
-        services.AddSingleton(Mock.Of<IEventMessagesFactory>(f => f.Get() == new EventMessages()));
-        services.AddSingleton<RunFinalizer>();
+        WorkflowEngineHost.AddProductionEngineServices(services, dbContextFactory);
     }
 
     // --- Terminal category under Retry ---
