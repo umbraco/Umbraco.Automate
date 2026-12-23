@@ -1,5 +1,7 @@
 # Version cleanup keeps the versions that unfinished runs still use
 
+> **Status:** Shipped in #827 into `v18/dev`. The follow-up below gets its own PR; the v19 and v17 ports are to come.
+
 Branch `v18/feature/keep-versions-in-use`, cut from `v18/dev`. Source: tracker issue #816.
 
 ## Problem
@@ -71,6 +73,8 @@ Choices made during the build that this file left open. Dated, with who decided.
   of a separate internal service (change-build, plan, agent)
 - 23-12-2026: The adapter doesn't remove duplicates between the published versions and those in use,
   because the cleanup puts them in a set (change-build, task 1, agent)
+- 23-12-2026: Reading the version from the workflow instance and the public member are agreed. The wrong
+  version on the run row is fixed in its own PR (Rick)
 
 ## Follow-ups
 
