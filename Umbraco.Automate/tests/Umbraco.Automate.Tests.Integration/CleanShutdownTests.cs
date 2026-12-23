@@ -8,9 +8,11 @@ using Microsoft.Extensions.Options;
 using Umbraco.Automate.Core;
 using Umbraco.Automate.Core.Actions;
 using Umbraco.Automate.Core.Automations;
+using Umbraco.Automate.Core.Configuration;
 using Umbraco.Automate.Core.Execution;
 using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Runs;
+using Umbraco.Automate.Extensions;
 using Umbraco.Automate.Persistence;
 using Umbraco.Automate.Persistence.Runs;
 using Umbraco.Automate.Persistence.Workflows;
@@ -140,6 +142,46 @@ public sealed class CleanShutdownTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WorkflowPostponedBecauseItCannotBeBuilt_IsLeftForAServerThatCan()
+    {
+        var b = await StartRunOnBAsync();
+        var a = await StartNodeAsync("A", store: new AutomationStore { HasVersion = false });
+        _probe.OpenGate();
+        await await BeginStopAsync(b);
+        await WaitForAsync(
+            async db => (await db.WorkflowInstances.SingleAsync()).NextExecution > DateTime.UtcNow.Ticks,
+            "node A to postpone the workflow");
+
+        await await BeginStopAsync(a);
+        await StartNodeAsync("C");
+        await WaitForRunToEndAsync();
+
+        _probe.Executions.ShouldBe(["B:first", "C:second"]);
+        await ShouldHaveEndedAsync(AutomationRunStatus.Completed);
+    }
+
+    // No step is running while A loads the automation, so the run must not count as interrupted, however
+    // long loading takes.
+    [Fact]
+    public async Task AutomationStillLoading_TheRunIsLeftForAnotherServer()
+    {
+        var b = await StartRunOnBAsync();
+        var store = new AutomationStore { HasVersion = false };
+        var a = await StartNodeAsync("A", TimeSpan.FromSeconds(10), store);
+        store.HoldLoads();
+        _probe.OpenGate();
+        await await BeginStopAsync(b);
+        await WaitForAsync(_ => Task.FromResult(store.IsLoading), "node A to load the automation");
+
+        await await BeginStopAsync(a);
+        await StartNodeAsync("C");
+        await WaitForRunToEndAsync();
+
+        _probe.Executions.ShouldBe(["B:first", "C:second"]);
+        await ShouldHaveEndedAsync(AutomationRunStatus.Completed);
+    }
+
+    [Fact]
     public async Task NothingRunning_StopsAtOnce()
     {
         var node = await StartNodeAsync("B");
@@ -170,7 +212,7 @@ public sealed class CleanShutdownTests : IAsyncLifetime
         return b;
     }
 
-    private async Task<Node> StartNodeAsync(string name, TimeSpan? gracePeriod = null)
+    private async Task<Node> StartNodeAsync(string name, TimeSpan? gracePeriod = null, AutomationStore? store = null)
     {
         var host = await WorkflowEngineHost.StartAsync(
             deps => [new GatedStepAction(deps, _probe, name), new FollowingStepAction(deps, _probe, name)],
@@ -179,7 +221,7 @@ public sealed class CleanShutdownTests : IAsyncLifetime
                 options.UsePollInterval(TimeSpan.FromMilliseconds(100));
                 options.UseDistributedLockManager(sp => sp.GetRequiredService<WorkflowLockProvider>());
             },
-            configureServices: (services, dbContextFactory) => ConfigureServices(services, dbContextFactory, gracePeriod),
+            configureServices: (services, dbContextFactory) => ConfigureServices(services, dbContextFactory, gracePeriod, store ?? new AutomationStore()),
             createContext: _database.CreateContext,
             startEngine: false);
 
@@ -196,7 +238,8 @@ public sealed class CleanShutdownTests : IAsyncLifetime
         return node;
     }
 
-    private void ConfigureServices(IServiceCollection services, TestDbContextFactory dbContextFactory, TimeSpan? gracePeriod)
+    private void ConfigureServices(
+        IServiceCollection services, TestDbContextFactory dbContextFactory, TimeSpan? gracePeriod, AutomationStore store)
     {
         WorkflowEngineHost.AddProductionEngineServices(services, dbContextFactory);
 
@@ -219,8 +262,21 @@ public sealed class CleanShutdownTests : IAsyncLifetime
         var automationService = new Mock<IAutomationService>();
         automationService
             .Setup(s => s.GetAutomationVersionSnapshotAsync(_automation.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => _automation);
+            .Returns(async (Guid _, int _, CancellationToken cancellationToken) =>
+            {
+                await store.LoadAsync(cancellationToken);
+                return store.HasVersion ? _automation : null;
+            });
+        automationService
+            .Setup(s => s.GetAutomationAsync(_automation.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => NewAutomation().WithVersion(_automation.Version + 1).Build());
         services.AddSingleton(automationService.Object);
+        services.ReplaceWorkflowExecutor();
+        services.Configure<ExecutionOptions>(o =>
+        {
+            o.PollInterval = TimeSpan.FromMilliseconds(100);
+            o.DefaultRetryInterval = TimeSpan.FromMilliseconds(500);
+        });
         services.AddSingleton(Mock.Of<IServerRoleAccessor>(a => a.CurrentServerRole == ServerRole.Single));
         services.AddSingleton<IStuckRunRecovery, EFCoreStuckRunRecovery>();
         services.AddSingleton<WorkflowDefinitionRecovery>();
@@ -316,6 +372,30 @@ public sealed class CleanShutdownTests : IAsyncLifetime
             Host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
             using var timeout = new CancellationTokenSource(HostShutdownTimeout);
             await Lifecycle.StopAsync(timeout.Token);
+        }
+    }
+
+    /// <summary>What a node can load of the automation, and whether loading ever ends.</summary>
+    private sealed class AutomationStore
+    {
+        private TaskCompletionSource? _hold;
+        private volatile bool _isLoading;
+
+        public bool HasVersion { get; init; } = true;
+
+        public bool IsLoading => _isLoading;
+
+        public void HoldLoads() => _hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task LoadAsync(CancellationToken cancellationToken)
+        {
+            if (_hold is null)
+            {
+                return;
+            }
+
+            _isLoading = true;
+            await _hold.Task.WaitAsync(cancellationToken);
         }
     }
 

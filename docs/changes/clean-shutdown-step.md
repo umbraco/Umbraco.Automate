@@ -39,6 +39,7 @@ stops its services one after another within one time limit (30 seconds by defaul
 | --- | --- |
 | No new step starts | `ShutdownStepMiddleware` leaves the step to be run later |
 | No new pass or poll starts | `WorkflowLockProvider` refuses new locks, as if another server held them |
+| No workflow definition is built | `DefinitionBuildingWorkflowExecutor` stops loading the automation and leaves the run as it was |
 | No new work is taken from the outbox | `ExecutionNodeEligibility` says no, so messages stay for another server |
 | Starting servers leave this one's runs alone | The heartbeat goes on until the engine has stopped |
 
@@ -46,7 +47,7 @@ stops its services one after another within one time limit (30 seconds by defaul
 crash leaves behind, so the next server marks the run as Failed. The exception for crashes holds here
 too, see Out of scope.
 
-**After a restart** a run is carried on if its next pass is due, its lock was released and none of its
+**After a restart** a run is carried on if its next pass is scheduled, its lock was released and none of its
 steps was cut short.
 
 Waiting around the engine's executor instead would miss the save that follows it.
@@ -83,6 +84,9 @@ Choices made during the build that this file left open. Dated, with who decided.
   (change-build, task 2, agent)
 - 23-12-2026: Runs with another branch waiting keep the rule for crashes. Changing it would also change
   what happens after a crash, and #813 changes the same lines (change-build, task 2, agent)
+- 23-12-2026: Building the definition of another server's run stops as soon as shutdown begins. Loading
+  that took longer than the 20 seconds would otherwise have the run marked as Failed, though none of its
+  steps was running (change-build, after merging #812, agent)
 
 ## Follow-ups
 
@@ -107,3 +111,6 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 23-12-2026: Trial merge with #811, #812 and #813: no text conflicts. `CleanShutdownTests` needs
   `services.ReplaceWorkflowExecutor()` once #812 is in. With it all 532 integration tests pass.
 - 23-12-2026: Reviewer: FAIL in round 1 (a flaky test and the limit now under Out of scope), PASS in round 2.
+- 23-12-2026: Merged `v18/dev` with #811, #812 and #813, without conflicts. A run that a server can't build
+  is handed over at shutdown, also when loading its automation is still going on after the 20 seconds. That
+  last case failed the run before the fix.

@@ -6,9 +6,14 @@ namespace Umbraco.Automate.Core.Execution;
 /// </summary>
 internal sealed class WorkflowEngineShutdown
 {
-    private volatile bool _hasBegun;
+    private readonly CancellationTokenSource _begun = new();
 
-    public bool HasBegun => _hasBegun;
+    public bool HasBegun => _begun.IsCancellationRequested;
+
+    /// <summary>
+    /// Cancelled when the shutdown begins. For work that can be dropped at once, not for a running step.
+    /// </summary>
+    public CancellationToken Begun => _begun.Token;
 
     /// <summary>
     /// How long the steps already running get. Well below the 30 seconds the .NET host allows by
@@ -16,5 +21,6 @@ internal sealed class WorkflowEngineShutdown
     /// </summary>
     public TimeSpan GracePeriod { get; init; } = TimeSpan.FromSeconds(20);
 
-    public void Begin() => _hasBegun = true;
+    // Not Cancel: that runs what is registered on the token here, and throws what it throws.
+    public void Begin() => _ = _begun.CancelAsync();
 }
