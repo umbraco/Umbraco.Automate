@@ -50,6 +50,12 @@ internal interface IOutboxStore
     Task MarkDeadLetteredAsync(long messageId, string error, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets which of the given idempotency keys a message on the topic already has, whatever its status.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetExistingIdempotencyKeysAsync(
+        string topic, IReadOnlyCollection<string> idempotencyKeys, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Removes completed messages older than the specified age.
     /// </summary>
     Task CleanupCompletedAsync(TimeSpan olderThan, CancellationToken cancellationToken);
