@@ -59,11 +59,11 @@ service does. It was turned down on the issue.
 
 ## Tasks
 
-- [ ] Add `RefreshAccessTokenAsync` to the credentials service, with one refresh in flight per
+- [x] Add `RefreshAccessTokenAsync` to the credentials service, with one refresh in flight per
       credential and token, shared with the near-expiry refresh. Unit tests.
-- [ ] Add `SendWithAccessTokenAsync` and `IsAccessTokenRejectedAsync` to `OAuthConnectionTypeBase`.
+- [x] Add `SendWithAccessTokenAsync` and `IsAccessTokenRejectedAsync` to `OAuthConnectionTypeBase`.
       Unit tests.
-- [ ] Use it in Slack's Send Message action and connection test, with Slack's own rejection check.
+- [x] Use it in Slack's Send Message action and connection test, with Slack's own rejection check.
       Integration tests in the Slack test host, starting from the Repro.
 
 ## Out of scope
@@ -77,12 +77,47 @@ service does. It was turned down on the issue.
 
 Choices made during the build that this file left open. Dated, with who decided.
 
+- 23-12-2026: The near-expiry refresh goes through the same shared refresh as the forced one. It had the
+  same problem: two steps could use one refresh token twice (change-build, agent)
+- 23-12-2026: A cancelled step stops waiting, but the refresh it started still finishes and is stored. So
+  the refresh runs on its own, outside the step's cancellation and Umbraco scope. Cancelling during a
+  refresh now cancels the step, where it used to report an expired token (change-build, agent)
+- 23-12-2026: Several servers can still use the same refresh token at once. The one that loses reads the
+  credential again and uses the token the winner stored. If the winner hasn't stored it yet, that one step
+  fails and the next one works. No lock across servers (change-build, agent)
+- 23-12-2026: A rejected `UserAccessToken` is never answered with the bot token: the refresh returns
+  nothing (change-build, agent)
+- 23-12-2026: `SendMessageAction` keeps its `IOAuthCredentialsService` constructor parameter, now unused,
+  so existing callers compile. It needs the built-in `SlackConnectionType`: a site that registered its own
+  type under the alias `slack` now gets an error naming both types (change-build, agent)
+- 23-12-2026: Test-only `InternalsVisibleTo` for `Umbraco.Automate.Slack.Tests.Integration` in
+  `Umbraco.Automate.Core.csproj`, because `ConfiguredConnection` can't be built outside Core. The Slack test
+  host moved from a shared in-memory database to a SQLite file per test, so steps can run in parallel
+  (change-build, agent)
+
 ## Follow-ups
 
+- `ActionTestHarness.WithConnection` always gives the action a mocked connection type, so a provider's
+  action that calls `SendWithAccessTokenAsync` can't be tested with it. Add an overload that takes the
+  connection type.
 - UmbracoDocs, "Create a Custom OAuth Connection Type" (17, 18 and 19): show
   `SendWithAccessTokenAsync` in the example action.
 - Release: `Umbraco.Automate.Slack` now needs the `Umbraco.Automate.OpenIddict` release that carries
-  this, so its floor in `Directory.Packages.props` has to go up in the release commit.
+  this, so its floor in `Directory.Packages.props` has to go up in the release commit. With an older
+  OpenIddict package, sending a Slack message fails with a missing method.
 
 ## Log
 
+Demo site: this worktree's `demos/v18` site on port 44302, with a composer in the gitignored site that
+answers every call to slack.com.
+
+- Task 1: `e4aa5e0e`. OpenIddict unit tests, 153 pass.
+- Task 2: `e4aa5e0e`, in the same commit: the base class and the service only make sense together.
+- Task 3: `ea73628e`. Slack integration tests: 3 repro tests failed before the fix, 20 pass after. With the
+  sharing switched off, the three concurrency and cancellation tests fail.
+- Demo site before: once the token was rejected, the run failed with `Slack API error: token_expired`, **Test
+  connection** failed the same way, and no refresh was sent. After: two runs started together both
+  completed on one refresh, and **Test connection** succeeded. With the refresh token revoked too, both
+  still show Slack's `token_expired`.
+- Review: PASS, six suggestions. Five taken in the commit after `ea73628e`, the harness overload is a follow-up.
+- Not run: a real Slack workspace, several servers, SQL Server.
