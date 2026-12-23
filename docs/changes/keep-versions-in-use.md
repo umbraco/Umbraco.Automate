@@ -53,7 +53,7 @@ in the first list, or one that is newer than it.
 
 ## Tasks
 
-- [ ] **1** Protect the versions of unfinished runs from the version cleanup, and correct the texts that say
+- [x] Protect the versions of unfinished runs from the version cleanup, and correct the texts that say
   only published versions are kept
 
 ## Out of scope
@@ -70,10 +70,22 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 23-12-2026: The new member on `IAutomationRunService` is public with a default implementation, instead
   of a separate internal service (change-build, plan, agent)
 
+- 23-12-2026: 23-12-2026: The published versions and the versions in use aren't de-duplicated in the adapter, because the cleanup puts them in a set (change-build, task 1, agent)
+
 ## Follow-ups
 
 - The run row can hold the wrong version (`AutomationExecutor` stores `PublishedVersion ?? Version`), so
-  the run view can show the steps of another version than the one that ran
+  the run view can show the steps of another version than the one that ran. Storing `automation.Version`
+  would also protect the right version in the moment before the workflow instance is linked to its run,
+  and for the rare run where storing that link failed
 
 ## Log
 
+PR: https://github.com/umbraco/Umbraco.Automate/pull/827
+
+- 23-12-2026: Before the fix, on the demo site with the scheduled cleanup job: it deleted 8 versions,
+  including the ones that both waiting runs used. After a restart and approval, both runs stayed Suspended.
+- 23-12-2026: After the fix, same steps: it deleted 5 versions and kept the ones in use, version 2 for the
+  run whose row says 1. After a restart and approval, both runs completed.
+- 23-12-2026: Reviewer: FAIL in round 1 (two wrong texts), PASS in round 2.
+- Task 1: `a6a723ad`. 14 of 16 new integration tests failed before the fix. All 3,247 unit and 550 integration tests pass
