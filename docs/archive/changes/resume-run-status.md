@@ -1,5 +1,7 @@
 # A resumed run no longer gets stuck on Running
 
+> **Status:** Shipped in #813 into `v18/dev`. Five follow-ups still open (below); the v19 and v17 ports are to come.
+
 Branch `v18/feature/resume-run-status`, cut from `v18/dev`. Source: tracker issue #796.
 
 ## Problem
@@ -85,6 +87,8 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 23-12-2026: When it can't be read whether the workflow was resumed, the run goes back to Suspended, because that corrects itself when the workflow ends and Running doesn't (change-build, task 1, agent)
 - 23-12-2026: Terminating a run that ended meanwhile is refused with the answer a finished run gets, and leaves its steps and workflow alone (change-build, task 2, agent)
 - 23-12-2026: `RunFinalizer` and `ActionStepBody` use the same check, and send no notification when a user changed the run first (change-build, task 3, agent)
+- 23-12-2026: Leaving a suspended run alone when a stopped server's lock is taken over: agreed (Rick)
+- 23-12-2026: The gap when a server stops between the two resume steps while another one is running: accepted, no separate issue (Rick)
 
 ## Follow-ups
 
