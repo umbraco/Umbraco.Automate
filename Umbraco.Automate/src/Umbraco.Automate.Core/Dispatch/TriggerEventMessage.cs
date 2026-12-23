@@ -43,6 +43,18 @@ internal sealed class TriggerEventMessage
     public string? IdempotencyKey { get; set; }
 
     /// <summary>
+    /// Gets or sets the ID of the outbox message this one repeats for the one automation that failed,
+    /// or <c>null</c> when this is the event's first message.
+    /// </summary>
+    public long? RetryOfMessageId { get; set; }
+
+    /// <summary>
+    /// Gets or sets when the message in <see cref="RetryOfMessageId"/> was created, which is when the
+    /// event was raised.
+    /// </summary>
+    public DateTime? RetryOfCreatedUtc { get; set; }
+
+    /// <summary>
     /// Gets or sets the run ID of the automation that produced this event as a side
     /// effect, or <c>null</c> when raised from outside an automation. Used in diagnostic
     /// logging only — cycle detection uses <see cref="OriginAutomationChain"/>.
@@ -56,4 +68,23 @@ internal sealed class TriggerEventMessage
     /// is bounded by <c>ExecutionOptions.MaxChainDepth</c>.
     /// </summary>
     public IReadOnlyList<Guid> OriginAutomationChain { get; set; } = [];
+
+    /// <summary>
+    /// Copies the event for the one automation it could not start.
+    /// </summary>
+    /// <param name="automationId">The automation to try again.</param>
+    /// <param name="idempotencyKey">The key of the outbox message the copy goes in.</param>
+    /// <param name="originalMessageId">The ID of the outbox message the event was raised in.</param>
+    /// <param name="originalCreatedUtc">When that message was created.</param>
+    public TriggerEventMessage CreateRetry(
+        Guid automationId, string idempotencyKey, long originalMessageId, DateTime originalCreatedUtc)
+    {
+        var retry = (TriggerEventMessage)MemberwiseClone();
+        retry.TargetAutomationId = automationId;
+        retry.IdempotencyKey = idempotencyKey;
+        retry.RetryOfMessageId = originalMessageId;
+        retry.RetryOfCreatedUtc = originalCreatedUtc;
+
+        return retry;
+    }
 }
