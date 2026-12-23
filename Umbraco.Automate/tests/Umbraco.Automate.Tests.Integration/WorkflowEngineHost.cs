@@ -30,6 +30,7 @@ using Umbraco.Automate.Core.Triggers.BuiltIn;
 using Umbraco.Automate.Core.Versioning;
 using Umbraco.Automate.Core.Workspaces;
 using Umbraco.Automate.Extensions;
+using Umbraco.Automate.Persistence;
 using Umbraco.Automate.Persistence.Runs;
 using Umbraco.Automate.Persistence.Workflows;
 using Umbraco.Automate.Testing.Builders;
@@ -58,12 +59,12 @@ namespace Umbraco.Automate.Tests.Integration;
 internal sealed class WorkflowEngineHost : IAsyncDisposable
 {
     private readonly ServiceProvider _provider;
-    private readonly EfCoreTestFixture _fixture;
+    private readonly EfCoreTestFixture? _fixture;
     private readonly TriggerEventHandler _triggerHandler;
 
     private WorkflowEngineHost(
         ServiceProvider provider,
-        EfCoreTestFixture fixture,
+        EfCoreTestFixture? fixture,
         TestDbContextFactory dbContextFactory,
         IAutomationRunRepository runRepository,
         Workspace workspace)
@@ -120,16 +121,21 @@ internal sealed class WorkflowEngineHost : IAsyncDisposable
     /// handlers and step middleware run alongside the ones already there.
     /// </param>
     /// <param name="wrapRunRepository">Puts something around the run repository the engine uses, to observe or delay its saves.</param>
+    /// <param name="createContext">
+    /// A database to use instead of the host's own, so that two hosts can share one as two nodes do.
+    /// The caller disposes it.
+    /// </param>
     public static async Task<WorkflowEngineHost> StartAsync(
         Func<ActionInfrastructure, IEnumerable<IAction>> actions,
         Func<ControlFlowInfrastructure, IEnumerable<IControlFlow>>? controlFlows = null,
         IReadOnlyList<IBindingFilter>? bindingFilters = null,
         Action<WorkflowOptions>? configureWorkflow = null,
         Action<IServiceCollection, TestDbContextFactory>? configureServices = null,
-        Func<IAutomationRunRepository, IAutomationRunRepository>? wrapRunRepository = null)
+        Func<IAutomationRunRepository, IAutomationRunRepository>? wrapRunRepository = null,
+        Func<UmbracoAutomateDbContext>? createContext = null)
     {
-        var fixture = new EfCoreTestFixture();
-        var dbContextFactory = new TestDbContextFactory(fixture.CreateContext);
+        var fixture = createContext is null ? new EfCoreTestFixture() : null;
+        var dbContextFactory = new TestDbContextFactory(createContext ?? fixture!.CreateContext);
         var modelResolver = new EditableModelResolver(new ConfigurationReferenceResolver(new ConfigurationBuilder().Build()));
 
         var services = new ServiceCollection();
@@ -277,7 +283,7 @@ internal sealed class WorkflowEngineHost : IAsyncDisposable
     {
         await WorkflowHost.StopAsync(CancellationToken.None);
         await _provider.DisposeAsync();
-        _fixture.Dispose();
+        _fixture?.Dispose();
     }
 
     private static ILogger<T> CreateLogger<T>() => LoggerFactory.Create(b => b.AddDebug()).CreateLogger<T>();

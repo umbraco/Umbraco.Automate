@@ -604,7 +604,7 @@ internal sealed class ActionStepBody : StepBodyAsync
     /// <remarks>
     /// After a restart this is only reached because stuck-run recovery leaves such a run alone: its
     /// instance still holds the delivered event on this step's pointer (see
-    /// <c>EFCoreStuckRunRecovery.ReadRunsWithUnroutedEventsAsync</c>). A run that also has a step left
+    /// <c>InterruptedRuns.ReadRunsWithUnroutedEventsAsync</c>). A run that also has a step left
     /// Pending or Running is still failed there, so this method never runs alongside a repeated step.
     /// <para>
     /// The latest step run for this step is taken as the one the event belongs to: a step only waits

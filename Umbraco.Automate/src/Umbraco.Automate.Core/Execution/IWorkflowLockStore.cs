@@ -11,7 +11,9 @@ internal interface IWorkflowLockStore
 {
     /// <summary>
     /// Attempts to acquire or steal the lease for <paramref name="lockId"/>: succeeds if no lease
-    /// row exists yet, or the existing one has expired.
+    /// row exists yet, or the existing one has been released or has expired. Taking over a lease that
+    /// expired unreleased from another owner also fails the run of that workflow instance, unless the
+    /// run can still resume.
     /// </summary>
     Task<bool> TryAcquireAsync(
         string lockId, Guid ownerToken, DateTime nowUtc, DateTime expiresUtc, CancellationToken cancellationToken);
