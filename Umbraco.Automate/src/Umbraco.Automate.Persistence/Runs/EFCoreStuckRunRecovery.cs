@@ -115,29 +115,28 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var stuckRunIds = stuckRuns.Select(r => r.Id).ToList();
+
         var recoveredSteps = 0;
         var recoveredRuns = 0;
         var terminatedInstances = 0;
 
-        foreach (var batch in stuckRuns.Chunk(BatchSize))
+        if (stuckRunIds.Count > 0)
         {
-            var instanceIds = batch
+            var instanceIds = stuckRuns
                 .Where(r => !string.IsNullOrEmpty(r.WorkflowInstanceId))
                 .Select(r => r.WorkflowInstanceId!)
                 .ToList();
 
             // Leases owned by a node just seen to stop are not held by anyone, so they don't count.
-            var failed = await FailRunsAsync(
+            (recoveredRuns, recoveredSteps, terminatedInstances) = await FailRunsAsync(
                 db,
-                batch.Select(r => r.Id).ToList(),
+                stuckRunIds,
                 instanceIds,
                 stoppedNodeIds,
                 now,
                 _timeProvider.GetUtcNow().UtcDateTime,
                 cancellationToken);
-            recoveredRuns += failed.Runs;
-            recoveredSteps += failed.Steps;
-            terminatedInstances += failed.Instances;
         }
 
         // 2. Recover orphaned step runs whose parent run already reached a terminal state

@@ -156,6 +156,32 @@ public class InterruptedRunAlertTests : IDisposable
     }
 
     [Fact]
+    public async Task StartupRecoveryOfMoreRunsThanOneBatch_EndsEveryInstanceBeforeFailingAnyRun()
+    {
+        await using (var db = _fixture.CreateContext())
+        {
+            for (var i = 0; i < InterruptedRuns.BatchSize + 1; i++)
+            {
+                AddRun(db, WorkflowStatus.Runnable);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        int? stillRunnable = null;
+        var interceptor = new BeforeFirstTransactionInterceptor(async () =>
+        {
+            await using var db = _fixture.CreateContext();
+            stillRunnable = await db.WorkflowInstances.CountAsync(i => i.Status == (int)WorkflowStatus.Runnable);
+        });
+
+        await FailRunsAsync(FailurePath.StartupRecovery, interceptor);
+
+        stillRunnable.ShouldBe(0);
+        (await ReadQueuedRunIdsAsync()).Count.ShouldBe(InterruptedRuns.BatchSize + 1);
+    }
+
+    [Fact]
     public async Task MessageStoredBeforeTheOutboxRunsAndWhileItIsOverItsLimit_StillSendsOneAlert()
     {
         var runId = await SeedRunAsync();
