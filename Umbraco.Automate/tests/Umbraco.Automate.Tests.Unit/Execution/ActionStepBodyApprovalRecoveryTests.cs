@@ -96,7 +96,7 @@ public class ActionStepBodyApprovalRecoveryTests
 
         await CreateBody().RunAsync(context);
 
-        _runRepository.Verify(r => r.SaveAsync(It.IsAny<AutomationRun>(), It.IsAny<CancellationToken>()), Times.Never);
+        _runRepository.Verify(r => r.TryUpdateStatusAsync(It.IsAny<AutomationRun>(), It.IsAny<IReadOnlyCollection<AutomationRunStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

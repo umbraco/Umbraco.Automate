@@ -6,6 +6,7 @@ using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Security;
 using Umbraco.Cms.Core.Events;
 using WorkflowCore.Interface;
+using WorkflowCore.Models;
 
 namespace Umbraco.Automate.Tests.Unit.Runs;
 
@@ -18,6 +19,8 @@ public class AutomationRunServiceTests
         new ActionCollection(() => []),
         new ControlFlowCollection(() => []),
         NullLogger<RunDataSanitizer>.Instance);
+    private readonly Mock<IPersistenceProvider> _persistence = new();
+    private readonly List<StatusUpdate> _statusUpdates = [];
     private readonly AutomationRunService _service;
 
     public AutomationRunServiceTests()
@@ -25,6 +28,15 @@ public class AutomationRunServiceTests
         _eventAggregator
             .Setup(e => e.PublishAsync(It.IsAny<Umbraco.Automate.Core.Notifications.AutomationRunResumedNotification>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
+
+        _workflowHost.Setup(h => h.PersistenceStore).Returns(_persistence.Object);
+
+        // The run is changed further after it is saved, so what was saved is copied.
+        _runRepo
+            .Setup(r => r.TryUpdateStatusAsync(It.IsAny<AutomationRun>(), It.IsAny<IReadOnlyCollection<AutomationRunStatus>>(), It.IsAny<CancellationToken>()))
+            .Callback((AutomationRun run, IReadOnlyCollection<AutomationRunStatus> expected, CancellationToken _) =>
+                _statusUpdates.Add(new StatusUpdate(expected.First(), run.Status, run.Error)))
+            .ReturnsAsync(true);
 
         _service = new AutomationRunService(
             _runRepo.Object,
@@ -223,23 +235,35 @@ public class AutomationRunServiceTests
 
         result.ShouldBe(RunLifecycleResult.Success);
         _workflowHost.Verify(h => h.SuspendWorkflow("instance-1"), Times.Once);
-        run.Status.ShouldBe(AutomationRunStatus.Suspended);
-        _runRepo.Verify(r => r.SaveAsync(run, It.IsAny<CancellationToken>()), Times.Once);
+        ShouldHaveWritten(new StatusUpdate(AutomationRunStatus.Running, AutomationRunStatus.Suspended, null));
     }
 
     [Fact]
-    public async Task SuspendRun_RunEndedWhileTheEngineDeclined_ReturnsInvalidStateAndSavesNothing()
+    public async Task SuspendRun_ResumedStraightAfter_LeavesTheRunAlone()
+    {
+        GivenWorkflow(WorkflowStatus.Runnable);
+        _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BuildRun(AutomationRunStatus.Running));
+        _workflowHost.Setup(h => h.SuspendWorkflow("instance-1")).ReturnsAsync(true);
+
+        var result = await _service.SuspendRunAsync(Guid.NewGuid());
+
+        result.ShouldBe(RunLifecycleResult.Success);
+        ShouldHaveWritten();
+    }
+
+    [Fact]
+    public async Task SuspendRun_RunEndedWhileTheEngineDeclined_ReturnsInvalidState()
     {
         // The suspend call can itself take over an abandoned lease, which fails the run.
-        _runRepo.SetupSequence(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BuildRun(AutomationRunStatus.Running))
-            .ReturnsAsync(BuildRun(AutomationRunStatus.Failed));
+        GivenStatusChangedMeanwhile();
+        _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BuildRun(AutomationRunStatus.Running));
         _workflowHost.Setup(h => h.SuspendWorkflow("instance-1")).ReturnsAsync(false);
 
         var result = await _service.SuspendRunAsync(Guid.NewGuid());
 
         result.ShouldBe(RunLifecycleResult.InvalidState);
-        _runRepo.Verify(r => r.SaveAsync(It.IsAny<AutomationRun>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // --- Resume ---
@@ -259,6 +283,7 @@ public class AutomationRunServiceTests
     [Fact]
     public async Task ResumeRun_Suspended_ResumesAndUpdatesStatus()
     {
+        GivenWorkflow(WorkflowStatus.Suspended);
         var run = BuildRun(AutomationRunStatus.Suspended);
         _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(run);
         _workflowHost.Setup(h => h.ResumeWorkflow("instance-1")).ReturnsAsync(true);
@@ -273,6 +298,7 @@ public class AutomationRunServiceTests
     [Fact]
     public async Task ResumeRun_SuspendedByAnError_ClearsTheError()
     {
+        GivenWorkflow(WorkflowStatus.Suspended);
         var run = BuildRun(AutomationRunStatus.Suspended);
         run.Error = "The filter on the connection to 'next' (next) failed: boom";
         _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(run);
@@ -284,20 +310,104 @@ public class AutomationRunServiceTests
     }
 
     [Fact]
-    public async Task ResumeRun_WorkflowNotSuspended_ReturnsInvalidStateAndStaysSuspended()
+    public async Task ResumeRun_WorkflowNotSuspended_IsRefusedWithoutChangingTheRun()
     {
         // A run waiting for an approval is Suspended, but its workflow is still Runnable, so
         // WorkflowCore refuses to resume it — only the decision can.
+        GivenWorkflow(WorkflowStatus.Runnable);
         var run = BuildRun(AutomationRunStatus.Suspended);
+        _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(run);
+
+        var result = await _service.ResumeRunAsync(Guid.NewGuid());
+
+        result.ShouldBe(RunLifecycleResult.InvalidState);
+        run.Status.ShouldBe(AutomationRunStatus.Suspended);
+        _workflowHost.Verify(h => h.ResumeWorkflow(It.IsAny<string>()), Times.Never);
+        ShouldHaveWritten();
+    }
+
+    [Fact]
+    public async Task ResumeRun_MarksTheRunRunningBeforeResumingTheWorkflow()
+    {
+        GivenWorkflow(WorkflowStatus.Suspended);
+        var run = BuildRun(AutomationRunStatus.Suspended);
+        _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(run);
+        AutomationRunStatus? statusWhenResumed = null;
+        _workflowHost.Setup(h => h.ResumeWorkflow("instance-1"))
+            .Callback(() => statusWhenResumed = _statusUpdates.LastOrDefault()?.Status)
+            .ReturnsAsync(true);
+
+        await _service.ResumeRunAsync(Guid.NewGuid());
+
+        statusWhenResumed.ShouldBe(AutomationRunStatus.Running);
+    }
+
+    [Fact]
+    public async Task ResumeRun_NoLongerSuspended_IsRefusedWithoutResumingTheWorkflow()
+    {
+        GivenWorkflow(WorkflowStatus.Suspended);
+        GivenStatusChangedMeanwhile();
+        _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BuildRun(AutomationRunStatus.Suspended));
+
+        var result = await _service.ResumeRunAsync(Guid.NewGuid());
+
+        result.ShouldBe(RunLifecycleResult.InvalidState);
+        _workflowHost.Verify(h => h.ResumeWorkflow(It.IsAny<string>()), Times.Never);
+        ShouldHavePublishedResumed(Times.Never());
+    }
+
+    [Fact]
+    public async Task ResumeRun_EngineRefuses_PutsTheRunBackWithItsError()
+    {
+        GivenWorkflow(WorkflowStatus.Suspended);
+        var run = BuildRun(AutomationRunStatus.Suspended);
+        run.Error = "boom";
         _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(run);
         _workflowHost.Setup(h => h.ResumeWorkflow("instance-1")).ReturnsAsync(false);
 
         var result = await _service.ResumeRunAsync(Guid.NewGuid());
 
         result.ShouldBe(RunLifecycleResult.InvalidState);
-        run.Status.ShouldBe(AutomationRunStatus.Suspended);
-        _runRepo.Verify(r => r.SaveAsync(It.IsAny<AutomationRun>(), It.IsAny<CancellationToken>()), Times.Never);
+        ShouldHaveWritten(
+            new StatusUpdate(AutomationRunStatus.Suspended, AutomationRunStatus.Running, null),
+            new StatusUpdate(AutomationRunStatus.Running, AutomationRunStatus.Suspended, "boom"));
+        ShouldHavePublishedResumed(Times.Never());
     }
+
+    [Fact]
+    public async Task ResumeRun_EngineThrowsAndTheWorkflowCannotBeRead_PutsTheRunBackAndPassesTheErrorOn()
+    {
+        _persistence.SetupSequence(p => p.GetWorkflowInstance("instance-1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new WorkflowInstance { Status = WorkflowStatus.Suspended })
+            .ThrowsAsync(new InvalidOperationException("The database is gone."));
+        _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BuildRun(AutomationRunStatus.Suspended));
+        _workflowHost.Setup(h => h.ResumeWorkflow("instance-1")).ThrowsAsync(new TimeoutException());
+
+        await Should.ThrowAsync<TimeoutException>(() => _service.ResumeRunAsync(Guid.NewGuid()));
+
+        _statusUpdates.Last().Status.ShouldBe(AutomationRunStatus.Suspended);
+        ShouldHavePublishedResumed(Times.Never());
+    }
+
+    private void GivenWorkflow(WorkflowStatus status)
+        => _persistence.Setup(p => p.GetWorkflowInstance("instance-1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new WorkflowInstance { Status = status });
+
+    private void GivenStatusChangedMeanwhile()
+        => _runRepo
+            .Setup(r => r.TryUpdateStatusAsync(It.IsAny<AutomationRun>(), It.IsAny<IReadOnlyCollection<AutomationRunStatus>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+    private void ShouldHaveWritten(params StatusUpdate[] updates) => _statusUpdates.ShouldBe(updates);
+
+    private void ShouldHavePublishedResumed(Times times)
+        => _eventAggregator.Verify(
+            e => e.PublishAsync(It.IsAny<Umbraco.Automate.Core.Notifications.AutomationRunResumedNotification>(), It.IsAny<CancellationToken>()),
+            times);
+
+    private sealed record StatusUpdate(AutomationRunStatus Expected, AutomationRunStatus Status, string? Error);
 
     // --- Terminate ---
 
@@ -383,6 +493,28 @@ public class AutomationRunServiceTests
     }
 
     [Fact]
+    public async Task TerminateRun_RunEndedMeanwhile_ReturnsInvalidStateAndTouchesNothingElse()
+    {
+        GivenStatusChangedMeanwhile();
+        var run = BuildRun(AutomationRunStatus.Running);
+        run.StepRuns.Add(new StepRun
+        {
+            Id = Guid.NewGuid(),
+            RunId = run.Id,
+            StepId = Guid.NewGuid(),
+            ActionAlias = "Umbraco.Automate.RequestApproval",
+            Status = StepRunStatus.WaitingForInput,
+        });
+        _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(run);
+
+        var result = await _service.TerminateRunAsync(Guid.NewGuid());
+
+        result.ShouldBe(RunLifecycleResult.InvalidState);
+        _runRepo.Verify(r => r.UpdateStepRunAsync(It.IsAny<StepRun>(), It.IsAny<CancellationToken>()), Times.Never);
+        _workflowHost.Verify(h => h.TerminateWorkflow(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
     public async Task TerminateRun_WritesCancelledBeforeCallingWorkflowHost()
     {
         // If we called TerminateWorkflow first, RunFinalizer would observe the run as
@@ -394,9 +526,9 @@ public class AutomationRunServiceTests
 
         var callOrder = new List<string>();
         _runRepo
-            .Setup(r => r.SaveAsync(It.IsAny<AutomationRun>(), It.IsAny<CancellationToken>()))
-            .Callback<AutomationRun, CancellationToken>((r, _) => callOrder.Add($"save:{r.Status}"))
-            .ReturnsAsync(run);
+            .Setup(r => r.TryUpdateStatusAsync(It.IsAny<AutomationRun>(), It.IsAny<IReadOnlyCollection<AutomationRunStatus>>(), It.IsAny<CancellationToken>()))
+            .Callback((AutomationRun r, IReadOnlyCollection<AutomationRunStatus> _, CancellationToken _) => callOrder.Add($"save:{r.Status}"))
+            .ReturnsAsync(true);
         _workflowHost
             .Setup(h => h.TerminateWorkflow(It.IsAny<string>()))
             .Callback<string>(_ => callOrder.Add("terminate"))

@@ -44,6 +44,17 @@ internal interface IAutomationRunRepository
     Task<AutomationRun> SaveAsync(AutomationRun run, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Writes a run's status, error and completion time, but only while its stored status is still one
+    /// of <paramref name="expected"/>. The check and the write are one statement, so a copy of the run
+    /// read earlier cannot overwrite a status it reached since.
+    /// </summary>
+    /// <returns><c>false</c> when the stored status was another one, or the run is gone. Nothing is written then.</returns>
+    Task<bool> TryUpdateStatusAsync(
+        AutomationRun run,
+        IReadOnlyCollection<AutomationRunStatus> expected,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Sets the WorkflowCore instance ID for a run. Scoped update — writes only that
     /// column so it cannot clobber a concurrent <see cref="RunFinalizer"/> write that
     /// may have happened between <c>StartWorkflow</c> returning and this call.

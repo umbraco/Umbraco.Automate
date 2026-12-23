@@ -43,6 +43,7 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
     public TwoNodeTakeoverTests()
     {
         var first = Step(GatedStepAlias, "first");
+        first.ErrorBehavior = StepErrorBehavior.Suspend;
         var second = Step(FollowingStepAlias, "second");
 
         _automation = new AutomationBuilder()
@@ -159,6 +160,32 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
         var step = await db.StepRuns.SingleAsync();
         step.Status.ShouldBe((int)StepRunStatus.Completed);
         step.Error.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task NodeDiesAfterSuspendingTheWorkflow_TheRunCanBeResumedOnTheSurvivor()
+    {
+        var (b, a, _) = await StartRunOnBAsync();
+
+        // B suspends the workflow because its step failed, but never releases the lease.
+        b.Locks.Die();
+        b.Heartbeats.Die();
+        _probe.FailGatedStep = true;
+        _probe.OpenGate();
+        await WaitForAsync(
+            async db => (await db.AutomationRuns.SingleAsync()).Status == (int)AutomationRunStatus.Suspended,
+            "the run to be suspended");
+        await WaitForAsync(
+            async db => (await db.WorkflowLocks.SingleAsync(l => l.LockId == db.AutomationRuns.Single().WorkflowInstanceId))
+                .ExpiresUtc < DateTime.UtcNow,
+            "node B's lease to expire");
+
+        _probe.FailGatedStep = false;
+        var runId = (await a.Host.RunRepository.GetPagedByAutomationAsync(_automation.Id)).Items.Single().Id;
+        (await a.Host.CreateRunService().ResumeRunAsync(runId)).ShouldBe(RunLifecycleResult.Success);
+
+        await WaitForAsync(() => _probe.Executions.Count == 3, "node A to finish the run");
+        _probe.Executions.ShouldBe(["B:first", "A:first", "A:second"]);
     }
 
     /// <summary>Starts node B, has it start the run and waits in its first step, then starts node A.</summary>
@@ -281,6 +308,8 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
         private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _gatedEntries;
 
+        public volatile bool FailGatedStep;
+
         public IReadOnlyList<string> Executions => [.. _executions];
 
         public void Record(string node, string step) => _executions.Enqueue($"{node}:{step}");
@@ -361,7 +390,9 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
         {
             probe.Record(node, "first");
             await probe.WaitAtGateAsync();
-            return ActionResult.Success();
+            return probe.FailGatedStep
+                ? ActionResult.Failed(new InvalidOperationException("The step failed"), StepRunErrorCategory.Validation)
+                : ActionResult.Success();
         }
     }
 

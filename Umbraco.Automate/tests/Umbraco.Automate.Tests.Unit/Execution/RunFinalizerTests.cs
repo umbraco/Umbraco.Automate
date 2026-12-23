@@ -20,6 +20,8 @@ public class RunFinalizerTests
 
     public RunFinalizerTests()
     {
+        GivenStatusUpdateReturns(true);
+
         var meterFactory = new Mock<IMeterFactory>();
         meterFactory
             .Setup(f => f.Create(It.IsAny<MeterOptions>()))
@@ -94,7 +96,7 @@ public class RunFinalizerTests
 
         run.Status.ShouldBe(AutomationRunStatus.Suspended);
         run.CompletedUtc.ShouldBeNull();
-        _runRepo.Verify(r => r.SaveAsync(run, It.IsAny<CancellationToken>()), Times.Once);
+        _runRepo.Verify(r => r.TryUpdateStatusAsync(run, It.IsAny<IReadOnlyCollection<AutomationRunStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -105,7 +107,7 @@ public class RunFinalizerTests
 
         await _finalizer.TryFinalizeAsync(BuildWorkflow(WorkflowStatus.Suspended, Guid.NewGuid()), CancellationToken.None);
 
-        _runRepo.Verify(r => r.SaveAsync(It.IsAny<AutomationRun>(), It.IsAny<CancellationToken>()), Times.Never);
+        _runRepo.Verify(r => r.TryUpdateStatusAsync(It.IsAny<AutomationRun>(), It.IsAny<IReadOnlyCollection<AutomationRunStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -115,7 +117,7 @@ public class RunFinalizerTests
 
         await _finalizer.TryFinalizeAsync(BuildWorkflow(WorkflowStatus.Suspended, Guid.NewGuid()), CancellationToken.None);
 
-        _runRepo.Verify(r => r.SaveAsync(It.IsAny<AutomationRun>(), It.IsAny<CancellationToken>()), Times.Never);
+        _runRepo.Verify(r => r.TryUpdateStatusAsync(It.IsAny<AutomationRun>(), It.IsAny<IReadOnlyCollection<AutomationRunStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -240,9 +242,7 @@ public class RunFinalizerTests
     {
         // FinalizeTerminalAsync mutates stepRun.Status in memory for steps stuck in Running
         // (e.g. from retries that threw before the step status could be updated), then only
-        // calls _runRepository.SaveAsync(run, ...). SaveAsync does not cascade to StepRuns
-        // (see IAutomationRunRepository.SaveAsync's own doc comment and
-        // AutomationRunFactory.UpdateEntity, which only writes the run's own columns) — so
+        // updates the run itself. That does not cascade to StepRuns — so
         // without an explicit per-step persist call, this mutation is silently dropped.
         var run = BuildRun(AutomationRunStatus.Running);
         var stepRun = new StepRun
@@ -342,9 +342,28 @@ public class RunFinalizerTests
         await FinalizeAsync(WorkflowStatus.Suspended, FilterError("filter failed"));
 
         run.Error.ShouldBe("filter failed");
-        _runRepo.Verify(r => r.SaveAsync(run, It.IsAny<CancellationToken>()), Times.Once);
+        _runRepo.Verify(r => r.TryUpdateStatusAsync(run, It.IsAny<IReadOnlyCollection<AutomationRunStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
         ShouldHaveNotified(Times.Never());
     }
+
+    [Theory]
+    [InlineData(WorkflowStatus.Complete)]
+    [InlineData(WorkflowStatus.Terminated)]
+    [InlineData(WorkflowStatus.Suspended)]
+    public async Task RunTerminatedAfterItWasRead_IsNotReported(WorkflowStatus status)
+    {
+        GivenRun(AutomationRunStatus.Running);
+        GivenStatusUpdateReturns(false);
+
+        await FinalizeAsync(status);
+
+        ShouldHaveNotified(Times.Never());
+    }
+
+    private void GivenStatusUpdateReturns(bool updated)
+        => _runRepo
+            .Setup(r => r.TryUpdateStatusAsync(It.IsAny<AutomationRun>(), It.IsAny<IReadOnlyCollection<AutomationRunStatus>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(updated);
 
     private AutomationRun GivenRun(AutomationRunStatus status)
     {
@@ -383,6 +402,6 @@ public class RunFinalizerTests
 
         await _finalizer.TryFinalizeAsync(BuildWorkflow(WorkflowStatus.Complete, Guid.NewGuid()), CancellationToken.None);
 
-        _runRepo.Verify(r => r.SaveAsync(It.IsAny<AutomationRun>(), It.IsAny<CancellationToken>()), Times.Never);
+        _runRepo.Verify(r => r.TryUpdateStatusAsync(It.IsAny<AutomationRun>(), It.IsAny<IReadOnlyCollection<AutomationRunStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }
