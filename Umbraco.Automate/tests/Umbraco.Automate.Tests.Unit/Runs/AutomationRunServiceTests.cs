@@ -227,6 +227,21 @@ public class AutomationRunServiceTests
         _runRepo.Verify(r => r.SaveAsync(run, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task SuspendRun_RunEndedWhileTheEngineDeclined_ReturnsInvalidStateAndSavesNothing()
+    {
+        // The suspend call can itself take over an abandoned lease, which fails the run.
+        _runRepo.SetupSequence(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BuildRun(AutomationRunStatus.Running))
+            .ReturnsAsync(BuildRun(AutomationRunStatus.Failed));
+        _workflowHost.Setup(h => h.SuspendWorkflow("instance-1")).ReturnsAsync(false);
+
+        var result = await _service.SuspendRunAsync(Guid.NewGuid());
+
+        result.ShouldBe(RunLifecycleResult.InvalidState);
+        _runRepo.Verify(r => r.SaveAsync(It.IsAny<AutomationRun>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     // --- Resume ---
 
     [Fact]
