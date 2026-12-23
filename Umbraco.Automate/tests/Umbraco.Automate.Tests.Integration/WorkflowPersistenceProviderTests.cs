@@ -465,6 +465,110 @@ public class WorkflowPersistenceProviderTests : IDisposable
         CleanStoredWorkflowData().WorkflowInstances.ShouldBe(0);
     }
 
+    // WorkflowCore's poller passes local time. The July date makes a missing conversion show up on a
+    // machine that observes summer time; on a UTC build agent this passes either way.
+    [Theory]
+    [InlineData(-30, false)]
+    [InlineData(30, true)]
+    public async Task GetRunnableInstances_WithALocalTime_ComparesInUtc(int minutesFromDue, bool isDue)
+    {
+        var due = new DateTime(2026, 7, 7, 10, 0, 0, DateTimeKind.Utc);
+        var workflow = NewWorkflow();
+        workflow.NextExecution = due.Ticks;
+        await _provider.CreateNewWorkflow(workflow, CancellationToken.None);
+
+        var runnable = await _provider.GetRunnableInstances(due.AddMinutes(minutesFromDue).ToLocalTime(), CancellationToken.None);
+
+        runnable.Contains(workflow.Id).ShouldBe(isDue);
+    }
+
+    [Theory]
+    [InlineData(-30, false)]
+    [InlineData(30, true)]
+    public async Task GetRunnableEvents_WithALocalTime_ComparesInUtc(int minutesFromDue, bool isDue)
+    {
+        var due = new DateTime(2026, 7, 7, 10, 0, 0, DateTimeKind.Utc);
+        var id = await _provider.CreateEvent(
+            new Event { EventName = "myEvent", EventKey = "myKey", EventTime = due }, CancellationToken.None);
+
+        var runnable = await _provider.GetRunnableEvents(due.AddMinutes(minutesFromDue).ToLocalTime(), CancellationToken.None);
+
+        runnable.Contains(id).ShouldBe(isDue);
+    }
+
+    [Fact]
+    public async Task ScheduleCommand_RepeatedFutureCommand_KeepsOneRow()
+    {
+        var command = NewCommand(DateTime.UtcNow.AddHours(1));
+
+        await _provider.ScheduleCommand(command);
+        await _provider.ScheduleCommand(command);
+
+        CountScheduledCommands().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ScheduleCommand_LaterThanAPendingOne_IsSkipped()
+    {
+        await _provider.ScheduleCommand(NewCommand(DateTime.UtcNow.AddHours(1)));
+
+        await _provider.ScheduleCommand(NewCommand(DateTime.UtcNow.AddHours(2)));
+
+        CountScheduledCommands().ShouldBe(1);
+    }
+
+    // A due row is queued before it is deleted, so it can't stand in for a later wake-up.
+    [Fact]
+    public async Task ScheduleCommand_WhenTheExistingRowIsAlreadyDue_AddsTheFutureOne()
+    {
+        await _provider.ScheduleCommand(NewCommand(DateTime.UtcNow.AddMinutes(-1)));
+
+        await _provider.ScheduleCommand(NewCommand(DateTime.UtcNow.AddHours(1)));
+
+        CountScheduledCommands().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ScheduleCommand_EarlierThanAPendingOne_IsAdded()
+    {
+        await _provider.ScheduleCommand(NewCommand(DateTime.UtcNow.AddHours(2)));
+
+        await _provider.ScheduleCommand(NewCommand(DateTime.UtcNow.AddHours(1)));
+
+        CountScheduledCommands().ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData(ScheduledCommand.ProcessWorkflow, "other-item")]
+    [InlineData(ScheduledCommand.ProcessEvent, "item")]
+    public async Task ScheduleCommand_ForAnotherItemOrCommand_IsAdded(string commandName, string data)
+    {
+        var executeTime = DateTime.UtcNow.AddHours(1);
+        await _provider.ScheduleCommand(NewCommand(executeTime));
+
+        await _provider.ScheduleCommand(new ScheduledCommand
+        {
+            CommandName = commandName,
+            Data = data,
+            ExecuteTime = executeTime.Ticks,
+        });
+
+        CountScheduledCommands().ShouldBe(2);
+    }
+
+    private static ScheduledCommand NewCommand(DateTime executeTimeUtc) => new()
+    {
+        CommandName = ScheduledCommand.ProcessWorkflow,
+        Data = "item",
+        ExecuteTime = executeTimeUtc.Ticks,
+    };
+
+    private int CountScheduledCommands()
+    {
+        using var db = _fixture.CreateContext();
+        return db.ScheduledCommands.Count();
+    }
+
     private static WorkflowInstance NewWorkflow() => new()
     {
         Id = Guid.NewGuid().ToString(),
