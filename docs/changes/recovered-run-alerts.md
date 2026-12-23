@@ -43,7 +43,7 @@ recognised by their fixed error text. No column or migration is added.
 ## Tasks
 
 - [x] Leave runs failed by recovery out of the circuit breaker, on arrival and in its look-back
-- [ ] Queue a message with each run recovery fails, and publish the completed notification from it
+- [x] Queue a message with each run recovery fails, and publish the completed notification from it
 
 ## Out of scope
 
@@ -57,6 +57,12 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 - 23-12-2026: The circuit breaker doesn't count these failures (Rick)
 - 23-12-2026: The look-back leaves these runs out in GetRecentTerminalStatusesAsync itself, with no new parameter. Other callers of the public service method get the same answer; the breaker is the only one in this repo (change-build, task 1, agent)
+- 23-12-2026: Runs are failed one per statement, in ID order, instead of all at once. Slower for a large batch, but the only plain way to know which runs this server failed (change-build, task 2, agent)
+- 23-12-2026: Workflow instances are still ended in a statement of their own, before the transaction that fails the runs and stores the messages. In one transaction, a server joining meanwhile could still pick the instance up (change-build, task 2, agent)
+- 23-12-2026: Startup recovery now fails runs 500 at a time, as the hourly clean-up already did, so no transaction gets too large (change-build, task 2, agent)
+- 23-12-2026: The alert is sent by a server that may run automations, as for any failed run. If a server's engine didn't start, its alerts wait for a restart or another server (change-build, task 2, agent)
+- 23-12-2026: A listener that throws is logged and the message is not delivered again, so alerts already sent aren't repeated. An alert lost to such an error stays lost, as for other runs (change-build, task 2, agent)
+- 23-12-2026: The handler sends nothing when the run has another outcome by then, because a server that was thought dead but wasn't has already reported that outcome (change-build, task 2, agent)
 
 ## Follow-ups
 
@@ -67,3 +73,4 @@ Choices made during the build that this file left open. Dated, with who decided.
 ## Log
 
 - Task 1: `69e29e58`. New tests fail without the change and pass with it: 3 look-back tests on SQLite, 1 breaker test. Reviewer passed in one round
+- Task 2: `c7780c4e`. 89 related integration tests and 6 handler tests pass, and 19 fail without the queueing. Reviewer passed after two rounds. SQL Server LocalDB, with and without READ_COMMITTED_SNAPSHOT: three clean-ups at once over 1,500 runs queued one message each. Demo site killed mid-step and restarted: one failure email, automation still Healthy with the breaker set to trip on one failure, and a real script failure did disable its automation
