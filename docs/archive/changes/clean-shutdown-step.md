@@ -1,5 +1,7 @@
 # A clean shutdown no longer makes a step run twice
 
+> **Status:** Shipped in #815 into `v18/dev`. Three follow-ups still open and one filed (below); the v19 and v17 ports are to come.
+
 Branch `v18/feature/clean-shutdown-step`, cut from `v18/dev`. Source: tracker issue #800.
 
 ## Problem
@@ -87,11 +89,13 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 23-12-2026: Building the definition of another server's run stops as soon as shutdown begins. Loading
   that took longer than the 20 seconds would otherwise have the run marked as Failed, though none of its
   steps was running (change-build, after merging #812, agent)
+- 23-12-2026: The limit for runs with another branch waiting is accepted, #824 is about it. Carrying on a
+  run between two steps is agreed, also when its version is gone and it stays on Running, see #816 (Rick)
 
 ## Follow-ups
 
 - A step is repeated after a crash or a shutdown over 20 seconds if another branch of its run is
-  sleeping or waiting for approval
+  sleeping or waiting for approval: #824
 - An approval given in the moment a step starts to wait for it can still be missed at shutdown, if
   looking for it takes longer than 100 ms
 - If saving a workflow fails because of a database error, WorkflowCore still releases its lock, so the
