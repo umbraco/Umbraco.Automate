@@ -22,6 +22,10 @@ namespace Umbraco.Automate.Persistence.Runs;
 /// (see <see cref="WorkflowHostLifecycle"/>) rather than on <c>UmbracoApplicationStartedNotification</c>,
 /// by which point the engine may already have picked the instance up.
 /// </para>
+/// <para>
+/// A run whose last pass was saved and its lock released has no interrupted step to repeat, so it is
+/// left for the engine to carry on. A clean shutdown leaves the runs it was executing this way.
+/// </para>
 /// Skipped on <see cref="ServerRole.Subscriber"/> nodes — subscribers must not mark runs
 /// as failed that may still be executing elsewhere. Runs on all other roles including
 /// <see cref="ServerRole.Unknown"/> (role election may not have completed at startup), so the server
@@ -186,10 +190,13 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
 
         var unroutedEventRunIds = await ReadRunsWithUnroutedEventsAsync(db, cancellationToken);
 
+        var betweenPassesRunIds = await RunsBetweenPasses(db).ToListAsync(cancellationToken);
+
         return await db.AutomationRuns
             .Where(r => NonTerminalStatuses.Contains(r.Status)
                 && !durableRunIds.Contains(r.Id)
-                && !unroutedEventRunIds.Contains(r.Id))
+                && !unroutedEventRunIds.Contains(r.Id)
+                && !betweenPassesRunIds.Contains(r.Id))
             .Select(r => new StuckRun(r.Id, r.WorkflowInstanceId))
             .ToListAsync(cancellationToken);
     }

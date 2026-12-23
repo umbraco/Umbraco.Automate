@@ -37,15 +37,16 @@ stops its services one after another within one time limit (30 seconds by defaul
 
 | While shutting down | How |
 | --- | --- |
-| No new step starts | `ShutdownStepMiddleware` leaves the step's pointer as it was, to be run later |
+| No new step starts | `ShutdownStepMiddleware` leaves the step to be run later |
 | No new pass or poll starts | `WorkflowLockProvider` refuses new locks, as if another server held them |
 | No new work is taken from the outbox | `ExecutionNodeEligibility` says no, so messages stay for another server |
 | Starting servers leave this one's runs alone | The heartbeat goes on until the engine has stopped |
 
 **A step that takes longer** is cancelled. Its lock is expired instead of released, which is what a
-crash leaves behind, so the next server marks the run as Failed.
+crash leaves behind, so the next server marks the run as Failed. The exception for crashes holds here
+too, see Out of scope.
 
-**After a restart** a run is carried on if its workflow can run, its lock was released and none of its
+**After a restart** a run is carried on if its next pass is due, its lock was released and none of its
 steps was cut short.
 
 Waiting around the engine's executor instead would miss the save that follows it.
@@ -59,6 +60,9 @@ Waiting around the engine's executor instead would miss the save that follows it
 ## Out of scope
 
 - A setting for the 20 seconds.
+- Runs with one branch waiting for approval or sleeping while a step in another branch takes longer than
+  20 seconds. These resume after a crash, by a rule that #786 left alone, so they do here too, and the
+  step is repeated.
 - A host that is killed before the 20 seconds are over. The run then fails, as after a crash.
 
 ## Decisions
@@ -74,8 +78,18 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 23-12-2026: Suspending, resuming or terminating a run is refused by the engine during shutdown, as when
   another server is busy with it (change-build, plan, agent)
 
+- 23-12-2026: A lock that couldn't be released because of a database error is expired at shutdown. The
+  save just before it may have failed as well, so its run fails rather than repeats a step
+  (change-build, task 2, agent)
+- 23-12-2026: Runs with another branch waiting keep the rule for crashes. Changing it would also change
+  what happens after a crash, and #813 changes the same lines (change-build, task 2, agent)
+
 ## Follow-ups
 
+- A step is repeated after a crash or a shutdown over 20 seconds if another branch of its run is
+  sleeping or waiting for approval
+- An approval given in the moment a step starts to wait for it can still be missed at shutdown, if
+  looking for it takes longer than 100 ms
 - If saving a workflow fails because of a database error, WorkflowCore still releases its lock, so the
   step runs again
 - A run that was created but hadn't started its first step is still marked Failed after a restart with
