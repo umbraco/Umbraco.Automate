@@ -12,7 +12,8 @@ namespace Umbraco.Automate.Core.Runs;
 /// </summary>
 internal sealed class AutomationRunService : IAutomationRunService
 {
-    private static readonly AutomationRunStatus[] UnfinishedStatuses =
+    /// <summary>The statuses a run can still leave.</summary>
+    internal static readonly AutomationRunStatus[] UnfinishedStatuses =
         [AutomationRunStatus.Pending, AutomationRunStatus.Running, AutomationRunStatus.Suspended];
 
     private readonly IAutomationRunRepository _runRepository;
@@ -134,18 +135,24 @@ internal sealed class AutomationRunService : IAutomationRunService
             return RunLifecycleResult.NoWorkflowInstance;
         }
 
-        // When the engine suspends the workflow, RunFinalizer marks the run Suspended as the workflow is
-        // saved. Marking it again here could undo a resume that came straight after. When the engine
-        // refuses, the run may have ended meanwhile: the call itself can take over an abandoned lease,
-        // which fails the run.
-        if (!await _workflowHost.SuspendWorkflow(run.WorkflowInstanceId))
+        var workflowSuspended = await _workflowHost.SuspendWorkflow(run.WorkflowInstanceId);
+
+        // RunFinalizer marks the run Suspended as the workflow is saved, but only logs it when that
+        // fails, so it is marked here too. Not when the workflow runs again: then it was resumed already.
+        if (workflowSuspended && !await IsWorkflowSuspendedAsync(run.WorkflowInstanceId, cancellationToken))
         {
-            run.Status = AutomationRunStatus.Suspended;
-            if (!await _runRepository.TryUpdateStatusAsync(run, [AutomationRunStatus.Running], cancellationToken))
-            {
-                _logger.LogWarning("Cannot suspend run {RunId}: it ended while being suspended", runId);
-                return RunLifecycleResult.InvalidState;
-            }
+            return RunLifecycleResult.Success;
+        }
+
+        run.Status = AutomationRunStatus.Suspended;
+        var runUpdated = await _runRepository.TryUpdateStatusAsync(run, [AutomationRunStatus.Running], cancellationToken);
+
+        // The engine also refuses when the run ended meanwhile: the call itself can take over an
+        // abandoned lease, which fails the run.
+        if (!workflowSuspended && !runUpdated)
+        {
+            _logger.LogWarning("Cannot suspend run {RunId}: it ended while being suspended", runId);
+            return RunLifecycleResult.InvalidState;
         }
 
         _logger.LogInformation("Run {RunId} suspended via lifecycle API", runId);
@@ -237,7 +244,15 @@ internal sealed class AutomationRunService : IAutomationRunService
                 return true;
             }
 
-            await SuspendAgainAsync(run, suspendedError);
+            try
+            {
+                await SuspendAgainAsync(run, suspendedError);
+            }
+            catch (Exception suspendException)
+            {
+                _logger.LogError(suspendException, "Could not mark run {RunId} Suspended again", run.Id);
+            }
+
             throw;
         }
 
