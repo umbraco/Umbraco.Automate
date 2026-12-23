@@ -1,15 +1,16 @@
-import { css, html, customElement, state } from "@umbraco-cms/backoffice/external/lit";
+import { css, html, nothing, customElement, state } from "@umbraco-cms/backoffice/external/lit";
 import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import { UmbTextStyles } from "@umbraco-cms/backoffice/style";
 import { UMB_MODAL_MANAGER_CONTEXT, UMB_CONFIRM_MODAL } from "@umbraco-cms/backoffice/modal";
 import { UMB_NOTIFICATION_CONTEXT } from "@umbraco-cms/backoffice/notification";
-import type { Node, Edge, Viewport } from "@xyflow/react";
+import type { Node, Edge } from "@xyflow/react";
 import { UA_AUTOMATION_WORKSPACE_CONTEXT } from "../automation-workspace.context-token.js";
 import type { UaAutomationDetailModel } from "../../../types.js";
 import {
     modelToNodes,
     modelToEdges,
     getContinuationSourceHandle,
+    isOldLayout,
     getOutcomeDeclaringNodeIds,
     isActionNodeType,
     ANY_RESULT_HANDLE,
@@ -18,12 +19,7 @@ import {
     BODY_HANDLE,
     PARALLEL_ALIAS,
 } from "../canvas/utils/model-to-flow.js";
-import {
-    DEFAULT_NODE_HEIGHT,
-    DEFAULT_NODE_WIDTH,
-    NEW_NODE_GAP,
-    findFreePosition,
-} from "../canvas/utils/placement.js";
+import { moveClearOfOtherSteps, shiftDownstreamSteps } from "../canvas/utils/insert-placement.js";
 import { flowToSteps, flowToConnections, flowToCanvasState, flowToTrigger } from "../canvas/utils/flow-to-model.js";
 import type { CanvasState, CanvasChangeDetail, CatalogueLookupEntry, AddNodeRequestDetail, NodeSettingsOpenDetail, NodeDeleteRequestDetail, EdgeFilterOpenDetail } from "../canvas/types.js";
 import { UA_NODE_PICKER_MODAL } from "../../../../catalogue/modals/node-picker/node-picker-modal.token.js";
@@ -35,18 +31,9 @@ import { UaCatalogueRepository } from "../../../../catalogue/repository/catalogu
 import type {
     EditableModelSchemaModel,
     StepConfigurationModel,
-    StepConnectionModel,
 } from "../../../../api/types.gen.js";
 import { UA_EMPTY_GUID } from "../../../../core/index.js";
 import "../canvas/ua-automation-canvas.element.js";
-
-/**
- * Room reserved for a step spliced into an existing connection. Node heights are content-driven
- * and not known until React Flow measures the new node, so this is a generous estimate that covers
- * the tallest freshly-added node (a container or branching step with its bottom handles).
- */
-const INSERTED_NODE_HEIGHT = 140;
-const INSERTED_NODE_GAP = 60;
 
 @customElement("ua-automation-workflow-workspace-view")
 export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
@@ -73,13 +60,20 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
     private _edges: Edge[] = [];
 
     @state()
-    private _viewport?: Viewport;
+    private _viewport?: CanvasState["viewport"];
 
     @state()
     private _model?: UaAutomationDetailModel;
 
     @state()
     private _canvasReady = false;
+
+    /** Whether the canvas state as last loaded or saved (not the working copy) is an old layout. */
+    @state()
+    private _persistedOldLayout = false;
+
+    @state()
+    private _isNew = false;
 
     #boundEdgeFilterOpen = this.#onEdgeFilterOpen.bind(this);
 
@@ -94,6 +88,16 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         this.consumeContext(UA_AUTOMATION_WORKSPACE_CONTEXT, (context) => {
             if (!context) return;
             this.#workspaceContext = context;
+            // Keyed off the persisted data so the notice outlives Tidy up and goes only on save.
+            this.observe(context.persistedData, (persisted) => {
+                // The server stores no canvas state for an automation with nothing on it, so an empty
+                // one (a new automation, reopened) has nothing to tidy and is not an old layout.
+                const hasContent = !!persisted && (!!persisted.trigger || persisted.steps.length > 0);
+                this._persistedOldLayout = hasContent && isOldLayout(this.#parseCanvasState(persisted.canvasState));
+            });
+            this.observe(context.isNew, (isNew) => {
+                this._isNew = !!isNew;
+            });
             this.observe(context.data, (model) => {
                 if (!model) return;
                 this._model = model;
@@ -503,10 +507,14 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
                 connectionBinding: null,
                 settings: {},
                 inputMappings: {},
-                // From the "+" button, a connected-handle insert takes the existing target's slot
-                // (the target and everything below it shift down to make room). A drag dropped on
-                // the pane keeps the position the user chose.
-                position: (event.detail.autoPosition ? connectedInsert?.targetPosition : undefined) ?? event.detail.position,
+                // An insert into an existing connection (a line's Insert button, or "+" on a
+                // connected output) takes the existing target's slot; the target and everything
+                // after it shift along the flow to make room. A drag dropped on the pane keeps the
+                // position the user chose.
+                position:
+                    this.#targetSlot(event.detail.insertBetween)
+                    ?? (event.detail.autoPosition ? connectedInsert?.targetPosition : undefined)
+                    ?? event.detail.position,
                 errorBehavior: "Terminate" as const,
                 retryInterval: null,
                 maxRetries: null,
@@ -551,9 +559,9 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
                         },
                     ];
                 });
-                const shiftedSteps = this.#shiftDownstreamSteps(updatedSteps, updatedConnections, newStep, normalisedSource, targetStepId);
+                const shiftedSteps = shiftDownstreamSteps(updatedSteps, updatedConnections, newStep, normalisedSource, targetStepId);
                 this.#workspaceContext?.updateProperties({
-                    steps: this.#moveClearOfOtherSteps(shiftedSteps, newStepId),
+                    steps: moveClearOfOtherSteps(shiftedSteps, newStepId),
                     connections: updatedConnections,
                 });
             } else if (event.detail.connectFrom) {
@@ -592,6 +600,12 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         } catch {
             // Modal was dismissed
         }
+    }
+
+    /** The saved (logical) position of the step an edge insert lands in front of. */
+    #targetSlot(insertBetween: AddNodeRequestDetail["insertBetween"]): { x: number; y: number } | undefined {
+        const target = this._model?.steps.find((s) => s.id === insertBetween?.targetStepId);
+        return target ? { x: target.position.x, y: target.position.y } : undefined;
     }
 
     /** "Any result" is a display-only handle; the saved unnamed connection has a null handle. */
@@ -662,45 +676,6 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
     }
 
     /**
-     * Makes room for a step spliced into an existing connection. The new step is placed at the
-     * connection's midpoint, which is usually closer to the downstream step than a node is tall,
-     * so the downstream step and everything reachable from it move down together until it sits
-     * below the new step. Nodes upstream of the insert point never move.
-     */
-    #shiftDownstreamSteps(
-        steps: StepConfigurationModel[],
-        connections: StepConnectionModel[],
-        insertedStep: StepConfigurationModel,
-        upstreamStepId: string,
-        downstreamStepId: string,
-    ): StepConfigurationModel[] {
-        const downstreamStep = steps.find((s) => s.id === downstreamStepId);
-        if (!downstreamStep) return steps;
-
-        const requiredTop = insertedStep.position.y + INSERTED_NODE_HEIGHT + INSERTED_NODE_GAP;
-        const shift = requiredTop - downstreamStep.position.y;
-        if (shift <= 0) return steps;
-
-        // Walk from the downstream step. The inserted step and the step it was inserted after are
-        // excluded, so a cycle back up the graph cannot drag them (or anything above them) down.
-        const toShift = new Set<string>([downstreamStepId]);
-        const queue = [downstreamStepId];
-        for (let i = 0; i < queue.length; i++) {
-            for (const conn of connections) {
-                if (conn.sourceStepId !== queue[i]) continue;
-                const target = conn.targetStepId;
-                if (target === insertedStep.id || target === upstreamStepId || toShift.has(target)) continue;
-                toShift.add(target);
-                queue.push(target);
-            }
-        }
-
-        return steps.map((s) =>
-            toShift.has(s.id) ? { ...s, position: { ...s.position, y: s.position.y + shift } } : s,
-        );
-    }
-
-    /**
      * When "+" is clicked on an output that already carries a connection, returns that connection
      * as an insert point plus the current target's position. Returns undefined for a free output,
      * and for a Parallel body handle, which always adds a new branch alongside the existing ones.
@@ -718,40 +693,14 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         );
         if (!existing) return undefined;
 
-        const target = this._model.steps.find((s) => s.id === existing.targetStepId);
-        if (!target) return undefined;
-
-        return {
-            insertBetween: {
-                sourceStepId: connectFrom.sourceStepId,
-                sourceHandle,
-                targetStepId: existing.targetStepId,
-                targetHandle: existing.targetHandle ?? null,
-            },
-            targetPosition: { x: target.position.x, y: target.position.y },
+        const insertBetween = {
+            sourceStepId: connectFrom.sourceStepId,
+            sourceHandle,
+            targetStepId: existing.targetStepId,
+            targetHandle: existing.targetHandle ?? null,
         };
-    }
-
-    /**
-     * Nudges a spliced-in step sideways until it clears every other step. An edge insert lands at
-     * the connection's midpoint, which can sit on a sibling branch, and the downstream shift only
-     * moves steps below it. Saved positions carry no measured size, so default sizes are used.
-     */
-    #moveClearOfOtherSteps(steps: StepConfigurationModel[], stepId: string): StepConfigurationModel[] {
-        const step = steps.find((s) => s.id === stepId);
-        if (!step) return steps;
-
-        const obstacles = steps
-            .filter((s) => s.id !== stepId)
-            .map((s) => ({ x: s.position.x, y: s.position.y, width: DEFAULT_NODE_WIDTH, height: DEFAULT_NODE_HEIGHT }));
-        const position = findFreePosition(
-            step.position,
-            { width: DEFAULT_NODE_WIDTH, height: INSERTED_NODE_HEIGHT },
-            { x: DEFAULT_NODE_WIDTH + NEW_NODE_GAP, y: 0 },
-            obstacles,
-        );
-        if (position.x === step.position.x && position.y === step.position.y) return steps;
-        return steps.map((s) => (s.id === stepId ? { ...s, position } : s));
+        const targetPosition = this.#targetSlot(insertBetween);
+        return targetPosition ? { insertBetween, targetPosition } : undefined;
     }
 
     /**
@@ -805,9 +754,30 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
         }
     }
 
+    #onOldLayoutTidyUp() {
+        this.shadowRoot?.querySelector("ua-automation-canvas")?.tidyUp();
+    }
+
+    #renderOldLayoutNotice() {
+        if (!this._canvasReady || this._isNew || !this._persistedOldLayout) return nothing;
+        return html`
+            <div class="old-layout-notice" data-notice="old-layout">
+                <uui-icon name="icon-info"></uui-icon>
+                <span>${this.localize.term("uaCanvas_oldLayoutNotice")}</span>
+                <uui-button
+                    look="secondary"
+                    compact
+                    data-action="tidy-up"
+                    .label=${this.localize.term("uaCanvas_tidyUp")}
+                    @click=${this.#onOldLayoutTidyUp}></uui-button>
+            </div>
+        `;
+    }
+
     override render() {
         return html`
             <div id="canvas">
+                ${this.#renderOldLayoutNotice()}
                 ${this._canvasReady
                     ? html`<ua-automation-canvas
                           .nodes=${this._nodes}
@@ -836,6 +806,30 @@ export class UaAutomationWorkflowWorkspaceViewElement extends UmbLitElement {
             #canvas {
                 flex: 1;
                 min-height: 0;
+                position: relative;
+            }
+
+            .old-layout-notice {
+                position: absolute;
+                top: var(--uui-size-space-4);
+                left: 50%;
+                transform: translateX(-50%);
+                z-index: 5;
+                display: flex;
+                align-items: center;
+                gap: var(--uui-size-space-3);
+                padding-block: var(--uui-size-space-2);
+                padding-inline-start: var(--uui-size-space-4);
+                padding-inline-end: var(--uui-size-space-2);
+                background: var(--uui-color-surface);
+                border: 1px solid var(--uui-color-divider-standalone);
+                border-radius: var(--uui-border-radius);
+                box-shadow: var(--uui-shadow-depth-1);
+                white-space: nowrap;
+            }
+
+            .old-layout-notice > uui-icon {
+                color: var(--uui-color-text-alt);
             }
         `,
     ];

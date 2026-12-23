@@ -1,7 +1,9 @@
 import { memo, useCallback } from "react";
-import { Handle, Position, useReactFlow, type NodeProps } from "@xyflow/react";
+import { Handle, useReactFlow, type NodeProps } from "@xyflow/react";
 import type { ActionNodeData } from "../types.js";
-import AddActionButton from "./AddActionButton.js";
+import { startSide, useCanvasDirection } from "../direction-context.js";
+import { useLocalizeString } from "../localize-context.js";
+import NodeExitRows from "./NodeExitRows.js";
 import { BODY_HANDLE, DONE_HANDLE } from "../utils/model-to-flow.js";
 
 /**
@@ -16,6 +18,8 @@ import { BODY_HANDLE, DONE_HANDLE } from "../utils/model-to-flow.js";
 function ContainerNode({ data, id }: NodeProps) {
     const nodeData = data as ActionNodeData;
     const { deleteElements } = useReactFlow();
+    const direction = useCanvasDirection();
+    const localize = useLocalizeString();
 
     const dispatchSettingsOpen = useCallback(
         (target: HTMLElement) => {
@@ -55,7 +59,7 @@ function ContainerNode({ data, id }: NodeProps) {
 
     return (
         <div className="ua-node ua-node--container" onDoubleClick={onDoubleClick}>
-            <Handle type="target" position={Position.Top} />
+            <Handle type="target" position={startSide(direction)} />
             <div className="ua-node__header">
                 {nodeData.icon && (
                     <span className="ua-node__icon">
@@ -96,18 +100,13 @@ function ContainerNode({ data, id }: NodeProps) {
                     </code>
                 </div>
             </div>
-            <Handle type="source" position={Position.Bottom} id={BODY_HANDLE} style={{ left: "30%" }} />
-            <Handle type="source" position={Position.Bottom} id={DONE_HANDLE} style={{ left: "70%" }} />
-            <div className="ua-node__handle-labels">
-                <span className="ua-node__handle-label">Body</span>
-                <span className="ua-node__handle-label">Done</span>
-            </div>
-            {!nodeData.runStatus && (
-                <>
-                    <AddActionButton nodeId={id} sourceHandle={BODY_HANDLE} style={{ left: "30%" }} />
-                    <AddActionButton nodeId={id} sourceHandle={DONE_HANDLE} style={{ left: "70%" }} />
-                </>
-            )}
+            <NodeExitRows
+                nodeId={id}
+                rows={[
+                    { handleId: BODY_HANDLE, label: localize("#uaCanvas_exitBody"), showAdd: !nodeData.runStatus },
+                    { handleId: DONE_HANDLE, label: localize("#uaCanvas_exitDone"), showAdd: !nodeData.runStatus },
+                ]}
+            />
         </div>
     );
 }

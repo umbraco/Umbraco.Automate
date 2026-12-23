@@ -1,11 +1,15 @@
 import { memo, useCallback } from "react";
-import { Handle, Position, useReactFlow, type NodeProps } from "@xyflow/react";
+import { Handle, useReactFlow, type NodeProps } from "@xyflow/react";
 import type { ActionNodeData } from "../types.js";
-import AddActionButton from "./AddActionButton.js";
+import { startSide, useCanvasDirection } from "../direction-context.js";
+import { useLocalizeString } from "../localize-context.js";
+import NodeExitRows from "./NodeExitRows.js";
 
 function IfNode({ data, id }: NodeProps) {
     const nodeData = data as ActionNodeData;
     const { deleteElements } = useReactFlow();
+    const direction = useCanvasDirection();
+    const localize = useLocalizeString();
 
     const dispatchSettingsOpen = useCallback(
         (target: HTMLElement) => {
@@ -45,7 +49,7 @@ function IfNode({ data, id }: NodeProps) {
 
     return (
         <div className="ua-node ua-node--if" onDoubleClick={onDoubleClick}>
-            <Handle type="target" position={Position.Top} />
+            <Handle type="target" position={startSide(direction)} />
             <div className="ua-node__header">
                 {nodeData.icon && (
                     <span className="ua-node__icon">
@@ -81,18 +85,13 @@ function IfNode({ data, id }: NodeProps) {
                     </code>
                 )}
             </div>
-            <Handle type="source" position={Position.Bottom} id="true" style={{ left: '30%' }} />
-            <Handle type="source" position={Position.Bottom} id="false" style={{ left: '70%' }} />
-            <div className="ua-node__handle-labels">
-                <span className="ua-node__handle-label">True</span>
-                <span className="ua-node__handle-label">False</span>
-            </div>
-            {!nodeData.runStatus && (
-                <>
-                    <AddActionButton nodeId={id} sourceHandle="true" style={{ left: "30%" }} />
-                    <AddActionButton nodeId={id} sourceHandle="false" style={{ left: "70%" }} />
-                </>
-            )}
+            <NodeExitRows
+                nodeId={id}
+                rows={[
+                    { handleId: "true", label: localize("#uaRun_exitTrue"), showAdd: !nodeData.runStatus },
+                    { handleId: "false", label: localize("#uaRun_exitFalse"), showAdd: !nodeData.runStatus },
+                ]}
+            />
         </div>
     );
 }

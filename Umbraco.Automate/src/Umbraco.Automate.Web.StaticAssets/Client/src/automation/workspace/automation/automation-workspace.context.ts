@@ -22,7 +22,7 @@ import type { UaAutomationDetailModel } from "../../types.js";
 import { UA_EMPTY_GUID } from "../../../core/index.js";
 import { UaAutomationWorkspaceEditorElement } from "./automation-workspace-editor.element.js";
 import { AutomationsService } from "../../../api/sdk.gen.js";
-import { computeReachableFromTrigger } from "./canvas/utils/model-to-flow.js";
+import { computeReachableFromTrigger, withHorizontalLayout } from "./canvas/utils/model-to-flow.js";
 
 export class UaAutomationWorkspaceContext
     extends UmbEntityDetailWorkspaceContextBase<UaAutomationDetailModel>
@@ -123,7 +123,20 @@ export class UaAutomationWorkspaceContext
      */
     override async submit() {
         await this.#warnIfDisconnectedSteps();
+        this.#markLayoutHorizontal();
         return super.submit();
+    }
+
+    /**
+     * Every save from the left-to-right canvas carries its layout marker, even when nothing on the
+     * canvas changed, so an old top-to-bottom automation stops being offered Tidy up once saved.
+     */
+    #markLayoutHorizontal() {
+        const data = this.getData();
+        if (!data) return;
+
+        const canvasState = withHorizontalLayout(data.canvasState);
+        if (canvasState) this._data.updateCurrent({ canvasState });
     }
 
     /**

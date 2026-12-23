@@ -28,7 +28,7 @@ export class UaRunCanvasViewElement extends UmbLitElement {
     private _edges: Edge[] = [];
 
     @state()
-    private _viewport?: { x: number; y: number; zoom: number };
+    private _viewport?: CanvasState["viewport"];
 
     @state()
     private _run?: UaRunDetailModel;

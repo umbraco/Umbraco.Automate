@@ -163,6 +163,10 @@ export default {
         urlLoadFailed: "Could not load the webhook URL.",
     },
     uaCanvas: {
+        exitBody: "Body",
+        exitDone: "Done",
+        tidyUp: "Tidy up",
+        oldLayoutNotice: "This automation is laid out top to bottom.",
         nodeDeleteConfirm: (label: string) =>
             `Are you sure you want to delete "${label}"?`,
     },

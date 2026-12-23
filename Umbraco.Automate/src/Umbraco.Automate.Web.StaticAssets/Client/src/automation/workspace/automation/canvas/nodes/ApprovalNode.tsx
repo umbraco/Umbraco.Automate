@@ -1,7 +1,9 @@
 import { memo, useCallback } from "react";
-import { Handle, Position, useReactFlow, type NodeProps } from "@xyflow/react";
+import { Handle, useReactFlow, type NodeProps } from "@xyflow/react";
 import type { ActionNodeData } from "../types.js";
-import AddActionButton from "./AddActionButton.js";
+import { startSide, useCanvasDirection } from "../direction-context.js";
+import { useLocalizeString } from "../localize-context.js";
+import NodeExitRows from "./NodeExitRows.js";
 import { APPROVED_OUTCOME, REJECTED_OUTCOME } from "../utils/model-to-flow.js";
 
 /**
@@ -12,6 +14,8 @@ import { APPROVED_OUTCOME, REJECTED_OUTCOME } from "../utils/model-to-flow.js";
 function ApprovalNode({ data, id }: NodeProps) {
     const nodeData = data as ActionNodeData;
     const { deleteElements } = useReactFlow();
+    const direction = useCanvasDirection();
+    const localize = useLocalizeString();
 
     const dispatchSettingsOpen = useCallback(
         (target: HTMLElement) => {
@@ -51,7 +55,7 @@ function ApprovalNode({ data, id }: NodeProps) {
 
     return (
         <div className="ua-node ua-node--approval" onDoubleClick={onDoubleClick}>
-            <Handle type="target" position={Position.Top} />
+            <Handle type="target" position={startSide(direction)} />
             <div className="ua-node__header">
                 {nodeData.icon && (
                     <span className="ua-node__icon">
@@ -87,18 +91,13 @@ function ApprovalNode({ data, id }: NodeProps) {
                     </code>
                 )}
             </div>
-            <Handle type="source" position={Position.Bottom} id={APPROVED_OUTCOME} style={{ left: "30%" }} />
-            <Handle type="source" position={Position.Bottom} id={REJECTED_OUTCOME} style={{ left: "70%" }} />
-            <div className="ua-node__handle-labels">
-                <span className="ua-node__handle-label">Approved</span>
-                <span className="ua-node__handle-label">Rejected</span>
-            </div>
-            {!nodeData.runStatus && (
-                <>
-                    <AddActionButton nodeId={id} sourceHandle={APPROVED_OUTCOME} style={{ left: "30%" }} />
-                    <AddActionButton nodeId={id} sourceHandle={REJECTED_OUTCOME} style={{ left: "70%" }} />
-                </>
-            )}
+            <NodeExitRows
+                nodeId={id}
+                rows={[
+                    { handleId: APPROVED_OUTCOME, label: localize("#uaRun_exitApproved"), showAdd: !nodeData.runStatus },
+                    { handleId: REJECTED_OUTCOME, label: localize("#uaRun_exitRejected"), showAdd: !nodeData.runStatus },
+                ]}
+            />
         </div>
     );
 }

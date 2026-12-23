@@ -17,8 +17,17 @@ export interface Rect extends Point {
 /** Fallbacks for nodes React Flow has not measured yet (within the node min/max width in canvas.styles.css). */
 export const DEFAULT_NODE_WIDTH = 240;
 export const DEFAULT_NODE_HEIGHT = 100;
+/** Width a freshly added step renders at: the node max-width in canvas.styles.css (a new step has no measured size yet). */
+export const NEW_NODE_WIDTH = 280;
+/** Height of a node about to be added and not yet rendered, measured from a rendered Delay/action node (114 px). */
+export const NEW_NODE_HEIGHT = 114;
 export const NEW_NODE_GAP = 40;
 const MAX_PLACEMENT_ATTEMPTS = 50;
+
+/** Canvas y of the centre of an exit row, given its source handle's bounds (relative to the node's top). */
+export function exitRowCentreY(handle: { y: number; height: number }): number {
+    return handle.y + handle.height / 2;
+}
 
 export function overlaps(a: Rect, b: Rect): boolean {
     return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;

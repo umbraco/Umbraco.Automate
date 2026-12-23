@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import {
     ReactFlow,
     Background,
     Controls,
+    ControlButton,
     MiniMap,
     useNodesState,
     useEdgesState,
@@ -14,12 +15,24 @@ import {
     type ReactFlowInstance,
     type ColorMode,
     type Connection,
+    type FitViewOptions,
 } from "@xyflow/react";
 import { LocalizeContext, type LocalizeString } from "./localize-context.js";
+import { CanvasReadOnlyContext } from "./read-only-context.js";
+import { CanvasDirectionContext } from "./direction-context.js";
 import { nodeTypes } from "./nodes/node-types.js";
 import AutomationEdge from "./edges/AutomationEdge.js";
-import type { CanvasChangeDetail, AddNodeRequestDetail, ActionNodeData } from "./types.js";
-import { ANY_RESULT_HANDLE, BODY_HANDLE, PARALLEL_ALIAS } from "./utils/model-to-flow.js";
+import type { CanvasChangeDetail, AddNodeRequestDetail, ActionNodeData, CanvasDirection } from "./types.js";
+import { ANY_RESULT_HANDLE, BODY_HANDLE, PARALLEL_ALIAS, toFlowNodes } from "./utils/model-to-flow.js";
+import { toLogicalNodes } from "./utils/flow-to-model.js";
+import { toFlowPosition, toLogicalPosition } from "./utils/logical-space.js";
+import { layoutAutomation, type LayoutNodeSize } from "./utils/layout.js";
+import { exitRowCentreY } from "./utils/placement.js";
+
+// In right to left a node's position is its right (inline-start) edge, as it is its left edge in
+// left to right, so a node keeps the same logical position in both.
+const LTR_NODE_ORIGIN: [number, number] = [0, 0];
+const RTL_NODE_ORIGIN: [number, number] = [1, 0];
 
 const defaultLocalize: LocalizeString = (value) => value;
 
@@ -32,12 +45,28 @@ const defaultEdgeOptions = {
     animated: true,
 };
 
+// The bottom padding keeps the MiniMap (150 px tall plus its 15 px margin) clear of the fitted nodes,
+// in both directions: it sits in a bottom corner either way.
+const FIT_VIEW_OPTIONS: FitViewOptions = { padding: { x: "15%", top: "15%", bottom: "180px" }, maxZoom: 0.85 };
+
+/** What the host element can ask of a mounted canvas. */
+export interface AutomationCanvasHandle {
+    /** Arranges the nodes left to right (an ordinary unsaved change). Does nothing when read-only. */
+    tidyUp: () => void;
+}
+
+/** A saved viewport remembers the direction it was saved in; a missing one predates right to left. */
+type SavedViewport = Viewport & { direction?: CanvasDirection };
+
 interface AutomationCanvasProps {
+    /** Nodes at their saved (logical) positions; the canvas converts them for its direction. */
     nodes: Node[];
     edges: Edge[];
-    viewport?: Viewport;
+    viewport?: SavedViewport;
     colorMode?: ColorMode;
     readOnly?: boolean;
+    /** Reading direction from the user's language; defaults to left-to-right. */
+    direction?: CanvasDirection;
     /** Backoffice localization for node labels; defaults to showing text untranslated. */
     localize?: LocalizeString;
     onCanvasChange?: (detail: CanvasChangeDetail) => void;
@@ -45,26 +74,27 @@ interface AutomationCanvasProps {
     onDeleteRequest?: (nodes: Node[]) => Promise<boolean>;
 }
 
-export default function AutomationCanvas({
+const AutomationCanvas = forwardRef<AutomationCanvasHandle, AutomationCanvasProps>(function AutomationCanvas({
     nodes: externalNodes,
     edges: externalEdges,
     viewport,
     colorMode = "light",
     readOnly = false,
+    direction = "ltr",
     localize,
     onCanvasChange,
     onAddNodeRequest,
     onDeleteRequest,
-}: AutomationCanvasProps) {
-    const [nodes, setNodes, onNodesChange] = useNodesState(externalNodes);
+}, ref) {
+    const [nodes, setNodes, onNodesChange] = useNodesState(toFlowNodes(externalNodes, direction));
     const [edges, setEdges, onEdgesChange] = useEdgesState(externalEdges);
     const rfInstance = useRef<ReactFlowInstance | null>(null);
 
     // Sync external prop changes into internal state.
     // This handles new nodes/edges added from outside React (e.g. modal picker).
     useEffect(() => {
-        setNodes(externalNodes);
-    }, [externalNodes, setNodes]);
+        setNodes(toFlowNodes(externalNodes, direction));
+    }, [externalNodes, direction, setNodes]);
 
     useEffect(() => {
         setEdges(externalEdges);
@@ -74,9 +104,13 @@ export default function AutomationCanvas({
         (updatedNodes: Node[], updatedEdges: Edge[]) => {
             if (!onCanvasChange || !rfInstance.current) return;
             const vp = rfInstance.current.getViewport();
-            onCanvasChange({ nodes: updatedNodes, edges: updatedEdges, viewport: vp });
+            onCanvasChange({
+                nodes: toLogicalNodes(updatedNodes, direction),
+                edges: updatedEdges,
+                viewport: { ...vp, direction },
+            });
         },
-        [onCanvasChange],
+        [onCanvasChange, direction],
     );
 
     const handleNodesChange: typeof onNodesChange = useCallback(
@@ -247,7 +281,10 @@ export default function AutomationCanvas({
             const clientX = "changedTouches" in event ? event.changedTouches[0].clientX : (event as MouseEvent).clientX;
             const clientY = "changedTouches" in event ? event.changedTouches[0].clientY : (event as MouseEvent).clientY;
 
-            const position = rfInstance.current.screenToFlowPosition({ x: clientX, y: clientY });
+            const position = toLogicalPosition(
+                rfInstance.current.screenToFlowPosition({ x: clientX, y: clientY }),
+                direction,
+            );
             const { nodeId, handleId } = connectStartRef.current;
             connectStartRef.current = null;
 
@@ -256,7 +293,7 @@ export default function AutomationCanvas({
                 connectFrom: { sourceStepId: nodeId, sourceHandle: handleId },
             });
         },
-        [onAddNodeRequest],
+        [onAddNodeRequest, direction],
     );
 
     const onInit = useCallback((instance: ReactFlowInstance) => {
@@ -272,14 +309,64 @@ export default function AutomationCanvas({
             if (!onCanvasChange || !event) return;
             setNodes((currentNodes) => {
                 setEdges((currentEdges) => {
-                    onCanvasChange({ nodes: currentNodes, edges: currentEdges, viewport: vp });
+                    onCanvasChange({
+                        nodes: toLogicalNodes(currentNodes, direction),
+                        edges: currentEdges,
+                        viewport: { ...vp, direction },
+                    });
                     return currentEdges;
                 });
                 return currentNodes;
             });
         },
-        [onCanvasChange, setNodes, setEdges],
+        [onCanvasChange, direction, setNodes, setEdges],
     );
+
+    // Tidy up: measure every node and exit row, lay the automation out in logical space, set the
+    // nodes, then fit the view. The change is emitted once the view has fitted (see the effect
+    // below), so the saved viewport matches the tidied nodes.
+    const pendingTidyEmit = useRef(false);
+
+    const tidyUp = useCallback(() => {
+        const instance = rfInstance.current;
+        if (readOnly || !instance) return;
+
+        const current = nodesRef.current;
+        const sizes = new Map<string, LayoutNodeSize>();
+        for (const node of current) {
+            const internal = instance.getInternalNode(node.id);
+            // An unmeasured node gets no entry, so the layout falls back to its default size.
+            const { width, height } = internal?.measured ?? {};
+            if (!internal || width === undefined || height === undefined) continue;
+            // Handle bounds are relative to the node's top, in canvas units. The centre of an exit
+            // row's handle is the centre of its row.
+            const exitY: Record<string, number> = {};
+            for (const handle of internal.internals.handleBounds?.source ?? []) {
+                if (handle.id) exitY[handle.id] = exitRowCentreY(handle);
+            }
+            sizes.set(node.id, { width, height, exitY });
+        }
+
+        const positions = layoutAutomation(current, edgesRef.current, sizes);
+        pendingTidyEmit.current = true;
+        setNodes(
+            current.map((node) => {
+                const position = positions.get(node.id);
+                return position ? { ...node, position: toFlowPosition(position, direction) } : node;
+            }),
+        );
+    }, [readOnly, direction, setNodes]);
+
+    useImperativeHandle(ref, () => ({ tidyUp }), [tidyUp]);
+
+    // Runs after the tidied positions have reached React Flow's store.
+    useEffect(() => {
+        if (!pendingTidyEmit.current) return;
+        pendingTidyEmit.current = false;
+        const instance = rfInstance.current;
+        if (!instance) return;
+        void instance.fitView(FIT_VIEW_OPTIONS).then(() => emitChange(nodesRef.current, edgesRef.current));
+    }, [nodes, emitChange]);
 
     const handleBeforeDelete = useCallback(
         async ({ nodes: nodesToDelete }: { nodes: Node[]; edges: Edge[] }) => {
@@ -295,13 +382,13 @@ export default function AutomationCanvas({
             if (event.detail !== 2) return;
             const bounds = (event.target as HTMLElement).closest(".react-flow")?.getBoundingClientRect();
             if (!bounds) return;
-            const position = rfInstance.current.screenToFlowPosition({
-                x: event.clientX,
-                y: event.clientY,
-            });
+            const position = toLogicalPosition(
+                rfInstance.current.screenToFlowPosition({ x: event.clientX, y: event.clientY }),
+                direction,
+            );
             onAddNodeRequest({ position });
         },
-        [onAddNodeRequest],
+        [onAddNodeRequest, direction],
     );
 
     // Route placeholder-node clicks to the workflow view via a custom event so the user
@@ -319,9 +406,15 @@ export default function AutomationCanvas({
         [],
     );
 
+    // A viewport saved in the other direction frames the wrong side of the flow, so fit the view.
+    const restoredViewport = viewport && (viewport.direction ?? "ltr") === direction ? viewport : undefined;
+
     return (
+        <CanvasDirectionContext.Provider value={direction}>
+        <CanvasReadOnlyContext.Provider value={readOnly}>
         <LocalizeContext.Provider value={localize ?? defaultLocalize}>
         <ReactFlow
+            className={direction === "rtl" ? "ua-canvas--rtl" : undefined}
             nodes={nodes}
             edges={edges}
             onNodesChange={readOnly ? undefined : handleNodesChange}
@@ -338,9 +431,10 @@ export default function AutomationCanvas({
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             defaultEdgeOptions={defaultEdgeOptions}
-            defaultViewport={viewport}
-            fitView={!viewport}
-            fitViewOptions={{ padding: 0.3, maxZoom: 0.85 }}
+            defaultViewport={restoredViewport}
+            fitView={!restoredViewport}
+            nodeOrigin={direction === "rtl" ? RTL_NODE_ORIGIN : LTR_NODE_ORIGIN}
+            fitViewOptions={FIT_VIEW_OPTIONS}
             colorMode={colorMode}
             deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
             nodesConnectable={!readOnly}
@@ -349,8 +443,20 @@ export default function AutomationCanvas({
             proOptions={{ hideAttribution: true }}
         >
             <Background />
-            <Controls />
+            <Controls position={direction === "rtl" ? "bottom-right" : "bottom-left"}>
+                {!readOnly && (
+                    <ControlButton
+                        data-action="tidy-up"
+                        title={(localize ?? defaultLocalize)("#uaCanvas_tidyUp")}
+                        aria-label={(localize ?? defaultLocalize)("#uaCanvas_tidyUp")}
+                        onClick={tidyUp}
+                    >
+                        <uui-icon name="icon-wand"></uui-icon>
+                    </ControlButton>
+                )}
+            </Controls>
             <MiniMap
+                position={direction === "rtl" ? "bottom-left" : "bottom-right"}
                 nodeColor={(node) => {
                     switch (node.type) {
                         case "trigger": return "#6366f1";
@@ -365,5 +471,9 @@ export default function AutomationCanvas({
             />
         </ReactFlow>
         </LocalizeContext.Provider>
+        </CanvasReadOnlyContext.Provider>
+        </CanvasDirectionContext.Provider>
     );
-}
+});
+
+export default AutomationCanvas;

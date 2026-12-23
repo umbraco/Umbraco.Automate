@@ -1,11 +1,13 @@
 import { memo, useCallback, useMemo } from "react";
-import { Handle, Position, useReactFlow, type NodeProps } from "@xyflow/react";
+import { Handle, useReactFlow, type NodeProps } from "@xyflow/react";
 import type { ActionNodeData } from "../types.js";
-import AddActionButton from "./AddActionButton.js";
+import { startSide, useCanvasDirection } from "../direction-context.js";
+import NodeExitRows from "./NodeExitRows.js";
 
 function SwitchNode({ data, id }: NodeProps) {
     const nodeData = data as ActionNodeData;
     const { deleteElements } = useReactFlow();
+    const direction = useCanvasDirection();
 
     const dispatchSettingsOpen = useCallback(
         (target: HTMLElement) => {
@@ -44,16 +46,20 @@ function SwitchNode({ data, id }: NodeProps) {
     );
 
     // Outcomes stack vertically (cases first, then the default branch) so the node stays
-    // a fixed, legible width regardless of case count — it grows downward instead of
-    // sideways. Each outcome gets its own source handle on the right edge.
-    const outcomes = useMemo(
-        () => [...(nodeData.cases ?? []), "default"],
-        [nodeData.cases],
+    // a fixed, legible width regardless of case count — it grows downward instead of sideways.
+    const rows = useMemo(
+        () =>
+            [...(nodeData.cases ?? []), "default"].map((outcome) => ({
+                handleId: outcome,
+                label: outcome,
+                showAdd: !nodeData.runStatus,
+            })),
+        [nodeData.cases, nodeData.runStatus],
     );
 
     return (
         <div className="ua-node ua-node--switch" onDoubleClick={onDoubleClick}>
-            <Handle type="target" position={Position.Top} />
+            <Handle type="target" position={startSide(direction)} />
             <div className="ua-node__header">
                 {nodeData.icon && (
                     <span className="ua-node__icon">
@@ -89,23 +95,7 @@ function SwitchNode({ data, id }: NodeProps) {
                     </code>
                 )}
             </div>
-            <div className="ua-node__switch-cases">
-                {outcomes.map((outcome) => (
-                    <div key={outcome} className="ua-node__switch-case">
-                        <span className="ua-node__switch-case-label" title={outcome}>
-                            {outcome}
-                        </span>
-                        <Handle type="source" position={Position.Right} id={outcome} />
-                        {!nodeData.runStatus && (
-                            <AddActionButton
-                                nodeId={id}
-                                sourceHandle={outcome}
-                                className="ua-node__add-action--right"
-                            />
-                        )}
-                    </div>
-                ))}
-            </div>
+            <NodeExitRows nodeId={id} rows={rows} />
         </div>
     );
 }

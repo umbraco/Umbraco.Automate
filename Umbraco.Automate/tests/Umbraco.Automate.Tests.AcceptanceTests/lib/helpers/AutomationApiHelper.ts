@@ -16,6 +16,9 @@ export type CreateAutomationOptions = {
   /** e.g. `{ channels: [{ channelAlias: 'umbracoAutomate.webhook', settings: {…}, isEnabled: true, notifyOn: 'Failed' }] }`.
    * Left out of the body when not given, so the server applies its own default. */
   notificationSettings?: { channels: unknown[] };
+  /** The canvas's saved state, an opaque JSON string (see `horizontalCanvasState`). Left out of the
+   * body when not given, which is an automation with no layout marker; `''` is sent as given. */
+  canvasState?: string;
 };
 
 /* The run lifecycle endpoints under `runs/{id}/…`, as the run detail modal's footer calls them. */
@@ -88,7 +91,8 @@ export class AutomationApiHelper {
       trigger: options.trigger ?? null,
       steps: options.steps ?? [],
       connections: options.connections ?? [],
-      notificationSettings: options.notificationSettings
+      notificationSettings: options.notificationSettings,
+      canvasState: options.canvasState
     });
     await ensureOk(response, `Creating automation "${name}"`);
 

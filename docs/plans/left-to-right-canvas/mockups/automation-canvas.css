@@ -1,0 +1,374 @@
+/*
+ * Automation canvas (the automation editor's Design view), drawn for mockups.
+ *
+ * Copied from, at commit 99075d4e (v18/dev; the canvas folder is identical on v19/dev):
+ *   Umbraco.Automate/src/Umbraco.Automate.Web.StaticAssets/Client/src/automation/workspace/automation/canvas/canvas.styles.css
+ *   node_modules/@xyflow/react/dist/style.css (React Flow 12.11.1 defaults: panels, controls, minimap, edges, handles)
+ *
+ * Nodes are positioned and lines drawn by automation-canvas.js from data-x / data-y and data-from / data-to.
+ */
+
+/* ---------- Surface: the canvas fills the workspace view ---------- */
+
+.ua-canvas { /* mockup-ok: React Flow .react-flow container + Background dots (gap 20, size 1, #91919a) */
+	position: relative;
+	height: 100%;
+	min-height: 0;
+	overflow: hidden;
+	background-image: radial-gradient(circle, #91919a 1px, transparent 1px);
+	background-size: 20px 20px;
+}
+
+.ua-canvas__viewport { /* mockup-ok: React Flow .react-flow__viewport (transform-origin 0 0) */
+	position: absolute;
+	inset: 0;
+	transform-origin: 0 0;
+}
+
+[dir='rtl'] .ua-canvas__viewport { /* mockup-ok: mirrors the viewport for a right-to-left mockup */
+	transform-origin: 100% 0;
+}
+
+.ua-canvas__edges { /* mockup-ok: React Flow .react-flow__edges SVG layer */
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+	pointer-events: none;
+}
+
+.ua-canvas__edges path { /* mockup-ok: React Flow .react-flow__edge-path + .animated (stroke #b1b1b7, width 1, dasharray 5) */
+	fill: none;
+	stroke: #b1b1b7;
+	stroke-width: 1;
+	stroke-dasharray: 5;
+}
+
+.ua-canvas .ua-node { /* mockup-ok: React Flow .react-flow__node (absolutely positioned) */
+	position: absolute;
+}
+
+/* React Flow handle (.react-flow__handle) with canvas.styles.css's override. */
+.ua-handle { /* mockup-ok: React Flow (@xyflow/react) style.css .react-flow__handle + canvas.styles.css handle override */
+	position: absolute;
+	width: 10px;
+	height: 10px;
+	box-sizing: border-box;
+	border-radius: 100%;
+	border: 2px solid var(--uui-color-surface, #fff);
+	background: var(--uui-color-border, #c4c4c4);
+	z-index: 1;
+}
+
+.ua-handle--top { /* mockup-ok: React Flow (@xyflow/react) .react-flow__handle-top */
+	top: 0;
+	left: 50%;
+	transform: translate(-50%, -50%);
+}
+
+.ua-handle--bottom { /* mockup-ok: React Flow (@xyflow/react) .react-flow__handle-bottom */
+	bottom: 0;
+	left: 50%;
+	transform: translate(-50%, 50%);
+}
+
+.ua-handle--start { /* mockup-ok: React Flow (@xyflow/react) .react-flow__handle-left, on the inline-start side */
+	inset-inline-start: 0;
+	top: 50%;
+	transform: translate(-50%, -50%);
+}
+
+.ua-handle--end { /* mockup-ok: React Flow (@xyflow/react) .react-flow__handle-right, on the inline-end side */
+	inset-inline-end: 0;
+	top: 50%;
+	transform: translate(50%, -50%);
+}
+
+[dir='rtl'] .ua-handle--start { /* mockup-ok: mirror of .ua-handle--start */
+	transform: translate(50%, -50%);
+}
+
+[dir='rtl'] .ua-handle--end { /* mockup-ok: mirror of .ua-handle--end */
+	transform: translate(-50%, -50%);
+}
+
+/* ---------- Panels: Controls bottom-left, MiniMap bottom-right ---------- */
+
+.react-flow__panel { /* mockup-ok: React Flow (@xyflow/react) style.css .react-flow__panel */
+	position: absolute;
+	z-index: 5;
+	margin: 15px;
+}
+
+.react-flow__panel.bottom { /* mockup-ok: React Flow (@xyflow/react) style.css */
+	bottom: 0;
+}
+
+.react-flow__panel.left { /* mockup-ok: React Flow (@xyflow/react) style.css */
+	left: 0;
+}
+
+.react-flow__panel.right { /* mockup-ok: React Flow (@xyflow/react) style.css */
+	right: 0;
+}
+
+.react-flow__controls { /* mockup-ok: React Flow (@xyflow/react) style.css .react-flow__controls */
+	display: flex;
+	flex-direction: column;
+	box-shadow: 0 0 2px 1px rgba(0, 0, 0, 0.08);
+}
+
+.react-flow__controls-button { /* mockup-ok: React Flow (@xyflow/react) style.css .react-flow__controls-button (light defaults) */
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	height: 26px;
+	width: 26px;
+	padding: 4px;
+	box-sizing: content-box;
+	border: none;
+	background: #fefefe;
+	border-bottom: 1px solid #eee;
+	color: inherit;
+	cursor: pointer;
+}
+
+.react-flow__controls-button svg { /* mockup-ok: React Flow (@xyflow/react) style.css */
+	width: 100%;
+	max-width: 12px;
+	max-height: 12px;
+	fill: currentColor;
+}
+
+.react-flow__controls-button uui-icon { /* mockup-ok: a uui-icon in a ControlButton, sized like React Flow's own 12px svg icons */
+	font-size: 12px;
+}
+
+.react-flow__minimap { /* mockup-ok: React Flow (@xyflow/react) .react-flow__minimap (200x150) + canvas.styles.css minimap frame */
+	width: 200px;
+	height: 150px;
+	background: var(--uui-color-surface, #fff);
+	border: 1px solid var(--uui-color-divider-standalone, #e9e9eb);
+	border-radius: var(--uui-border-radius, 3px);
+	box-shadow: var(--uui-shadow-depth-1, 0 1px 3px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.24));
+	overflow: hidden;
+}
+
+.react-flow__minimap svg { /* mockup-ok: React Flow minimap draws one svg filling the panel */
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+.react-flow__minimap rect { /* mockup-ok: minimap node colour from AutomationCanvas.tsx nodeColor */
+	fill: #3b82f6;
+}
+
+.react-flow__minimap rect.trigger { /* mockup-ok: AutomationCanvas.tsx nodeColor trigger */
+	fill: #6366f1;
+}
+
+.react-flow__minimap rect.switch { /* mockup-ok: AutomationCanvas.tsx nodeColor switch */
+	fill: #8b5cf6;
+}
+
+.react-flow__minimap rect.if { /* mockup-ok: AutomationCanvas.tsx nodeColor if */
+	fill: #f59e0b;
+}
+
+.react-flow__minimap rect.approval { /* mockup-ok: AutomationCanvas.tsx nodeColor approval */
+	fill: #0ea5e9;
+}
+
+.react-flow__minimap path.mask { /* mockup-ok: canvas.styles.css light-mode minimap mask rgba(0,0,0,.08) */
+	fill: rgba(0, 0, 0, 0.08);
+	fill-rule: evenodd;
+	stroke: var(--uui-color-border, #c4c4c4);
+}
+
+/* ---------- Nodes (canvas.styles.css) ---------- */
+
+.ua-node { /* mockup-ok: canvas.styles.css .ua-node */
+	position: relative;
+	background: var(--uui-color-surface, #fff);
+	border: 1px solid var(--uui-color-divider-standalone, #e9e9eb);
+	border-radius: 6px;
+	min-width: 220px;
+	max-width: 280px;
+	box-shadow: var(--uui-shadow-depth-1, 0 1px 3px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.24));
+	font-family: var(--uui-font-family, inherit);
+	font-size: var(--uui-type-small-size, 13px);
+	box-sizing: border-box;
+}
+
+.ua-node::before { /* mockup-ok: canvas.styles.css .ua-node::before (type stripe), as a logical inset so it mirrors */
+	content: '';
+	position: absolute;
+	top: -1px;
+	inset-inline-start: -1px;
+	bottom: -1px;
+	width: 4px;
+	background: var(--ua-node-stripe, var(--uui-color-text-alt, #6b7280));
+	border-start-start-radius: 6px;
+	border-end-start-radius: 6px;
+}
+
+.ua-node__header { /* mockup-ok: canvas.styles.css .ua-node__header */
+	display: flex;
+	align-items: center;
+	gap: var(--uui-size-space-4, 12px);
+	padding: var(--uui-size-space-3, 9px) var(--uui-size-space-4, 12px);
+	padding-inline-start: calc(var(--uui-size-space-4, 12px) + 4px);
+	border-bottom: 1px solid var(--uui-color-divider-standalone, #e9e9eb);
+}
+
+.ua-node__header:only-child { /* mockup-ok: canvas.styles.css header with no body has no divider */
+	border-bottom: none;
+}
+
+.ua-node__title { /* mockup-ok: canvas.styles.css .ua-node__title */
+	display: flex;
+	flex-direction: column;
+	gap: var(--uui-size-space-1, 3px);
+	flex: 1;
+	min-width: 0;
+}
+
+.ua-node__kind-tag { /* mockup-ok: canvas.styles.css .ua-node__kind-tag */
+	align-self: flex-start;
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	font-size: 10px;
+	font-weight: 700;
+}
+
+.ua-node__icon { /* mockup-ok: canvas.styles.css .ua-node__icon */
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	flex-shrink: 0;
+	color: var(--ua-node-stripe, var(--uui-color-text-alt, #6b7280));
+}
+
+.ua-node__icon uui-icon { /* mockup-ok: canvas.styles.css */
+	font-size: 18px;
+}
+
+.ua-node__type { /* mockup-ok: canvas.styles.css .ua-node__type */
+	flex: 1;
+	font-size: var(--uui-type-default-size, 14px);
+	font-weight: 700;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.ua-node__body { /* mockup-ok: canvas.styles.css .ua-node__body */
+	padding: var(--uui-size-space-3, 9px) var(--uui-size-space-4, 12px);
+	padding-inline-start: calc(var(--uui-size-space-4, 12px) + 4px);
+	display: flex;
+	flex-direction: column;
+	gap: var(--uui-size-space-1, 3px);
+}
+
+.ua-node__chips { /* mockup-ok: canvas.styles.css .ua-node__chips */
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--uui-size-space-1, 3px);
+	min-width: 0;
+}
+
+.ua-node__chip,
+.ua-node__step-alias { /* mockup-ok: canvas.styles.css .ua-node__chip */
+	font-family: var(--uui-font-monospace, monospace);
+	font-size: 11px;
+	color: var(--uui-color-text-alt, #6b7280);
+	background: var(--uui-color-surface-alt, rgba(0, 0, 0, 0.04));
+	padding: 1px var(--uui-size-space-2, 6px);
+	border-radius: var(--uui-border-radius, 3px);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 100%;
+}
+
+.ua-node__step-alias { /* mockup-ok: canvas.styles.css */
+	align-self: flex-start;
+}
+
+.ua-node__chip--id { /* mockup-ok: canvas.styles.css */
+	opacity: 0.7;
+}
+
+/* Bottom-pair handle labels (If, Approval, containers) */
+.ua-node__handle-labels { /* mockup-ok: canvas.styles.css .ua-node__handle-labels */
+	display: flex;
+	justify-content: space-around;
+	padding: var(--uui-size-space-1, 3px) var(--uui-size-space-3, 9px) var(--uui-size-space-2, 6px);
+	font-size: 10px;
+	color: var(--uui-color-text-alt, #6b7280);
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+}
+
+.ua-node__handle-label { /* mockup-ok: canvas.styles.css */
+	text-align: center;
+	flex: 1;
+}
+
+/* Exit rows: Switch cases and outcome exits */
+.ua-node__switch-cases { /* mockup-ok: canvas.styles.css .ua-node__switch-cases */
+	display: flex;
+	flex-direction: column;
+}
+
+.ua-node__switch-case { /* mockup-ok: canvas.styles.css .ua-node__switch-case */
+	position: relative;
+	display: flex;
+	align-items: center;
+	min-height: 32px;
+	box-sizing: border-box;
+	padding: var(--uui-size-space-2, 6px) var(--uui-size-space-4, 12px);
+	padding-inline-start: calc(var(--uui-size-space-4, 12px) + 4px);
+	border-top: 1px solid var(--uui-color-divider-standalone, #e9e9eb);
+}
+
+.ua-node__switch-case-label { /* mockup-ok: canvas.styles.css .ua-node__switch-case-label */
+	flex: 1;
+	min-width: 0;
+	padding-inline-end: var(--uui-size-space-2, 6px);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: var(--uui-size-4, 12px);
+	color: var(--uui-color-text-alt, #6b7280);
+}
+
+/* Edge label */
+.ua-edge__label { /* mockup-ok: canvas.styles.css .ua-edge__label, positioned like EdgeLabelRenderer */
+	position: absolute;
+	transform: translate(-50%, -50%);
+	font-size: 11px;
+	color: var(--uui-color-text-alt, #6b7280);
+	white-space: nowrap;
+}
+
+/* Node type stripe colours */
+.ua-node--trigger { --ua-node-stripe: #6366f1; } /* mockup-ok: canvas.styles.css */
+.ua-node--action { --ua-node-stripe: #3b82f6; } /* mockup-ok: canvas.styles.css */
+.ua-node--if { --ua-node-stripe: #f59e0b; } /* mockup-ok: canvas.styles.css */
+.ua-node--switch { --ua-node-stripe: #8b5cf6; } /* mockup-ok: canvas.styles.css */
+.ua-node--approval { --ua-node-stripe: #0ea5e9; } /* mockup-ok: canvas.styles.css */
+.ua-node--container { --ua-node-stripe: #14b8a6; } /* mockup-ok: canvas.styles.css */
+
+/* Bottom-pair handles: If true/false, Approval approved/rejected, container body/done (style={{ left: "30%" }} / "70%" in the nodes) */
+.ua-handle--bottom.ua-handle--at-30 { /* mockup-ok: IfNode.tsx / ApprovalNode.tsx / ContainerNode.tsx left: 30% */
+	left: 30%;
+}
+
+.ua-handle--bottom.ua-handle--at-70 { /* mockup-ok: IfNode.tsx / ApprovalNode.tsx / ContainerNode.tsx left: 70% */
+	left: 70%;
+}

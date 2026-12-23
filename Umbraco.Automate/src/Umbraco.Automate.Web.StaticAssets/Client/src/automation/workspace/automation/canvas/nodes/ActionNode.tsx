@@ -1,12 +1,14 @@
 import { memo, useCallback } from "react";
-import { Handle, Position, useReactFlow, type NodeProps } from "@xyflow/react";
+import { Handle, useReactFlow, type NodeProps } from "@xyflow/react";
 import type { ActionNodeData } from "../types.js";
+import { endSide, startSide, useCanvasDirection } from "../direction-context.js";
 import ActionOutcomeExits from "./ActionOutcomeExits.js";
 import AddActionButton from "./AddActionButton.js";
 
 function ActionNode({ data, id }: NodeProps) {
     const nodeData = data as ActionNodeData;
     const { deleteElements } = useReactFlow();
+    const direction = useCanvasDirection();
 
     const dispatchSettingsOpen = useCallback(
         (target: HTMLElement) => {
@@ -50,7 +52,7 @@ function ActionNode({ data, id }: NodeProps) {
 
     return (
         <div className="ua-node ua-node--action" onDoubleClick={onDoubleClick}>
-            <Handle type="target" position={Position.Top} />
+            <Handle type="target" position={startSide(direction)} />
             <div className="ua-node__header">
                 {nodeData.icon && (
                     <span className="ua-node__icon">
@@ -97,7 +99,7 @@ function ActionNode({ data, id }: NodeProps) {
                 <ActionOutcomeExits nodeId={id} nodeData={nodeData} />
             ) : (
                 <>
-                    <Handle type="source" position={Position.Bottom} />
+                    <Handle type="source" position={endSide(direction)} />
                     {!nodeData.runStatus && <AddActionButton nodeId={id} />}
                 </>
             )}

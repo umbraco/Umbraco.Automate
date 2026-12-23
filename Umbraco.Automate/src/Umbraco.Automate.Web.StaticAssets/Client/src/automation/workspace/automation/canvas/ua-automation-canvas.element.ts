@@ -1,10 +1,10 @@
 import { css, html, customElement, property, state } from "@umbraco-cms/backoffice/external/lit";
 import { UmbLitElement } from "@umbraco-cms/backoffice/lit-element";
 import { createRoot, type Root } from "react-dom/client";
-import { createElement } from "react";
+import { createElement, createRef } from "react";
 import type { Node, Edge, Viewport, ColorMode } from "@xyflow/react";
-import AutomationCanvas from "./AutomationCanvas.js";
-import type { CanvasChangeDetail, AddNodeRequestDetail, NodeDeleteRequestDetail } from "./types.js";
+import AutomationCanvas, { type AutomationCanvasHandle } from "./AutomationCanvas.js";
+import type { CanvasDirection, CanvasChangeDetail, AddNodeRequestDetail, NodeDeleteRequestDetail } from "./types.js";
 import { UMB_THEME_CONTEXT } from "@umbraco-cms/backoffice/themes";
 import { UMB_MODAL_MANAGER_CONTEXT } from "@umbraco-cms/backoffice/modal";
 
@@ -21,7 +21,7 @@ export class UaAutomationCanvasElement extends UmbLitElement {
     edges: Edge[] = [];
 
     @property({ type: Object })
-    viewport?: Viewport;
+    viewport?: Viewport & { direction?: CanvasDirection };
 
     @property({ type: Boolean, attribute: "read-only" })
     readOnly = false;
@@ -39,6 +39,13 @@ export class UaAutomationCanvasElement extends UmbLitElement {
 
     #createLocalizeString() {
         return (value: string) => this.localize.string(value);
+    }
+
+    #canvasHandle = createRef<AutomationCanvasHandle>();
+
+    /** Arranges the automation left to right, as the Tidy up control does. A no-op when read-only. */
+    tidyUp() {
+        this.#canvasHandle.current?.tidyUp();
     }
 
     #root: Root | null = null;
@@ -129,16 +136,23 @@ export class UaAutomationCanvasElement extends UmbLitElement {
         this._mounted = false;
     }
 
+    // `dir()` reads the element's own `dir` attribute, then the document's (the user's language).
+    #getDirection(): CanvasDirection {
+        return this.localize.dir() === "rtl" ? "rtl" : "ltr";
+    }
+
     #renderReact() {
         if (!this.#root) return;
 
         this.#root.render(
             createElement(AutomationCanvas, {
+                ref: this.#canvasHandle,
                 nodes: this.nodes,
                 edges: this.edges,
                 viewport: this.viewport,
                 colorMode: this._colorMode,
                 readOnly: this.readOnly,
+                direction: this.#getDirection(),
                 localize: this.#localizeString,
                 onCanvasChange: this.#onCanvasChange,
                 onAddNodeRequest: this.#onAddNodeRequest,

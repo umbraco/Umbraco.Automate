@@ -116,7 +116,7 @@ test.describe('Step picker', () => {
     await umbracoAutomateUi.automate.waitForCanvas();
 
     // Act: open the step picker and wait for the catalogue.
-    await umbracoAutomateUi.automate.addActionButton(AutomateUiHelper.triggerNodeId).click({ force: true });
+    await umbracoAutomateUi.automate.clickAddAction(AutomateUiHelper.triggerNodeId);
     await expect(umbracoAutomateUi.automate.pickerItem(expected[0])).toBeVisible();
 
     // Assert: Library comes after Content and right before Media, and holds exactly the six actions.
@@ -143,7 +143,7 @@ test.describe('Step picker', () => {
     const expected = await elementActionNames(umbracoAutomateApi);
     await umbracoAutomateUi.goToUrl(umbracoAutomateUi.automate.automationEditUrl(id));
     await umbracoAutomateUi.automate.waitForCanvas();
-    await umbracoAutomateUi.automate.addActionButton(AutomateUiHelper.triggerNodeId).click({ force: true });
+    await umbracoAutomateUi.automate.clickAddAction(AutomateUiHelper.triggerNodeId);
 
     // Act
     await umbracoAutomateUi.automate.searchPicker('element');

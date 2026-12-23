@@ -1,11 +1,13 @@
 import { memo, useCallback } from "react";
-import { Handle, Position, useReactFlow, type NodeProps } from "@xyflow/react";
+import { Handle, useReactFlow, type NodeProps } from "@xyflow/react";
 import type { TriggerNodeData } from "../types.js";
+import { endSide, useCanvasDirection } from "../direction-context.js";
 import AddActionButton from "./AddActionButton.js";
 
 function TriggerNode({ data, id }: NodeProps) {
     const nodeData = data as TriggerNodeData;
     const { deleteElements } = useReactFlow();
+    const direction = useCanvasDirection();
 
     const dispatchSettingsOpen = useCallback(
         (target: HTMLElement) => {
@@ -81,7 +83,7 @@ function TriggerNode({ data, id }: NodeProps) {
                     </div>
                 )}
             </div>
-            <Handle type="source" position={Position.Bottom} />
+            <Handle type="source" position={endSide(direction)} />
             {!nodeData.runStatus && <AddActionButton nodeId={id} />}
         </div>
     );

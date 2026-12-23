@@ -4,8 +4,16 @@ import type {
     StepConfigurationModel,
     StepConnectionModel,
 } from "../../../../../api/types.gen.js";
-import type { CanvasState, TriggerNodeData, ActionNodeData } from "../types.js";
+import type { CanvasDirection, CanvasState, TriggerNodeData, ActionNodeData } from "../types.js";
+import { toLogicalPosition } from "./logical-space.js";
+import { HORIZONTAL_LAYOUT } from "./layout-marker.js";
 import { ANY_RESULT_HANDLE, TRIGGER_NODE_ID } from "./model-to-flow.js";
+
+/** The inverse of `toFlowNodes`: React Flow positions back to the saved (logical) ones. */
+export function toLogicalNodes(nodes: readonly Node[], direction: CanvasDirection): Node[] {
+    if (direction === "ltr") return nodes as Node[];
+    return nodes.map((node) => ({ ...node, position: toLogicalPosition(node.position, direction) }));
+}
 
 export function flowToTrigger(
     nodes: Node[],
@@ -70,11 +78,12 @@ export function flowToConnections(edges: Edge[]): StepConnectionModel[] {
 
 export function flowToCanvasState(
     nodes: Node[],
-    viewport: { x: number; y: number; zoom: number },
+    viewport: { x: number; y: number; zoom: number; direction: CanvasDirection },
     fallbackTriggerPosition?: { x: number; y: number },
 ): CanvasState {
     const triggerNode = nodes.find((n) => n.id === TRIGGER_NODE_ID);
     return {
+        layout: HORIZONTAL_LAYOUT,
         viewport,
         triggerPosition: triggerNode
             ? { x: triggerNode.position.x, y: triggerNode.position.y }

@@ -1,9 +1,9 @@
 import { memo, useEffect, useMemo } from "react";
-import { Handle, Position, useStore, useUpdateNodeInternals } from "@xyflow/react";
+import { useStore, useUpdateNodeInternals } from "@xyflow/react";
 import type { ActionNodeData } from "../types.js";
 import { useLocalizeString } from "../localize-context.js";
 import { buildOutcomeExits, parseConnectedExits } from "../utils/outcome-exits.js";
-import AddActionButton from "./AddActionButton.js";
+import NodeExitRows, { type NodeExitRow } from "./NodeExitRows.js";
 
 interface ActionOutcomeExitsProps {
     nodeId: string;
@@ -13,7 +13,7 @@ interface ActionOutcomeExitsProps {
 const NO_OUTCOMES: NonNullable<ActionNodeData["outcomes"]> = [];
 
 /**
- * The right-edge exits of an action that declares outcomes. Reads which lines currently leave the
+ * The end-edge exits of an action that declares outcomes. Reads which lines currently leave the
  * node straight from the React Flow store; the selector returns a string so the node only
  * re-renders when its own set of connected handles changes, not on every edge or viewport update.
  */
@@ -49,6 +49,21 @@ function ActionOutcomeExits({ nodeId, nodeData }: ActionOutcomeExitsProps) {
 
     const showAdd = !nodeData.runStatus;
 
+    const rows = exits.map((exit): NodeExitRow => {
+        const text =
+            exit.kind === "missing"
+                ? `${localize("#uaOutcomeExits_missing")}: ${exit.label}`
+                : localize(exit.label);
+        const label = exit.isDefault ? `${text} ${localize("#uaOutcomeExits_default")}` : text;
+        return {
+            handleId: exit.handleId,
+            label,
+            title: exit.tooltip ? localize(exit.tooltip) : label,
+            missing: exit.kind === "missing",
+            showAdd: showAdd && exit.kind === "declared",
+        };
+    });
+
     return (
         <>
             {hasBothPathsConflict && (
@@ -57,37 +72,7 @@ function ActionOutcomeExits({ nodeId, nodeData }: ActionOutcomeExitsProps) {
                     <span>{localize("#uaOutcomeExits_bothPathsWarning")}</span>
                 </div>
             )}
-            <div className="ua-node__switch-cases">
-                {exits.map((exit) => {
-                    const text =
-                        exit.kind === "missing"
-                            ? `${localize("#uaOutcomeExits_missing")}: ${exit.label}`
-                            : localize(exit.label);
-                    const label = exit.isDefault ? `${text} ${localize("#uaOutcomeExits_default")}` : text;
-                    const rowClass =
-                        exit.kind === "missing"
-                            ? "ua-node__switch-case ua-node__switch-case--missing"
-                            : "ua-node__switch-case";
-                    return (
-                        <div key={exit.handleId} className={rowClass}>
-                            <span
-                                className="ua-node__switch-case-label"
-                                title={exit.tooltip ? localize(exit.tooltip) : label}
-                            >
-                                {label}
-                            </span>
-                            <Handle type="source" position={Position.Right} id={exit.handleId} />
-                            {showAdd && (exit.kind === "declared") && (
-                                <AddActionButton
-                                    nodeId={nodeId}
-                                    sourceHandle={exit.handleId}
-                                    className="ua-node__add-action--right"
-                                />
-                            )}
-                        </div>
-                    );
-                })}
-            </div>
+            <NodeExitRows nodeId={nodeId} rows={rows} />
         </>
     );
 }
