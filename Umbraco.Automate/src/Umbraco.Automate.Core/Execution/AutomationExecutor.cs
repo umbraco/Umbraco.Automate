@@ -255,19 +255,21 @@ internal sealed class AutomationExecutor : IAutomationExecutor
         }
 
         string instanceId;
+        var queued = true;
         try
         {
             instanceId = await _workflowHost.StartWorkflow(workflowId, workflowData);
         }
-        catch (OutboxBackpressureException ex)
+        catch (WorkflowNotQueuedException ex)
         {
             // WorkflowCore saves the workflow before it queues it, and its poller queues a saved
-            // workflow again, so the run still goes ahead.
+            // workflow again, so the run still goes ahead and needs its instance ID stored.
+            instanceId = ex.WorkflowInstanceId;
+            queued = false;
             _logger.LogWarning(
                 ex,
                 "Workflow {WorkflowId} for run {RunId} could not be queued, so it starts once the outbox has room again",
                 workflowId, run.Id);
-            return;
         }
 
         // Scoped update so lifecycle operations (suspend / resume / terminate) can
@@ -278,7 +280,7 @@ internal sealed class AutomationExecutor : IAutomationExecutor
         run.WorkflowInstanceId = instanceId;
         try
         {
-            // The workflow is running, so a shutdown or an aborted request must not lose the link.
+            // The workflow is saved, so a shutdown or an aborted request must not lose the link.
             await _runRepository.SetWorkflowInstanceIdAsync(run.Id, instanceId, CancellationToken.None);
         }
         catch (Exception ex)
@@ -287,6 +289,11 @@ internal sealed class AutomationExecutor : IAutomationExecutor
                 ex,
                 "Started workflow instance {InstanceId} for run {RunId}, but could not store the instance ID on the run",
                 instanceId, run.Id);
+            return;
+        }
+
+        if (!queued)
+        {
             return;
         }
 
