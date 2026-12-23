@@ -42,7 +42,7 @@ recognised by their fixed error text. No column or migration is added.
 
 ## Tasks
 
-- [ ] Leave runs failed by recovery out of the circuit breaker, on arrival and in its look-back
+- [x] Leave runs failed by recovery out of the circuit breaker, on arrival and in its look-back
 - [ ] Queue a message with each run recovery fails, and publish the completed notification from it
 
 ## Out of scope
@@ -56,6 +56,7 @@ recognised by their fixed error text. No column or migration is added.
 Choices made during the build that this file left open. Dated, with who decided.
 
 - 23-12-2026: The circuit breaker doesn't count these failures (Rick)
+- 23-12-2026: The look-back leaves these runs out in GetRecentTerminalStatusesAsync itself, with no new parameter. Other callers of the public service method get the same answer; the breaker is the only one in this repo (change-build, task 1, agent)
 
 ## Follow-ups
 
@@ -63,3 +64,4 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 ## Log
 
+- Task 1: `69e29e58`. New tests fail without the change and pass with it: 3 look-back tests on SQLite, 1 breaker test. Reviewer passed in one round
