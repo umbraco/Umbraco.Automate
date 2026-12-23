@@ -12,7 +12,8 @@ namespace Umbraco.Automate.Persistence.Runs;
 /// <summary>
 /// On application startup, marks any automation runs left in <see cref="AutomationRunStatus.Running"/>
 /// or <see cref="AutomationRunStatus.Pending"/> as <see cref="AutomationRunStatus.Failed"/>, and
-/// terminates their WorkflowCore instances.
+/// terminates their WorkflowCore instances. So is a <see cref="AutomationRunStatus.Suspended"/> run
+/// with a step cut short in one branch while another waited for an approval.
 /// These represent workflows that were in-flight when the previous process stopped.
 /// <para>
 /// Terminating the instance is what makes the Failed status true. Left Runnable, the engine resumes
@@ -24,7 +25,8 @@ namespace Umbraco.Automate.Persistence.Runs;
 /// </para>
 /// <para>
 /// A run whose last pass was saved and its lock released has no interrupted step to repeat, so it is
-/// left for the engine to carry on. A clean shutdown leaves the runs it was executing this way.
+/// left for the engine to carry on. A clean shutdown leaves the runs it was executing this way. A run
+/// that waits for an approval or a delay, and has no step Pending or Running, is left to go on waiting.
 /// </para>
 /// Skipped on <see cref="ServerRole.Subscriber"/> nodes — subscribers must not mark runs
 /// as failed that may still be executing elsewhere. Runs on all other roles including
@@ -192,9 +194,8 @@ internal sealed class EFCoreStuckRunRecovery : IStuckRunRecovery
 
         var betweenPassesRunIds = await RunsBetweenPasses(db).ToListAsync(cancellationToken);
 
-        return await db.AutomationRuns
-            .Where(r => NonTerminalStatuses.Contains(r.Status)
-                && !durableRunIds.Contains(r.Id)
+        return await PossiblyInterruptedRuns(db)
+            .Where(r => !durableRunIds.Contains(r.Id)
                 && !unroutedEventRunIds.Contains(r.Id)
                 && !betweenPassesRunIds.Contains(r.Id))
             .Select(r => new StuckRun(r.Id, r.WorkflowInstanceId))

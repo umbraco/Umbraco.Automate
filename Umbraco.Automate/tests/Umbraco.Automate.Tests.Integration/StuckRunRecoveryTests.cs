@@ -162,6 +162,64 @@ public class StuckRunRecoveryTests : IDisposable
         (await db.WorkflowInstances.SingleAsync(wi => wi.Id == instanceId)).Status.ShouldBe((int)WorkflowStatus.Terminated);
     }
 
+    [Theory]
+    [InlineData(StepRunStatus.Sleeping)]
+    [InlineData(StepRunStatus.WaitingForInput)]
+    public async Task RecoverStuckRunsAsync_ApprovalDecidedAlongsideAnInterruptedAndAWaitingStep_FailsTheRun(
+        StepRunStatus waitingStatus)
+    {
+        var (runId, instanceId) = await SeedRunAsync(
+            AutomationRunStatus.Running, StepRunStatus.Completed, WorkflowStatus.Runnable);
+        await AddExecutionPointerAsync(instanceId, active: true, eventPublished: true, ended: false);
+        await AddStepRunAsync(runId, StepRunStatus.Running);
+        var waitingStepId = await AddStepRunAsync(runId, waitingStatus);
+
+        await _recovery.RecoverStuckRunsAsync(CancellationToken.None);
+
+        await using var db = _fixture.CreateContext();
+        (await db.AutomationRuns.SingleAsync(r => r.Id == runId)).Status.ShouldBe((int)AutomationRunStatus.Failed);
+        (await db.StepRuns.SingleAsync(sr => sr.Id == waitingStepId)).Status.ShouldBe((int)StepRunStatus.Cancelled);
+        (await db.WorkflowInstances.SingleAsync(wi => wi.Id == instanceId)).Status.ShouldBe((int)WorkflowStatus.Terminated);
+    }
+
+    // A step can finish between the moment its run is found interrupted and the moment it is failed.
+    // Its workflow has ended by then, so a run left Suspended would wait for ever.
+    [Fact]
+    public async Task FailRunsAsync_SuspendedRunWhoseStepHasFinishedMeanwhile_StillFailsTheRun()
+    {
+        var (runId, instanceId) = await SeedRunAsync(
+            AutomationRunStatus.Suspended, StepRunStatus.Completed, WorkflowStatus.Runnable);
+        var waitingStepId = await AddStepRunAsync(runId, StepRunStatus.WaitingForInput);
+
+        await using (var db = _fixture.CreateContext())
+        {
+            await InterruptedRuns.FailRunsAsync(
+                db, [runId], [instanceId], [], DateTime.UtcNow, DateTime.UtcNow, CancellationToken.None);
+        }
+
+        await using var after = _fixture.CreateContext();
+        (await after.AutomationRuns.SingleAsync(r => r.Id == runId)).Status.ShouldBe((int)AutomationRunStatus.Failed);
+        (await after.StepRuns.SingleAsync(sr => sr.Id == waitingStepId)).Status.ShouldBe((int)StepRunStatus.Cancelled);
+        (await after.StepRuns.SingleAsync(sr => sr.RunId == runId && sr.Id != waitingStepId))
+            .Status.ShouldBe((int)StepRunStatus.Completed);
+    }
+
+    // The workflow is suspended too: by a user, or by a step whose error behaviour is Suspend.
+    [Fact]
+    public async Task RecoverStuckRunsAsync_SuspendedRunWithASuspendedInstance_LeavesItToBeResumed()
+    {
+        var (runId, instanceId) = await SeedRunAsync(
+            AutomationRunStatus.Suspended, StepRunStatus.Running, WorkflowStatus.Suspended);
+        var waitingStepId = await AddStepRunAsync(runId, StepRunStatus.WaitingForInput);
+
+        await _recovery.RecoverStuckRunsAsync(CancellationToken.None);
+
+        await using var db = _fixture.CreateContext();
+        (await db.AutomationRuns.SingleAsync(r => r.Id == runId)).Status.ShouldBe((int)AutomationRunStatus.Suspended);
+        (await db.StepRuns.SingleAsync(sr => sr.Id == waitingStepId)).Status.ShouldBe((int)StepRunStatus.WaitingForInput);
+        (await db.WorkflowInstances.SingleAsync(wi => wi.Id == instanceId)).Status.ShouldBe((int)WorkflowStatus.Suspended);
+    }
+
     [Fact]
     public async Task RecoverStuckRunsAsync_ApprovalDecidedOnAnEndedInstance_FailsTheRun()
     {
@@ -220,18 +278,23 @@ public class StuckRunRecoveryTests : IDisposable
         (await db.WorkflowInstances.SingleAsync(wi => wi.Id == instanceId)).Status.ShouldBe((int)WorkflowStatus.Runnable);
     }
 
-    [Fact]
-    public async Task RecoverStuckRunsAsync_InstanceLeasedByAnotherNode_LeavesRunAndInstanceAlone()
+    [Theory]
+    [InlineData(AutomationRunStatus.Running)]
+    [InlineData(AutomationRunStatus.Suspended)]
+    public async Task RecoverStuckRunsAsync_InstanceLeasedByAnotherNode_LeavesRunAndInstanceAlone(
+        AutomationRunStatus runStatus)
     {
-        var (runId, instanceId) = await SeedRunAsync(
-            AutomationRunStatus.Running, StepRunStatus.Running, WorkflowStatus.Runnable);
+        var (runId, instanceId) = await SeedRunAsync(runStatus, StepRunStatus.Running, WorkflowStatus.Runnable);
+        var waitingStepId = await AddStepRunAsync(runId, StepRunStatus.WaitingForInput);
         await SeedLeaseAsync(instanceId, DateTime.UtcNow.AddHours(1));
 
         await _recovery.RecoverStuckRunsAsync(CancellationToken.None);
 
         await using var db = _fixture.CreateContext();
-        (await db.AutomationRuns.SingleAsync(r => r.Id == runId)).Status.ShouldBe((int)AutomationRunStatus.Running);
-        (await db.StepRuns.SingleAsync(sr => sr.RunId == runId)).Status.ShouldBe((int)StepRunStatus.Running);
+        (await db.AutomationRuns.SingleAsync(r => r.Id == runId)).Status.ShouldBe((int)runStatus);
+        (await db.StepRuns.SingleAsync(sr => sr.Id == waitingStepId)).Status.ShouldBe((int)StepRunStatus.WaitingForInput);
+        (await db.StepRuns.SingleAsync(sr => sr.RunId == runId && sr.Id != waitingStepId))
+            .Status.ShouldBe((int)StepRunStatus.Running);
         (await db.WorkflowInstances.SingleAsync(wi => wi.Id == instanceId)).Status.ShouldBe((int)WorkflowStatus.Runnable);
     }
 

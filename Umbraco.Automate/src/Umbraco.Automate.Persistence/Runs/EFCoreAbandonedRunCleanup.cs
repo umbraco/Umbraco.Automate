@@ -66,9 +66,8 @@ internal sealed class EFCoreAbandonedRunCleanup : IAbandonedRunCleanup
     private static async Task<(int Runs, int Steps)> FailRunsWithEndedInstancesAsync(
         UmbracoAutomateDbContext db, DateTime now, DateTime endedBefore, CancellationToken cancellationToken)
     {
-        var candidates = await db.AutomationRuns
-            .Where(r => NonTerminalStatuses.Contains(r.Status)
-                && db.WorkflowInstances.Any(wi => wi.Id == r.WorkflowInstanceId
+        var candidates = await PossiblyInterruptedRuns(db)
+            .Where(r => db.WorkflowInstances.Any(wi => wi.Id == r.WorkflowInstanceId
                     && !LiveInstanceStatuses.Contains(wi.Status)
                     && wi.CompleteTime != null
                     && wi.CompleteTime < endedBefore))
