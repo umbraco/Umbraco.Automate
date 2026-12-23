@@ -120,6 +120,22 @@ public class CircuitBreakerServiceTests
     }
 
     [Fact]
+    public async Task EvaluateAsync_RunFailedByRecovery_Ignored()
+    {
+        var id = Guid.NewGuid();
+        _options = new CircuitBreakerOptions { ConsecutiveFailureThreshold = 3 };
+        SetupHealth(id, null);
+        SetupWindow(id, AutomationRunStatus.Failed, AutomationRunStatus.Failed, AutomationRunStatus.Failed);
+        var run = Run(AutomationRunStatus.Failed, id);
+        run.Error = AutomationRun.InterruptedError;
+        var service = CreateService();
+
+        await service.EvaluateAsync(run, CancellationToken.None);
+
+        _saved.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task EvaluateAsync_ConsecutiveFailuresReachThreshold_Disables()
     {
         var id = Guid.NewGuid();
