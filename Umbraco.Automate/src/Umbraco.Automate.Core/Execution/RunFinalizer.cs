@@ -123,7 +123,7 @@ internal sealed class RunFinalizer
             stepRun.Status = StepRunStatus.Cancelled;
             stepRun.CompletedUtc = now;
             stepRun.Duration = stepRun.CompletedUtc - stepRun.StartedUtc;
-            stepRun.Error = "Step was awaiting input when the run ended";
+            stepRun.Error = StepRun.AwaitingInputWhenRunEndedError;
             await _runRepository.UpdateStepRunAsync(stepRun, cancellationToken);
         }
 
