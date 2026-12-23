@@ -62,7 +62,10 @@ public sealed class WebhookEndpointController : ControllerBase
     /// <remarks>
     /// The caller is authenticated before anything about the automation is revealed. An unknown
     /// automation, or one without a webhook trigger, answers 401 like a bad credential, and the
-    /// allowed method and publish state are only reported to an authenticated caller.
+    /// allowed method and publish state are only reported to an authenticated caller. The exception is
+    /// an automation whose settings can't be resolved: without them no caller can be authenticated, so
+    /// anyone who knows its ID gets a 503. That shows a webhook automation has the ID, but not which
+    /// setting is wrong or why.
     /// </remarks>
     [HttpGet("{automationId:guid}")]
     [HttpPost("{automationId:guid}")]
@@ -78,6 +81,7 @@ public sealed class WebhookEndpointController : ControllerBase
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status413PayloadTooLarge)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> ReceiveWebhook(
         Guid automationId,
         CancellationToken cancellationToken)
@@ -97,15 +101,36 @@ public sealed class WebhookEndpointController : ControllerBase
             return Unauthorized();
         }
 
-        // Resolve trigger settings (resolves $ConfigKey references via the trigger's resolver).
-        var triggerSettings = automation.Trigger?.Settings != null
-            ? trigger.ResolveSettings(automation.Trigger.Settings)
-            : null;
+        WebhookTriggerSettings? triggerSettings;
+        IWebhookAuthenticator? authenticator;
+        object? authenticatorSettings;
+        try
+        {
+            // Resolve trigger settings (resolves $ConfigKey references via the trigger's resolver).
+            triggerSettings = automation.Trigger?.Settings != null
+                ? trigger.ResolveSettings(automation.Trigger.Settings)
+                : null;
 
-        var authenticator = ResolveAuthenticator(triggerSettings);
-        var authenticatorSettings = authenticator is not null
-            ? ResolveAuthenticatorSettings(authenticator, triggerSettings?.Authenticator)
-            : null;
+            authenticator = ResolveAuthenticator(triggerSettings);
+            authenticatorSettings = authenticator is not null
+                ? ResolveAuthenticatorSettings(authenticator, triggerSettings?.Authenticator)
+                : null;
+        }
+        catch (SettingsResolutionException ex)
+        {
+            // Not 401: the caller's credential may be right, and a sender tries a 503 again later.
+            // The caller isn't authenticated yet, so the reason only goes to the log.
+            _logger.LogError(
+                ex,
+                "Webhook refused for automation {AutomationId} ({AutomationAlias}): its settings could not be resolved. Check the settings and any configuration keys they reference.",
+                automationId, automation.Alias);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new ProblemDetails
+            {
+                Title = "Webhook unavailable",
+                Detail = "The webhook can't be received right now. Try again later.",
+                Status = StatusCodes.Status503ServiceUnavailable,
+            });
+        }
 
         // Run pre-body authentication for authenticators that don't need the body.
         // Lets large-payload spam fail fast with 401 before we read into memory.
