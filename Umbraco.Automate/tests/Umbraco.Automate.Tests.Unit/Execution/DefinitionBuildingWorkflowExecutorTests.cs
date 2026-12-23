@@ -270,6 +270,7 @@ public class DefinitionBuildingWorkflowExecutorTests
             serviceProvider ?? new ServiceCollection().AddSingleton(registrar).BuildServiceProvider(),
             Options.Create(_options),
             _time,
+            new WorkflowEngineShutdown(),
             _logger.Object);
     }
 

@@ -96,7 +96,7 @@ internal static class InterruptedRuns
 
     /// <summary>
     /// The runs that are between two steps: their last pass was saved and its lock released, as on a
-    /// clean shutdown, no step was cut short, and a next pass is due for the engine to execute.
+    /// clean shutdown, no step was cut short, and a next pass is scheduled.
     /// </summary>
     public static IQueryable<Guid> RunsBetweenPasses(UmbracoAutomateDbContext db) =>
         db.AutomationRuns
