@@ -173,6 +173,26 @@ public class AutomationExecutorTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(2, 1)] // A trigger: the snapshot of version 2 was saved while version 1 was published.
+    [InlineData(2, 2)] // Run now, without unpublished changes.
+    [InlineData(3, 2)] // Run now, with unpublished changes.
+    [InlineData(1, null)]
+    public async Task ExecuteAsync_StoresTheVersionThatRuns(int version, int? publishedVersion)
+    {
+        var automation = CreateAutomation("testAction");
+        automation.Version = version;
+        automation.PublishedVersion = publishedVersion;
+
+        await _executor.ExecuteAsync(automation, "user", null, null, CancellationToken.None);
+
+        _runRepo.Verify(r => r.SaveAsync(
+            It.Is<AutomationRun>(run => run.AutomationVersion == version), It.IsAny<CancellationToken>()), Times.Once);
+        _workflowHost.Verify(h => h.StartWorkflow(
+            $"automate-{automation.Id}-v{version}", It.IsAny<AutomationWorkflowData>(), It.IsAny<string?>()), Times.Once);
+        _registeredDefinitions.Single().Version.ShouldBe(version);
+    }
+
     [Fact]
     public async Task ExecuteAsync_PersistsWorkflowInstanceIdViaScopedUpdate()
     {

@@ -143,6 +143,7 @@ internal sealed class EFCoreAutomationRunRepository : IAutomationRunRepository
 
         var statusValues = statuses.Select(s => (int)s).ToArray();
 
+        // The instance comes first: runs started by an older version of Automate can carry the wrong version.
         var results = await (
                 from run in db.AutomationRuns.AsNoTracking()
                 where statusValues.Contains(run.Status)
