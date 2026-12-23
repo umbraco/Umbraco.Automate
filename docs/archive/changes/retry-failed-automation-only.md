@@ -1,5 +1,7 @@
 # An error in one automation doesn't start the others again
 
+> **Status:** Shipped in #792 into `v18/dev`. Two follow-ups are filed (below); the v19 and v17 ports are #793 and #794.
+
 Branch `v18/feature/retry-failed-automation-only`, on top of
 `v18/feature/filter-error-fails-run` (#778, PR #785). Source: tracker issue #698.
 
@@ -120,8 +122,8 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 ## Follow-ups
 
-- Run now and replay answer 500 when the automation is over its rate limit. Not new.
-- A run whose workflow was saved while the queue was full never gets its workflow instance ID, so it can't be suspended, resumed or terminated from the backoffice. Not new.
+- Run now and replay answer 500 when the automation is over its rate limit. Not new. Filed as #801.
+- A run whose workflow was saved while the queue was full never gets its workflow instance ID, so it can't be suspended, resumed or terminated from the backoffice. Not new. Filed as #802.
 
 ## Log
 

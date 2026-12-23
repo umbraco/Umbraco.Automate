@@ -1,5 +1,7 @@
 # An error in a connection's filter ends the run and says why
 
+> **Status:** Shipped in #785 into `v18/dev`. Two follow-ups are filed (below); the v19 and v17 ports are #789 and #788.
+
 Branch `v18/feature/filter-error-fails-run`, cut from `v18/dev`. Source: tracker issue #778.
 
 ## Problem
@@ -101,8 +103,8 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 ## Follow-ups
 
-- Resuming a run starts the engine before the run is saved as Running. If the engine is faster, the run can say Running while its workflow is suspended, and it can't be resumed again. Not new, and unlikely.
-- When a step or a filter ends the run, an approval waiting in another branch stays Waiting for input. Not new.
+- Resuming a run starts the engine before the run is saved as Running. If the engine is faster, the run can say Running while its workflow is suspended, and it can't be resumed again. Not new, and unlikely. Filed as #796.
+- When a step or a filter ends the run, an approval waiting in another branch stays Waiting for input. Not new. Filed as #797.
 
 ## Log
 
