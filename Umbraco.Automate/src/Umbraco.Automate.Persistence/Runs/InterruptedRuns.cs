@@ -95,6 +95,21 @@ internal static class InterruptedRuns
         RunsWithUnroutedEvents(db).ToListAsync(cancellationToken);
 
     /// <summary>
+    /// The runs that are between two steps: their last pass was saved and its lock released, as on a
+    /// clean shutdown, no step was cut short, and a next pass is scheduled.
+    /// </summary>
+    public static IQueryable<Guid> RunsBetweenPasses(UmbracoAutomateDbContext db) =>
+        db.AutomationRuns
+            .Where(r => NonTerminalStatuses.Contains(r.Status)
+                && db.WorkflowInstances.Any(wi => wi.Id == r.WorkflowInstanceId
+                    && wi.Status == (int)WorkflowStatus.Runnable
+                    && wi.NextExecution != null)
+                && db.WorkflowLocks.Any(l => l.LockId == r.WorkflowInstanceId
+                    && l.ExpiresUtc == DateTime.MinValue)
+                && !db.StepRuns.Any(sr => sr.RunId == r.Id && InterruptedStepStatuses.Contains(sr.Status)))
+            .Select(r => r.Id);
+
+    /// <summary>
     /// Drops the runs that can still resume: those with a waiting step or an unrouted event. Only
     /// the given runs are looked at.
     /// </summary>

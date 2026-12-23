@@ -35,15 +35,18 @@ internal sealed class ExecutionNodeEligibility : IExecutionNodeEligibility
     private readonly IServerRoleAccessor _serverRoleAccessor;
     private readonly IOptions<ExecutionOptions> _executionOptions;
     private readonly AutomateReadinessSignal _readinessSignal;
+    private readonly WorkflowEngineShutdown _shutdown;
 
     public ExecutionNodeEligibility(
         IServerRoleAccessor serverRoleAccessor,
         IOptions<ExecutionOptions> executionOptions,
-        AutomateReadinessSignal readinessSignal)
+        AutomateReadinessSignal readinessSignal,
+        WorkflowEngineShutdown shutdown)
     {
         _serverRoleAccessor = serverRoleAccessor;
         _executionOptions = executionOptions;
         _readinessSignal = readinessSignal;
+        _shutdown = shutdown;
     }
 
     public bool CanExecuteWorkflows() => CanExecuteWorkflows(out _);
@@ -57,6 +60,13 @@ internal sealed class ExecutionNodeEligibility : IExecutionNodeEligibility
             reason =
                 "The automation engine did not start on this node because startup recovery failed. " +
                 "Check the log for the error, resolve the cause and restart the site.";
+            return false;
+        }
+
+        // Likewise while shutting down: work claimed now would only be lost with this process.
+        if (_shutdown.HasBegun)
+        {
+            reason = "This server is shutting down.";
             return false;
         }
 
