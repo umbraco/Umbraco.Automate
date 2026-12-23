@@ -221,6 +221,7 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
         services.AddSingleton(Options.Create(
             new WorkflowLockOptions { LeaseDuration = leaseDuration, RenewalInterval = RenewalInterval }));
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<WorkflowEngineShutdown>();
         services.AddSingleton<WorkflowLockProvider>();
 
         services.AddSingleton<EFCoreWorkflowPersistenceProvider>();

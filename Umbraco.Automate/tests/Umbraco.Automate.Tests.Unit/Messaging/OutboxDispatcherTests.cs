@@ -35,7 +35,8 @@ public class OutboxDispatcherTests
         var eligibility = new ExecutionNodeEligibility(
             Mock.Of<IServerRoleAccessor>(a => a.CurrentServerRole == ServerRole.Single),
             Options.Create(new ExecutionOptions { Mode = ExecutionMode.Distributed }),
-            _readinessSignal);
+            _readinessSignal,
+            new WorkflowEngineShutdown());
         var handler = new EligibilityGatedHandler(eligibility);
         using var dispatcher = CreateDispatcher(handler, eligibility);
 

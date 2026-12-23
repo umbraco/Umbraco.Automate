@@ -6,7 +6,13 @@ namespace Umbraco.Automate.Core.Execution;
 
 /// <summary>
 /// Background service that starts the WorkflowCore <see cref="IWorkflowHost"/>
-/// after Automate migrations have completed.
+/// after Automate migrations have completed, and stops it when the site shuts down.
+/// <para>
+/// WorkflowCore's own stop cancels every running step and doesn't wait for it, so the wait is here:
+/// a step that is running gets <see cref="WorkflowEngineShutdown.GracePeriod"/> to finish and be saved,
+/// and its run carries on elsewhere or after the restart. The lock of a step that takes longer is left
+/// as if this server had crashed, so the next server treats its run as interrupted.
+/// </para>
 /// </summary>
 internal sealed class WorkflowHostLifecycle : BackgroundService
 {
@@ -14,6 +20,9 @@ internal sealed class WorkflowHostLifecycle : BackgroundService
     private readonly IStuckRunRecovery _stuckRunRecovery;
     private readonly WorkflowDefinitionRecovery _definitionRecovery;
     private readonly AutomateReadinessSignal _readinessSignal;
+    private readonly WorkflowEngineShutdown _shutdown;
+    private readonly WorkflowLockProvider _lockProvider;
+    private readonly IHostApplicationLifetime _applicationLifetime;
     private readonly ILogger<WorkflowHostLifecycle> _logger;
 
     public WorkflowHostLifecycle(
@@ -21,12 +30,18 @@ internal sealed class WorkflowHostLifecycle : BackgroundService
         IStuckRunRecovery stuckRunRecovery,
         WorkflowDefinitionRecovery definitionRecovery,
         AutomateReadinessSignal readinessSignal,
+        WorkflowEngineShutdown shutdown,
+        WorkflowLockProvider lockProvider,
+        IHostApplicationLifetime applicationLifetime,
         ILogger<WorkflowHostLifecycle> logger)
     {
         _workflowHost = workflowHost;
         _stuckRunRecovery = stuckRunRecovery;
         _definitionRecovery = definitionRecovery;
         _readinessSignal = readinessSignal;
+        _shutdown = shutdown;
+        _lockProvider = lockProvider;
+        _applicationLifetime = applicationLifetime;
         _logger = logger;
     }
 
@@ -68,17 +83,31 @@ internal sealed class WorkflowHostLifecycle : BackgroundService
         _logger.LogInformation("Starting WorkflowCore host");
         _workflowHost.Start();
 
-        // Keep alive until shutdown is requested.
+        // Keep alive until shutdown is requested. The host stops its services one after another within
+        // one time limit, so waiting for this one's turn would eat into the time running steps get.
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(
+            stoppingToken, _applicationLifetime.ApplicationStopping);
         try
         {
-            await Task.Delay(Timeout.Infinite, stoppingToken);
+            await Task.Delay(Timeout.Infinite, stopping.Token);
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
             // Expected during shutdown.
         }
 
         _logger.LogInformation("Stopping WorkflowCore host");
+        _shutdown.Begin();
+
+        if (!await _lockProvider.WaitForLocksReleasedAsync(_shutdown.GracePeriod))
+        {
+            // Before the stop below, which has the engine unwind the running steps and release their locks.
+            _lockProvider.AbandonHeldLocks();
+            _logger.LogWarning(
+                "Automation steps were still running {GracePeriod} after shutdown began. They are cancelled and their runs are treated as interrupted",
+                _shutdown.GracePeriod);
+        }
+
         _workflowHost.Stop();
     }
 }
