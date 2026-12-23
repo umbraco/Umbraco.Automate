@@ -4,6 +4,7 @@ using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Diagnostics;
 using Umbraco.Automate.Core.Execution;
 using Umbraco.Automate.Core.Execution.ControlFlow;
+using Umbraco.Automate.Core.Notifications;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Cms.Core.Events;
 using Umbraco.Cms.Core.Scoping;
@@ -14,6 +15,7 @@ namespace Umbraco.Automate.Tests.Unit.Execution;
 public class RunFinalizerTests
 {
     private readonly Mock<IAutomationRunRepository> _runRepo = new();
+    private readonly Mock<IScopedNotificationPublisher> _notifications = new();
     private readonly RunFinalizer _finalizer;
 
     public RunFinalizerTests()
@@ -25,7 +27,7 @@ public class RunFinalizerTests
         var metrics = new AutomateMetrics(meterFactory.Object);
 
         var scope = new Mock<ICoreScope>();
-        scope.Setup(s => s.Notifications).Returns(Mock.Of<Umbraco.Cms.Core.Events.IScopedNotificationPublisher>());
+        scope.Setup(s => s.Notifications).Returns(_notifications.Object);
 
         var scopeProvider = new Mock<ICoreScopeProvider>();
         scopeProvider
@@ -242,6 +244,110 @@ public class RunFinalizerTests
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
+
+    // --- A connection's filter threw ---
+
+    [Fact]
+    public async Task Terminated_ByAFilterError_ReportsItAheadOfAFailedStepsError()
+    {
+        // The step failed, was retried and succeeded, and then the filter on its connection threw.
+        var run = GivenRun(AutomationRunStatus.Running);
+        run.StepRuns.Add(new StepRun
+        {
+            Id = Guid.NewGuid(),
+            RunId = run.Id,
+            StepId = Guid.NewGuid(),
+            ActionAlias = "test.action",
+            Status = StepRunStatus.Failed,
+            Error = "Service unavailable",
+        });
+
+        await FinalizeAsync(WorkflowStatus.Terminated, FilterError("filter failed"));
+
+        run.Status.ShouldBe(AutomationRunStatus.Failed);
+        run.Error.ShouldBe("filter failed");
+        ShouldHaveNotified(Times.Once());
+    }
+
+    [Fact]
+    public async Task Complete_AfterAFilterErrorUnderCompensate_IsFailedWithTheFirstError()
+    {
+        // Two parallel branches, each ended by the filter on a connection of a step set to Compensate.
+        var run = GivenRun(AutomationRunStatus.Running);
+        var now = DateTime.UtcNow;
+
+        await FinalizeAsync(
+            WorkflowStatus.Complete,
+            FilterError("second", endTime: now),
+            FilterError("first", endTime: now.AddSeconds(-1)));
+
+        run.Status.ShouldBe(AutomationRunStatus.Failed);
+        run.Error.ShouldBe("first");
+        ShouldHaveNotified(Times.Once());
+    }
+
+    [Fact]
+    public async Task Suspended_ByAFilterError_SetsItOnTheRun()
+    {
+        var run = GivenRun(AutomationRunStatus.Running);
+
+        await FinalizeAsync(WorkflowStatus.Suspended, FilterError("filter failed"));
+
+        run.Status.ShouldBe(AutomationRunStatus.Suspended);
+        run.Error.ShouldBe("filter failed");
+    }
+
+    [Fact]
+    public async Task Suspended_AfterACompensateStepEndedItsOwnBranch_HasNoError()
+    {
+        // The other branch suspended the run, not the one whose filter threw.
+        var run = GivenRun(AutomationRunStatus.Running);
+
+        await FinalizeAsync(WorkflowStatus.Suspended, FilterError("filter failed", endTime: DateTime.UtcNow));
+
+        run.Error.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Suspended_ByAFilterErrorWhileAnotherStepWaitsForInput_AddsTheErrorWithoutNotifyingAgain()
+    {
+        var run = GivenRun(AutomationRunStatus.Suspended);
+
+        await FinalizeAsync(WorkflowStatus.Suspended, FilterError("filter failed"));
+
+        run.Error.ShouldBe("filter failed");
+        _runRepo.Verify(r => r.SaveAsync(run, It.IsAny<CancellationToken>()), Times.Once);
+        ShouldHaveNotified(Times.Never());
+    }
+
+    private AutomationRun GivenRun(AutomationRunStatus status)
+    {
+        var run = BuildRun(status);
+        _runRepo.Setup(r => r.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(run);
+        return run;
+    }
+
+    /// <summary>A pointer a filter error stopped at. It has an end time only when Compensate ended it.</summary>
+    private static ExecutionPointer FilterError(string error, DateTime? endTime = null)
+    {
+        var pointer = new ExecutionPointer { Id = Guid.NewGuid().ToString(), Active = endTime is null, EndTime = endTime };
+        pointer.ExtensionAttributes[ConnectionFilterErrorMiddleware.ErrorAttribute] = error;
+        return pointer;
+    }
+
+    private Task FinalizeAsync(WorkflowStatus status, params ExecutionPointer[] pointers)
+    {
+        var workflow = BuildWorkflow(status, Guid.NewGuid());
+        foreach (var pointer in pointers)
+        {
+            workflow.ExecutionPointers.Add(pointer);
+        }
+
+        return _finalizer.TryFinalizeAsync(workflow, CancellationToken.None);
+    }
+
+    private void ShouldHaveNotified(Times times)
+        => _notifications.Verify(n => n.Publish(It.IsAny<AutomationRunCompletedNotification>()), times);
 
     [Fact]
     public async Task Complete_NoOpWhenAlreadyCompleted()

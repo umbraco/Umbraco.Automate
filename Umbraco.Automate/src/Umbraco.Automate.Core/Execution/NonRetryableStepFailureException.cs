@@ -2,7 +2,8 @@ namespace Umbraco.Automate.Core.Execution;
 
 /// <summary>
 /// Thrown by <see cref="ActionStepBody"/> when a step whose error behaviour is Retry has failed in a
-/// way that retrying cannot fix — a terminal error category, or an exhausted retry budget.
+/// way that retrying cannot fix — a terminal error category, or an exhausted retry budget — and by
+/// <see cref="ConnectionFilterErrorMiddleware"/> when the filter on one of its connections has.
 /// <see cref="AutomateRetryHandler"/> recognises it and terminates the workflow instead of
 /// scheduling another attempt.
 /// </summary>

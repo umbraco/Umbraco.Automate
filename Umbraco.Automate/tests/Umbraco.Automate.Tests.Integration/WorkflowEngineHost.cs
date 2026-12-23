@@ -20,6 +20,7 @@ using Umbraco.Automate.Core.Dispatch;
 using Umbraco.Automate.Core.Dispatch.Authorization;
 using Umbraco.Automate.Core.Execution;
 using Umbraco.Automate.Core.Execution.ControlFlow;
+using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Scripting;
 using Umbraco.Automate.Core.Security;
@@ -28,13 +29,16 @@ using Umbraco.Automate.Core.Triggers;
 using Umbraco.Automate.Core.Triggers.BuiltIn;
 using Umbraco.Automate.Core.Versioning;
 using Umbraco.Automate.Core.Workspaces;
+using Umbraco.Automate.Extensions;
 using Umbraco.Automate.Persistence;
 using Umbraco.Automate.Persistence.Runs;
+using Umbraco.Automate.Persistence.Workflows;
 using Umbraco.Automate.Testing.Builders;
 using Umbraco.Automate.Tests.Common;
 using Umbraco.Automate.Tests.Common.Fixtures;
 using Umbraco.Cms.Core.Events;
 using Umbraco.Cms.Core.Models.Membership;
+using Umbraco.Cms.Core.Scoping;
 
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
@@ -49,7 +53,7 @@ namespace Umbraco.Automate.Tests.Integration;
 /// <remarks>
 /// It uses WorkflowCore's defaults: in-memory workflow persistence, the stock retry handler and a
 /// 10-second poll. A test that needs what production registers instead adds it in
-/// <c>configureServices</c>. A test that publishes events also needs
+/// <c>configureServices</c>, with <see cref="AddProductionEngineServices"/>. A test that publishes events also needs
 /// <see cref="TestTimeouts.EventPollInterval"/> and <see cref="NoGreyList"/>.
 /// </remarks>
 internal sealed class WorkflowEngineHost : IAsyncDisposable
@@ -86,6 +90,8 @@ internal sealed class WorkflowEngineHost : IAsyncDisposable
             provider.GetRequiredService<ISectionAccessChecker>(),
             provider.GetRequiredService<TriggerDispatchAuthorizerCollection>(),
             provider.GetRequiredService<IOptionsMonitor<ExecutionOptions>>(),
+            Mock.Of<IOutboxStore>(),
+            provider.GetRequiredService<AutomateMetrics>(),
             provider.GetRequiredService<ILogger<TriggerEventHandler>>());
     }
 
@@ -187,6 +193,48 @@ internal sealed class WorkflowEngineHost : IAsyncDisposable
 
         return new WorkflowEngineHost(provider, fixture, dbContextFactory, runRepository, workspace);
     }
+
+    /// <summary>
+    /// Registers around the engine what production does: the retry handler, the step middleware, and
+    /// the EF Core persistence whose every save goes through <see cref="RunFinalizer"/>. Without it the
+    /// run row never reaches a final status. For use in <c>configureServices</c>.
+    /// </summary>
+    /// <param name="notifications">Receives the notifications <see cref="RunFinalizer"/> publishes. Ignored by default.</param>
+    public static void AddProductionEngineServices(
+        IServiceCollection services,
+        TestDbContextFactory dbContextFactory,
+        IScopedNotificationPublisher? notifications = null)
+    {
+        services.ReplaceWorkflowRetryHandler();
+        services.AddAutomateStepMiddleware();
+
+        // WorkflowCore's consumers inject the sub-interfaces directly, so each is registered, as the
+        // Persistence composer does.
+        services.AddSingleton(sp => new EFCoreWorkflowPersistenceProvider(
+            dbContextFactory,
+            sp.GetRequiredService<RunFinalizer>(),
+            sp.GetRequiredService<ILogger<EFCoreWorkflowPersistenceProvider>>()));
+        services.AddSingleton<IPersistenceProvider>(sp => sp.GetRequiredService<EFCoreWorkflowPersistenceProvider>());
+        services.AddSingleton<IWorkflowRepository>(sp => sp.GetRequiredService<EFCoreWorkflowPersistenceProvider>());
+        services.AddSingleton<ISubscriptionRepository>(sp => sp.GetRequiredService<EFCoreWorkflowPersistenceProvider>());
+        services.AddSingleton<IEventRepository>(sp => sp.GetRequiredService<EFCoreWorkflowPersistenceProvider>());
+
+        var scope = Mock.Of<ICoreScope>(s => s.Notifications == (notifications ?? Mock.Of<IScopedNotificationPublisher>()));
+        var scopeProvider = new Mock<ICoreScopeProvider>();
+        scopeProvider.SetReturnsDefault(scope);
+        services.AddSingleton(scopeProvider.Object);
+        services.AddSingleton(Mock.Of<IEventMessagesFactory>(f => f.Get() == new EventMessages()));
+        services.AddSingleton<RunFinalizer>();
+    }
+
+    /// <summary>The run service the backoffice uses, for suspending, resuming and terminating a run.</summary>
+    public IAutomationRunService CreateRunService()
+        => new AutomationRunService(
+            RunRepository,
+            Mock.Of<IRunDataSanitizer>(),
+            WorkflowHost,
+            _provider.GetRequiredService<IEventAggregator>(),
+            _provider.GetRequiredService<ILogger<AutomationRunService>>());
 
     /// <summary>The built-in Log Message action.</summary>
     public static LogMessageAction LogMessage(ActionInfrastructure infrastructure)

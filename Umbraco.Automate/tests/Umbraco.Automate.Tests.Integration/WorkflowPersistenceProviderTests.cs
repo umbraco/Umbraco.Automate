@@ -169,6 +169,31 @@ public class WorkflowPersistenceProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task RoundTrip_KeepsThatAStepsWorkIsDoneAndTheErrorOfItsConnectionsFilter()
+    {
+        // FinishedUtc is compared with a step run's completion time, so it has to come back exactly.
+        var finishedUtc = new DateTime(2026, 7, 7, 10, 0, 0, DateTimeKind.Utc).AddTicks(1234567);
+        var workflow = NewWorkflow();
+        var pointer = new ExecutionPointer
+        {
+            Id = "ptr-1",
+            StartTime = finishedUtc.AddTicks(-1),
+            PersistenceData = new FinishedStepPersistenceData { Outcome = "2026-07-07T10:00:00", FinishedUtc = finishedUtc },
+        };
+        pointer.ExtensionAttributes[ConnectionFilterErrorMiddleware.ErrorAttribute] = "filter failed";
+        workflow.ExecutionPointers.Add(pointer);
+
+        await _provider.CreateNewWorkflow(workflow, CancellationToken.None);
+        var reloaded = (await _provider.GetWorkflowInstance(workflow.Id, CancellationToken.None)).ExecutionPointers.Single();
+
+        var finished = reloaded.PersistenceData.ShouldBeOfType<FinishedStepPersistenceData>();
+        finished.Outcome.ShouldBe("2026-07-07T10:00:00");
+        finished.FinishedUtc.ShouldBe(finishedUtc);
+        reloaded.StartTime.ShouldBe(finishedUtc.AddTicks(-1));
+        ConnectionFilterErrorMiddleware.GetError(reloaded).ShouldBe("filter failed");
+    }
+
+    [Fact]
     public async Task CreateNewWorkflow_NormalizesPointersIntoTable_WithSchemaVersion1()
     {
         var workflow = NewWorkflow();
