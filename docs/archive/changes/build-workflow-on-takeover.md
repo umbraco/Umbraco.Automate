@@ -1,5 +1,7 @@
 # Let any server take over a run, even of an automation it never ran
 
+> **Status:** Shipped in #812 into `v18/dev`. Three follow-ups still open and one filed (below); the v19 and v17 ports are to come.
+
 Branch `v18/feature/build-workflow-on-takeover`, cut from `v18/dev`. Source: tracker issue #799.
 
 ## Problem
@@ -94,6 +96,7 @@ Choices made during the build that this file left open. Dated, with who decided.
 
 - 23-12-2026: The retry interval also applies after a failed database read, so a site with a long
   `DefaultRetryInterval` waits that long before it tries again (change-build, task 2, agent)
+- 23-12-2026: Leaving a run whose version is gone on Running, and using `DefaultRetryInterval`: agreed. The version cleanup itself is a separate issue, #816 (Rick)
 
 ## Follow-ups
 
@@ -101,7 +104,7 @@ Choices made during the build that this file left open. Dated, with who decided.
   still runs the steps that are left
 - `InMemoryWorkflowPersistenceProvider.GetRunnableEvents` compares local time with UTC; only unit
   tests use that class
-- Version cleanup can delete an automation version that a waiting run still needs
+- Version cleanup can delete an automation version that a waiting run still needs: #816
 - In a rolling deployment, a server that restarts without a step's package registers a definition
   whose step fails, so it can fail another server's run when it picks it up
 
