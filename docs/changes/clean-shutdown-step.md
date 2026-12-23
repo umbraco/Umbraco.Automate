@@ -114,3 +114,4 @@ Choices made during the build that this file left open. Dated, with who decided.
 - 23-12-2026: Merged `v18/dev` with #811, #812 and #813, without conflicts. A run that a server can't build
   is handed over at shutdown, also when loading its automation is still going on after the 20 seconds. That
   last case failed the run before the fix.
+- 23-12-2026: Full suites after the merge: 3,244 unit and 534 integration tests pass. Reviewer: PASS.
