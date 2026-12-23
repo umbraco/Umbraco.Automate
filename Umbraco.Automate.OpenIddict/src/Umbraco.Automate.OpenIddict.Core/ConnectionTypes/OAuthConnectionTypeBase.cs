@@ -115,6 +115,7 @@ public abstract class OAuthConnectionTypeBase<TSettings> : ConnectionTypeBase<TS
     /// not be refreshed. Null when there is no valid access token to send, in which case nothing was sent
     /// and the account must be authenticated again.
     /// </returns>
+    /// <remarks>Don't call this inside an open Umbraco scope: a refresh can't join its transaction.</remarks>
     public async Task<HttpResponseMessage?> SendWithAccessTokenAsync(
         Guid credentialsId,
         HttpClient httpClient,

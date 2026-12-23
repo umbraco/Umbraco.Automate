@@ -177,6 +177,7 @@ public class SlackRejectedTokenTests
 
         result.Exception.ShouldNotBeNull().Message.ShouldBe("Slack API error: token_expired");
         host.Slack.TokenRequests.ShouldBeEmpty();
+        host.Log.Text.ShouldNotContain("Failed to refresh");
     }
 
     [Fact]

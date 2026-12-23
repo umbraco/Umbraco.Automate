@@ -60,7 +60,9 @@ public sealed class SendMessageAction : ActionBase<SendMessageSettings, SendMess
         var connection = context.Connection
             ?? throw new InvalidOperationException("A Slack connection is required to send messages.");
         var connectionType = connection.ConnectionType as SlackConnectionType
-            ?? throw new InvalidOperationException("A Slack connection is required to send messages.");
+            ?? throw new InvalidOperationException(
+                $"Sending Slack messages requires the '{nameof(SlackConnectionType)}' connection type, " +
+                $"but this connection uses '{connection.ConnectionType.GetType().Name}'.");
 
         var connectionSettings = connection.GetSettings<SlackConnectionSettings>();
         if (connectionSettings.OAuthCredentialsId is not { } credentialId || credentialId == Guid.Empty)
