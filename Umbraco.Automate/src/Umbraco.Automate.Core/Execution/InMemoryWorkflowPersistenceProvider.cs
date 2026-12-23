@@ -85,7 +85,7 @@ internal sealed class InMemoryWorkflowPersistenceProvider : IPersistenceProvider
     {
         var result = _workflows.Values
             .Select(Deserialize<WorkflowInstance>)
-            .Where(w => w is not null && w.Status == WorkflowStatus.Runnable && w.NextExecution <= asAt.Ticks)
+            .Where(w => w is not null && w.Status == WorkflowStatus.Runnable && w.NextExecution <= asAt.ToUniversalTime().Ticks)
             .Select(w => w!.Id)
             .ToList();
 
