@@ -363,7 +363,7 @@ public class EFCoreWorkflowLockTakeoverTests : IDisposable
         await using var db = _fixture.CreateContext();
         var run = await db.AutomationRuns.SingleAsync();
         run.Status.ShouldBe((int)AutomationRunStatus.Failed);
-        run.Error.ShouldBe(InterruptedRuns.InterruptedError);
+        run.Error.ShouldBe(AutomationRun.InterruptedError);
         (await db.StepRuns.SingleAsync()).Status.ShouldBe((int)StepRunStatus.Failed);
         (await db.WorkflowInstances.SingleAsync()).Status.ShouldBe((int)WorkflowStatus.Terminated);
     }

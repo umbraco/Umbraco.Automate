@@ -349,6 +349,7 @@ internal sealed class EFCoreAutomationRunRepository : IAutomationRunRepository
         var statuses = await db.AutomationRuns
             .Where(r => r.AutomationId == automationId
                 && TerminalStatuses.Contains(r.Status)
+                && !(r.Status == (int)AutomationRunStatus.Failed && r.Error == AutomationRun.InterruptedError)
                 && r.StartedUtc > since)
             .OrderByDescending(r => r.StartedUtc)
             .Take(windowSize)
