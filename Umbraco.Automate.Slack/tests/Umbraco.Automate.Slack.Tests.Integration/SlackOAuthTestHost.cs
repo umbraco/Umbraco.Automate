@@ -9,38 +9,43 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Reflection;
+using Umbraco.Automate.Core.Actions;
+using Umbraco.Automate.Core.Connections;
 using Umbraco.Automate.Core.Security;
+using Umbraco.Automate.Core.Settings;
 using Umbraco.Automate.OpenIddict.Controllers;
 using Umbraco.Automate.OpenIddict.Credentials;
 using Umbraco.Automate.OpenIddict.Credentials.Persistence;
 using Umbraco.Automate.OpenIddict.Extensions;
 using Umbraco.Automate.OpenIddict.Providers;
+using Umbraco.Automate.Slack.Actions;
 using Umbraco.Automate.Slack.Configuration;
+using Umbraco.Automate.Slack.Connection;
 
 namespace Umbraco.Automate.Slack.Tests.Integration;
 
 /// <summary>
 /// A real ASP.NET Core host on Kestrel carrying the OpenIddict client from the same registration
 /// <c>AddAutomateOpenIddict</c> and <c>SlackComposer</c> use, the real OAuth challenge and callback
-/// controllers, and the real credentials service and repository over in-memory SQLite. Only Slack's HTTP
-/// endpoints are faked (see <see cref="FakeSlackHandler"/>).
+/// controllers, and the real credentials service and repository over a throwaway SQLite file. Only Slack's
+/// HTTP endpoints are faked (see <see cref="FakeSlackHandler"/>).
 /// </summary>
 internal sealed class SlackOAuthTestHost : IAsyncDisposable
 {
     private readonly WebApplication _app;
-    private readonly SqliteConnection _connection;
+    private readonly string _databasePath;
     private readonly DbContextOptions<OpenIddictDbContext> _dbOptions;
 
     private SlackOAuthTestHost(
         WebApplication app,
-        SqliteConnection connection,
+        string databasePath,
         DbContextOptions<OpenIddictDbContext> dbOptions,
         FakeSlackHandler slack,
         CapturingLoggerProvider log)
     {
         Log = log;
         _app = app;
-        _connection = connection;
+        _databasePath = databasePath;
         _dbOptions = dbOptions;
         Slack = slack;
         BaseAddress = new Uri(app.Urls.First());
@@ -57,13 +62,76 @@ internal sealed class SlackOAuthTestHost : IAsyncDisposable
 
     public OpenIddictDbContext CreateDbContext() => new(_dbOptions);
 
+    /// <summary>Stores a Slack credential as a completed sign-in would, and returns its ID.</summary>
+    public async Task<Guid> StoreCredentialAsync(
+        string accessToken,
+        string? refreshToken,
+        DateTime? expiresUtc = null,
+        string? userAccessToken = null)
+    {
+        var credentials = await Services.GetRequiredService<IOAuthCredentialsService>().CreateCredentialsAsync(new OAuthCredentials
+        {
+            Provider = "Slack",
+            AccessToken = accessToken,
+            RefreshToken = refreshToken,
+            ExpiresUtc = expiresUtc,
+            UserAccessToken = userAccessToken,
+        });
+
+        return credentials.Id;
+    }
+
+    /// <summary>Gets the stored credential, read back from the database.</summary>
+    public async Task<OAuthCredentialsEntity> GetStoredCredentialAsync(Guid id)
+    {
+        await using var db = CreateDbContext();
+        return await db.OAuthCredentials.SingleAsync(c => c.Id == id);
+    }
+
+    /// <summary>Runs the real Send Slack Message action against a connection holding the credential.</summary>
+    public Task<ActionResult> SendMessageAsync(Guid credentialsId, CancellationToken cancellationToken = default)
+    {
+        var action = new SendMessageAction(
+            new ActionInfrastructure(new UnusedModelResolver()),
+            Services.GetRequiredService<IHttpClientFactory>(),
+            Services.GetRequiredService<IOAuthCredentialsService>());
+
+        return action.ExecuteAsync(
+            new ActionContext
+            {
+                AutomationId = Guid.NewGuid(),
+                RunId = Guid.NewGuid(),
+                StepId = Guid.NewGuid(),
+                ActionAlias = action.Alias,
+                Settings = new SendMessageSettings { Channel = "C1", Message = "Hello" },
+                Connection = new ConfiguredConnection(
+                    new Core.Connections.Connection { Id = Guid.NewGuid(), Alias = "slack", Name = "Slack", Type = "slack" },
+                    CreateConnectionType(),
+                    new SlackConnectionSettings { OAuthCredentialsId = credentialsId }),
+            },
+            cancellationToken);
+    }
+
+    /// <summary>Runs the check behind the backoffice's <b>Test connection</b> button.</summary>
+    public Task<ConnectionValidationResult> TestConnectionAsync(Guid credentialsId, CancellationToken cancellationToken = default)
+        => CreateConnectionType().ValidateAsync(
+            new SlackConnectionSettings { OAuthCredentialsId = credentialsId },
+            cancellationToken);
+
+    private SlackConnectionType CreateConnectionType() => new(
+        new ConnectionTypeInfrastructure(new UnusedModelResolver()),
+        Services.GetRequiredService<IOAuthCredentialsService>(),
+        Services.GetRequiredService<IHttpClientFactory>());
+
     /// <param name="botScopes">Bot scopes (<c>Umbraco:Automate:Providers:Slack:Scopes</c>).</param>
     /// <param name="userScopes">User scopes (<c>Umbraco:Automate:Providers:Slack:UserScopes</c>).</param>
     public static async Task<SlackOAuthTestHost> StartAsync(string[] botScopes, string[] userScopes)
     {
-        var connection = new SqliteConnection("DataSource=:memory:");
-        connection.Open();
-        var dbOptions = new DbContextOptionsBuilder<OpenIddictDbContext>().UseSqlite(connection).Options;
+        // A file, so every context gets its own connection as on a site: tests run steps in parallel, and one
+        // shared in-memory connection can't be used from two threads. Pooling=False releases the file on close.
+        var databasePath = Path.Combine(Path.GetTempPath(), $"slack_oauth_{Guid.NewGuid():N}.sqlite");
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false }.ToString();
+        var dbOptions = new DbContextOptionsBuilder<OpenIddictDbContext>().UseSqlite(connectionString).Options;
         await using (var context = new OpenIddictDbContext(dbOptions))
         {
             await context.Database.EnsureCreatedAsync();
@@ -105,7 +173,7 @@ internal sealed class SlackOAuthTestHost : IAsyncDisposable
         // The services AddAutomateOpenIddict registers that the OAuth controllers need, with the field
         // protector and database swapped for test doubles. The rest of it needs an Umbraco site.
         services.AddSingleton<ISensitiveFieldProtector, PassthroughFieldProtector>();
-        services.AddSingleton<IDbContextFactory<OpenIddictDbContext>>(new SharedConnectionDbContextFactory(dbOptions));
+        services.AddSingleton<IDbContextFactory<OpenIddictDbContext>>(new TestDbContextFactory(dbOptions));
         services.AddSingleton<OAuthCredentialsFactory>();
         services.AddSingleton<IOAuthCredentialsRepository, EFCoreOAuthCredentialsRepository>();
         services.AddSingleton<IOAuthProviderConfigurationSource, ConfigurationOAuthProviderConfigurationSource>();
@@ -150,14 +218,14 @@ internal sealed class SlackOAuthTestHost : IAsyncDisposable
         app.MapControllers();
         await app.StartAsync();
 
-        return new SlackOAuthTestHost(app, connection, dbOptions, slack, log);
+        return new SlackOAuthTestHost(app, databasePath, dbOptions, slack, log);
     }
 
     public async ValueTask DisposeAsync()
     {
         await _app.StopAsync();
         await _app.DisposeAsync();
-        _connection.Dispose();
+        File.Delete(_databasePath);
     }
 
     private sealed class ShortCircuitToFake(HttpMessageInvoker fake) : DelegatingHandler
@@ -209,10 +277,21 @@ internal sealed class SlackOAuthTestHost : IAsyncDisposable
         }
     }
 
-    private sealed class SharedConnectionDbContextFactory(DbContextOptions<OpenIddictDbContext> options)
+    private sealed class TestDbContextFactory(DbContextOptions<OpenIddictDbContext> options)
         : IDbContextFactory<OpenIddictDbContext>
     {
         public OpenIddictDbContext CreateDbContext() => new(options);
+    }
+
+    /// <summary>The tests hand settings over already resolved, so nothing should ask for this.</summary>
+    private sealed class UnusedModelResolver : IEditableModelResolver
+    {
+        public TModel? ResolveModel<TModel>(string modelId, object? data, EditableModelSchema? schema = null)
+            where TModel : class, new()
+            => throw new NotSupportedException();
+
+        public object? ResolveModel(string modelId, Type modelType, object? data, EditableModelSchema? schema = null)
+            => throw new NotSupportedException();
     }
 
     private sealed class PassthroughFieldProtector : ISensitiveFieldProtector
