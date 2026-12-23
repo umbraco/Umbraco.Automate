@@ -24,11 +24,16 @@ namespace Umbraco.Automate.Tests.Unit.Execution;
 
 public class AutomationExecutorTests
 {
+    /// <summary>A binding whose filter throws.</summary>
+    private const string Explode = "${ trigger.country | explode }";
+
     private readonly Mock<IWorkflowHost> _workflowHost = new();
     private readonly Mock<IWorkflowRegistry> _workflowRegistry = new();
     private readonly Mock<IAutomationRunRepository> _runRepo = new();
     private readonly Mock<IWorkspaceService> _workspaceService = new();
     private readonly Mock<IEventAggregator> _eventAggregator = new();
+    private readonly Mock<ILogger<AutomationExecutor>> _logger = new();
+    private readonly Mock<IBindingFilter> _explode = new();
     private readonly Umbraco.Automate.Core.Configuration.ExecutionOptions _executionOptions = new();
     private readonly Umbraco.Automate.Core.AutomateReadinessSignal _readinessSignal = new();
     private readonly AutomationExecutor _executor;
@@ -45,7 +50,9 @@ public class AutomationExecutorTests
         var actions = CreateActionCollection(action.Object);
         var controlFlow = new ControlFlowCollection(Enumerable.Empty<IControlFlow>);
         var pipeline = new ActionMiddlewarePipeline(new ActionMiddlewareCollection(Array.Empty<IActionMiddleware>));
-        var evaluator = new BindingEvaluator(new BindingFilterCollection(() => [new LowercaseFilter()]));
+        _explode.Setup(f => f.Alias).Returns("explode");
+        ExplodeWith(new InvalidOperationException("boom"));
+        var evaluator = new BindingEvaluator(new BindingFilterCollection(() => [new LowercaseFilter(), _explode.Object]));
         var conditionEvaluator = new ConditionEvaluator(evaluator);
 
         var services = new ServiceCollection();
@@ -123,7 +130,7 @@ public class AutomationExecutorTests
             metrics,
             _readinessSignal,
             _eventAggregator.Object,
-            Mock.Of<ILogger<AutomationExecutor>>());
+            _logger.Object);
     }
 
     [Fact]
@@ -635,6 +642,125 @@ public class AutomationExecutorTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_TriggerEdgeFilterThrows_FailsTheRunWithAnErrorNamingTheConnection()
+    {
+        var automation = CreateAutomationWithTriggerEdges(Explode);
+        var saved = CaptureSavedRuns();
+
+        var runId = await _executor.ExecuteAsync(automation, "user", null, null, CancellationToken.None);
+
+        saved[^1].Id.ShouldBe(runId);
+        saved[^1].Status.ShouldBe(AutomationRunStatus.Failed);
+        saved[^1].Error.ShouldBe("The filter on the connection to 'Step 1' (step1) failed: boom");
+        saved[^1].CompletedUtc.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TriggerEdgeFilterThrows_DoesNotStartTheWorkflow()
+    {
+        var automation = CreateAutomationWithTriggerEdges(Explode);
+
+        await _executor.ExecuteAsync(automation, "user", null, null, CancellationToken.None);
+
+        VerifyWorkflowStarted(Times.Never());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TriggerEdgeFilterThrows_PublishesRunCompletedOnce()
+    {
+        var automation = CreateAutomationWithTriggerEdges(Explode);
+
+        await _executor.ExecuteAsync(automation, "user", null, null, CancellationToken.None);
+
+        _eventAggregator.Verify(
+            p => p.PublishAsync(
+                It.Is<AutomationRunCompletedNotification>(n => n.Run.Status == AutomationRunStatus.Failed),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TriggerEdgeFilterThrows_LogsTheFiltersException()
+    {
+        // The run's error is only the message; the log is where the stack trace is found.
+        var automation = CreateAutomationWithTriggerEdges(Explode);
+
+        await _executor.ExecuteAsync(automation, "user", null, null, CancellationToken.None);
+
+        _logger.Verify(
+            l => l.Log(
+                LogLevel.Error,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.Is<Exception>(ex => ex.InnerException is InvalidOperationException),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TriggerEdgeFilterThrows_StepIsMissing_NamesItsId()
+    {
+        var missing = Guid.NewGuid();
+        var automation = new AutomationBuilder()
+            .AddStep(new StepConfigurationBuilder().WithActionAlias("testAction").WithName("Step").Build())
+            .WithConnection(Guid.Empty, missing, outcome: null, filter: MakeEqualsFilter(Explode, "dk"))
+            .Build();
+        var saved = CaptureSavedRuns();
+
+        await _executor.ExecuteAsync(automation, "user", null, null, CancellationToken.None);
+
+        saved[^1].Error.ShouldBe($"The filter on the connection to '{missing}' failed: boom");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TriggerEdgeFilterThrows_LaterEdgeWouldPass_StillFailsTheRun()
+    {
+        var automation = CreateAutomationWithTriggerEdges(Explode, "dk");
+        var saved = CaptureSavedRuns();
+
+        await _executor.ExecuteAsync(automation, "user", null, null, CancellationToken.None);
+
+        saved[^1].Status.ShouldBe(AutomationRunStatus.Failed);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_EarlierTriggerEdgePasses_DoesNotCheckALaterFilterThatThrows()
+    {
+        var automation = CreateAutomationWithTriggerEdges("dk", Explode);
+
+        await _executor.ExecuteAsync(automation, "user", null, null, CancellationToken.None);
+
+        VerifyWorkflowStarted(Times.Once());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CancelledDuringTheTriggerEdgeFilter_LetsTheCancellationThrough()
+    {
+        using var cancellation = new CancellationTokenSource();
+        _explode
+            .Setup(f => f.Apply(It.IsAny<object?>(), It.IsAny<string[]>()))
+            .Callback(cancellation.Cancel)
+            .Throws(() => new OperationCanceledException(cancellation.Token));
+        var automation = CreateAutomationWithTriggerEdges(Explode);
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => _executor.ExecuteAsync(automation, "user", null, null, cancellation.Token));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TriggerEdgeFilterTimesOutByItself_FailsTheRun()
+    {
+        // Nobody cancelled the run: the filter's own call did, which is the filter failing.
+        ExplodeWith(new TaskCanceledException("timed out"));
+        var automation = CreateAutomationWithTriggerEdges(Explode);
+        var saved = CaptureSavedRuns();
+
+        await _executor.ExecuteAsync(automation, "user", null, null, CancellationToken.None);
+
+        saved[^1].Error.ShouldBe("The filter on the connection to 'Step 1' (step1) failed: timed out");
+    }
+
+    [Fact]
     public async Task ExecuteAsync_StepConnectionFilterWithUnknownBindingFilter_DoesNotStartTheWorkflow()
     {
         // A filter between two steps runs after the source step has completed, where WorkflowCore
@@ -803,6 +929,14 @@ public class AutomationExecutorTests
         return saved;
     }
 
+    private void ExplodeWith(Exception exception)
+        => _explode.Setup(f => f.Apply(It.IsAny<object?>(), It.IsAny<string[]>())).Throws(exception);
+
+    private void VerifyWorkflowStarted(Times times)
+        => _workflowHost.Verify(
+            h => h.StartWorkflow(It.IsAny<string>(), It.IsAny<AutomationWorkflowData>(), It.IsAny<string>()),
+            times);
+
     private static ConditionSet MakeEqualsFilter(string left, string right)
         => new()
         {
@@ -825,6 +959,22 @@ public class AutomationExecutorTests
             .AddStep(step)
             .WithConnection(Guid.Empty, step.Id, outcome: null, filter: MakeEqualsFilter(left, right))
             .Build();
+    }
+
+    /// <summary>A step for each value, connected from the trigger with a filter that checks the value is "dk".</summary>
+    private static Automation CreateAutomationWithTriggerEdges(params string[] values)
+    {
+        var builder = new AutomationBuilder();
+        for (var i = 1; i <= values.Length; i++)
+        {
+            StepConfiguration step = new StepConfigurationBuilder()
+                .WithActionAlias("testAction").WithName($"Step {i}").WithAlias($"step{i}");
+            builder
+                .AddStep(step)
+                .WithConnection(Guid.Empty, step.Id, outcome: null, filter: MakeEqualsFilter(values[i - 1], "dk"));
+        }
+
+        return builder.Build();
     }
 
     private static Automation CreateAutomationWithStepConnectionFilter(string left)

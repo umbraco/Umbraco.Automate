@@ -61,7 +61,58 @@ public class FilteredOutcomeStepBodyTests
             InnerReturning(ExecutionResult.Next()),
             [Outcome(filter: Filter("DK", "${ trigger.country | cancel }"))]);
 
-        await Should.ThrowAsync<OperationCanceledException>(() => body.RunAsync(Context(country: "DK")));
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => body.RunAsync(Context(country: "DK", cancellationToken: new CancellationToken(canceled: true))));
+    }
+
+    [Fact]
+    public async Task RunAsync_FiltersOwnCallIsCancelled_IsTheFiltersError()
+    {
+        var body = new FilteredOutcomeStepBody(
+            InnerReturning(ExecutionResult.Next()),
+            [Outcome(filter: Filter("DK", "${ trigger.country | cancel }"))]);
+
+        await Should.ThrowAsync<ConnectionFilterException>(() => body.RunAsync(Context(country: "DK")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_FilterDoesNotFinish_LeavesOnThePointerThatTheBodyDid(bool cancelled)
+    {
+        var body = new FilteredOutcomeStepBody(
+            InnerReturning(ExecutionResult.Outcome("true")),
+            [Outcome(filter: Filter("DK", "${ trigger.country | cancel }"))]);
+        var context = Context(country: "DK", cancellationToken: new CancellationToken(cancelled));
+        context.ExecutionPointer.RetryCount = 2;
+        var before = DateTime.UtcNow;
+
+        await Should.ThrowAsync<Exception>(() => body.RunAsync(context));
+
+        var finished = context.ExecutionPointer.PersistenceData.ShouldBeOfType<FinishedStepPersistenceData>();
+        finished.Outcome.ShouldBe("true");
+        finished.FinishedUtc.ShouldBeInRange(before, DateTime.UtcNow);
+        context.ExecutionPointer.RetryCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RunAsync_BodyAlreadyFinished_OnlyChecksTheFilters()
+    {
+        var passing = Outcome(filter: Filter("DK"));
+        var failing = Outcome(filter: Filter("SE"));
+        var inner = new Mock<IStepBody>();
+        var body = new FilteredOutcomeStepBody(inner.Object, [passing, failing]);
+        var context = Context(country: "DK", persistenceData: new FinishedStepPersistenceData { Outcome = "true" });
+        context.ExecutionPointer.RetryCount = 2;
+
+        var result = await body.RunAsync(context);
+
+        inner.Verify(b => b.RunAsync(It.IsAny<IStepExecutionContext>()), Times.Never);
+        result.Proceed.ShouldBeTrue();
+        var value = result.OutcomeValue.ShouldBeOfType<FilteredOutcomeValue>();
+        value.Original.ShouldBe("true");
+        value.Passed.ShouldBe([passing]);
+        context.ExecutionPointer.RetryCount.ShouldBe(2); // The checks made so far still count.
     }
 
     private FilteredConnectionOutcome Outcome(ConditionSet? filter)
@@ -88,7 +139,11 @@ public class FilteredOutcomeStepBodyTests
         ],
     };
 
-    private static IStepExecutionContext Context(string country, object? item = null)
+    private static IStepExecutionContext Context(
+        string country,
+        object? item = null,
+        object? persistenceData = null,
+        CancellationToken cancellationToken = default)
     {
         var context = new Mock<IStepExecutionContext>();
         var workflow = new WorkflowInstance
@@ -97,7 +152,9 @@ public class FilteredOutcomeStepBodyTests
         };
         context.Setup(c => c.Workflow).Returns(workflow);
         context.Setup(c => c.Item).Returns(item);
-        context.Setup(c => c.CancellationToken).Returns(CancellationToken.None);
+        context.Setup(c => c.PersistenceData).Returns(persistenceData!);
+        context.Setup(c => c.ExecutionPointer).Returns(new ExecutionPointer { PersistenceData = persistenceData! });
+        context.Setup(c => c.CancellationToken).Returns(cancellationToken);
         return context.Object;
     }
 }

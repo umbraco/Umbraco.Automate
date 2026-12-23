@@ -1,3 +1,4 @@
+using Umbraco.Automate.Core.Automations;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
 
@@ -12,7 +13,8 @@ internal sealed class ControlFlowWorkflowStep : ConnectionFilteringWorkflowStep
 {
     private readonly StepBody _stepBody;
 
-    public ControlFlowWorkflowStep(StepBody stepBody)
+    public ControlFlowWorkflowStep(StepConfiguration configuration, StepBody stepBody)
+        : base(configuration)
     {
         _stepBody = stepBody;
     }
