@@ -11,6 +11,7 @@ using Umbraco.Automate.Core.Bindings;
 using Umbraco.Automate.Core.Connections;
 using Umbraco.Automate.Core.ControlFlow;
 using Umbraco.Automate.Core.Messaging;
+using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Notifications.Channels;
 using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Security;
@@ -90,6 +91,7 @@ public sealed class ServiceWriteLockRaceTests : IDisposable
             [
                 new AutomationVersionableEntityAdapter(
                     Mock.Of<IAutomationService>(),
+                    Mock.Of<IAutomationRunService>(),
                     settingsProtector,
                     NullLogger<AutomationVersionableEntityAdapter>.Instance),
                 new ConnectionVersionableEntityAdapter(

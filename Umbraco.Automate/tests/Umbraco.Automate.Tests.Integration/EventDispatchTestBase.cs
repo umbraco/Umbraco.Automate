@@ -17,6 +17,7 @@ using Umbraco.Automate.Core.Dispatch;
 using Umbraco.Automate.Core.Dispatch.Authorization;
 using Umbraco.Automate.Core.Execution;
 using Umbraco.Automate.Core.Messaging;
+using Umbraco.Automate.Core.Runs;
 using Umbraco.Automate.Core.Notifications.Channels;
 using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Security;
@@ -107,6 +108,7 @@ public abstract class EventDispatchTestBase : IAsyncLifetime
             [
                 new AutomationVersionableEntityAdapter(
                     Mock.Of<IAutomationService>(),
+                    Mock.Of<IAutomationRunService>(),
                     settingsProtector,
                     NullLogger<AutomationVersionableEntityAdapter>.Instance),
             ]),
