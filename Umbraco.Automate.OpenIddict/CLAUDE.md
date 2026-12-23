@@ -47,7 +47,8 @@ Umbraco.Automate.OpenIddict provides reusable OAuth connection infrastructure fo
 3. Connection settings reference an `OAuthCredentialsId` via the OAuth property editor (the editor submits a credential token; the save stores the id)
 4. The challenge controller redirects to the provider's authorize page in a popup
 5. The callback controller exchanges the auth code for tokens and stores them as `OAuthCredentials`
-6. At runtime, actions call `GetValidAccessTokenAsync()` which handles refresh transparently
+6. At runtime, actions send requests with `OAuthConnectionTypeBase.SendWithAccessTokenAsync()`, which gets the token from `GetValidAccessTokenAsync()` (refreshed when it is close to expiry) and, when the service rejects it, refreshes once and sends once more. A connection type overrides `IsAccessTokenRejectedAsync()` when its service doesn't answer 401
+7. All refreshes for one credential and token share a single request within the process, because some services accept a refresh token only once. The refresh runs apart from the caller's cancellation and Umbraco scope, so new tokens are always stored
 
 ### Database
 
