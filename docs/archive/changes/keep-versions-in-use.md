@@ -1,6 +1,6 @@
 # Version cleanup keeps the versions that unfinished runs still use
 
-> **Status:** Shipped in #827 into `v18/dev`. The follow-up below gets its own PR; the v19 and v17 ports are to come.
+> **Status:** Shipped in #827 into `v18/dev`. The follow-up below shipped in #830; the v19 and v17 ports are to come.
 
 Branch `v18/feature/keep-versions-in-use`, cut from `v18/dev`. Source: tracker issue #816.
 
@@ -79,7 +79,7 @@ Choices made during the build that this file left open. Dated, with who decided.
 ## Follow-ups
 
 - The run row can hold the wrong version (`AutomationExecutor` stores `PublishedVersion ?? Version`), so
-  the run view can show the steps of another version than the one that ran. Storing `automation.Version`
+  the run view can show another version's number and trigger. Its steps are always right. Storing `automation.Version`
   would also protect the right version in the moment before the workflow instance is linked to its run,
   and for the rare run where storing that link failed
 
