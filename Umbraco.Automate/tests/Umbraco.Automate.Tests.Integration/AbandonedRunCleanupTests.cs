@@ -49,6 +49,7 @@ public class AbandonedRunCleanupTests : IDisposable
     [Theory]
     [InlineData(AutomationRunStatus.Running, WorkflowStatus.Terminated)]
     [InlineData(AutomationRunStatus.Pending, WorkflowStatus.Complete)]
+    [InlineData(AutomationRunStatus.Suspended, WorkflowStatus.Terminated)]
     public async Task CleanupAbandonedRunsAsync_InstanceEndedPastTheGracePeriod_FailsTheRunAndItsSteps(
         AutomationRunStatus runStatus, WorkflowStatus instanceStatus)
     {
@@ -64,29 +65,34 @@ public class AbandonedRunCleanupTests : IDisposable
         step.Error.ShouldBe(AutomationRun.InterruptedError);
     }
 
-    [Fact]
-    public async Task CleanupAbandonedRunsAsync_InstanceOnlyJustEnded_LeavesTheRunAlone()
+    [Theory]
+    [InlineData(AutomationRunStatus.Running)]
+    [InlineData(AutomationRunStatus.Suspended)]
+    public async Task CleanupAbandonedRunsAsync_InstanceOnlyJustEnded_LeavesTheRunAlone(AutomationRunStatus runStatus)
     {
         var seeded = await SeedAsync(
-            AutomationRunStatus.Running, StepRunStatus.Running, WorkflowStatus.Complete, instanceEnded: JustNow);
+            runStatus, StepRunStatus.Running, WorkflowStatus.Complete, instanceEnded: JustNow);
 
         await CleanupAsync();
 
-        await ShouldBeUntouchedAsync(seeded, AutomationRunStatus.Running, StepRunStatus.Running);
+        await ShouldBeUntouchedAsync(seeded, runStatus, StepRunStatus.Running);
     }
 
     [Theory]
-    [InlineData(WorkflowStatus.Runnable)]
-    [InlineData(WorkflowStatus.Suspended)]
-    public async Task CleanupAbandonedRunsAsync_LiveInstance_LeavesTheRunAlone(WorkflowStatus instanceStatus)
+    [InlineData(AutomationRunStatus.Running, WorkflowStatus.Runnable)]
+    [InlineData(AutomationRunStatus.Running, WorkflowStatus.Suspended)]
+    [InlineData(AutomationRunStatus.Suspended, WorkflowStatus.Runnable)]
+    [InlineData(AutomationRunStatus.Suspended, WorkflowStatus.Suspended)]
+    public async Task CleanupAbandonedRunsAsync_LiveInstance_LeavesTheRunAlone(
+        AutomationRunStatus runStatus, WorkflowStatus instanceStatus)
     {
         // A CompleteTime on a live instance is not real, but it proves the status is what protects it.
         var seeded = await SeedAsync(
-            AutomationRunStatus.Running, StepRunStatus.Running, instanceStatus, instanceEnded: LongAgo);
+            runStatus, StepRunStatus.Running, instanceStatus, instanceEnded: LongAgo);
 
         await CleanupAsync();
 
-        await ShouldBeUntouchedAsync(seeded, AutomationRunStatus.Running, StepRunStatus.Running);
+        await ShouldBeUntouchedAsync(seeded, runStatus, StepRunStatus.Running);
     }
 
     [Theory]

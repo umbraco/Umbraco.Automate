@@ -10,7 +10,11 @@ namespace Umbraco.Automate.Persistence.Runs;
 
 /// <summary>
 /// What counts as a run whose execution was interrupted, and how such a run is failed. Shared so
-/// that startup recovery and a lease takeover cannot come to disagree about either.
+/// that startup recovery, the hourly clean-up and a lease takeover cannot come to disagree about either.
+/// <para>
+/// A run with a step left Pending or Running is failed, also when another branch of it waits for an
+/// approval or a delay: resuming it would run that step again and repeat its side effects (#824).
+/// </para>
 /// </summary>
 internal static class InterruptedRuns
 {
@@ -25,6 +29,14 @@ internal static class InterruptedRuns
         (int)AutomationRunStatus.Pending,
     ];
 
+    private static readonly int[] UnfinishedStatuses =
+        [.. NonTerminalStatuses, (int)AutomationRunStatus.Suspended];
+
+    /// <summary>
+    /// The statuses of a step that counts as cut short. A step can also be left Running because its
+    /// result couldn't be saved, and then ran again: its row stays Running until the run ends, and
+    /// counts as cut short all the same.
+    /// </summary>
     public static readonly int[] InterruptedStepStatuses =
     [
         (int)StepRunStatus.Pending,
@@ -37,22 +49,34 @@ internal static class InterruptedRuns
         (int)WorkflowStatus.Suspended,
     ];
 
-    /// <summary>
-    /// Reads the runs with a step in a durable status (Sleeping, WaitingForInput): WorkflowCore
-    /// resumes these naturally via its persistence mechanism.
-    /// </summary>
-    public static IQueryable<Guid> RunsWithWaitingSteps(UmbracoAutomateDbContext db)
-    {
-        var durableStepStatuses = new[]
-        {
-            (int)StepRunStatus.Sleeping,
-            (int)StepRunStatus.WaitingForInput,
-        };
+    private static readonly int[] WaitingStepStatuses =
+    [
+        (int)StepRunStatus.Sleeping,
+        (int)StepRunStatus.WaitingForInput,
+    ];
 
-        return db.StepRuns
-            .Where(sr => durableStepStatuses.Contains(sr.Status))
+    /// <summary>
+    /// The runs that can turn out to be interrupted: those Running or Pending, and those Suspended with a
+    /// step left Pending or Running. A run is Suspended while one of its branches waits for an approval,
+    /// and a step in another branch can be running then. When its workflow is suspended too, a user or a
+    /// failed step suspended the run, and it stays as it is until someone resumes it.
+    /// </summary>
+    public static IQueryable<AutomationRunEntity> PossiblyInterruptedRuns(UmbracoAutomateDbContext db) =>
+        db.AutomationRuns.Where(r => NonTerminalStatuses.Contains(r.Status)
+            || (r.Status == (int)AutomationRunStatus.Suspended
+                && db.StepRuns.Any(sr => sr.RunId == r.Id && InterruptedStepStatuses.Contains(sr.Status))
+                && !db.WorkflowInstances.Any(wi => wi.Id == r.WorkflowInstanceId
+                    && wi.Status == (int)WorkflowStatus.Suspended)));
+
+    /// <summary>
+    /// Reads the runs that only have to wait: a step is in a durable status (Sleeping, WaitingForInput),
+    /// which WorkflowCore resumes naturally via its persistence mechanism, and none counts as cut short.
+    /// </summary>
+    public static IQueryable<Guid> RunsWithWaitingSteps(UmbracoAutomateDbContext db) =>
+        db.StepRuns
+            .Where(sr => WaitingStepStatuses.Contains(sr.Status)
+                && !db.StepRuns.Any(other => other.RunId == sr.RunId && InterruptedStepStatuses.Contains(other.Status)))
             .Select(sr => sr.RunId);
-    }
 
     /// <summary>Reads <see cref="RunsWithWaitingSteps"/> across all runs.</summary>
     public static Task<List<Guid>> ReadRunsWithWaitingStepsAsync(
@@ -110,8 +134,8 @@ internal static class InterruptedRuns
             .Select(r => r.Id);
 
     /// <summary>
-    /// Drops the runs that can still resume: those with a waiting step or an unrouted event. Only
-    /// the given runs are looked at.
+    /// Drops the runs that can still resume: those with a waiting step or an unrouted event, and no step
+    /// cut short. Only the given runs are looked at.
     /// </summary>
     public static async Task<List<Guid>> ExceptResumableAsync(
         UmbracoAutomateDbContext db, List<Guid> runIds, CancellationToken cancellationToken)
@@ -145,9 +169,8 @@ internal static class InterruptedRuns
         CancellationToken cancellationToken)
     {
         // Most lock IDs that get this far have no run at all, so look for one before the wider reads.
-        var runIds = await db.AutomationRuns
+        var runIds = await PossiblyInterruptedRuns(db)
             .Where(r => r.WorkflowInstanceId == instanceId
-                && NonTerminalStatuses.Contains(r.Status)
                 && !db.WorkflowInstances.Any(wi => wi.Id == instanceId && wi.Status == (int)WorkflowStatus.Suspended))
             .Select(r => r.Id)
             .ToListAsync(cancellationToken);
@@ -173,9 +196,9 @@ internal static class InterruptedRuns
 
     /// <summary>
     /// Terminates the workflow instances of interrupted runs, then fails the runs and their unfinished
-    /// steps, and queues an <see cref="InterruptedRunMessage"/> for each run this call failed. A run and
-    /// its message are stored in one transaction: the caller's when it has one, as a lease takeover
-    /// does, else one per <see cref="BatchSize"/> runs.
+    /// steps, cancels their waiting steps, and queues an <see cref="InterruptedRunMessage"/> for each run
+    /// this call failed. A run and its message are stored in one transaction: the caller's when it has
+    /// one, as a lease takeover does, else one per <see cref="BatchSize"/> runs.
     /// </summary>
     /// <param name="db">The context.</param>
     /// <param name="runIds">The runs to fail.</param>
@@ -194,10 +217,10 @@ internal static class InterruptedRuns
         CancellationToken cancellationToken)
     {
         // Terminate the engine instances first, and outside the transactions below: if a later update
-        // fails, the worst case is a run that still reads Running over a stopped instance — which the
-        // hourly clean-up or the next startup recovers — rather than a Failed run whose instance the
-        // engine is about to resume. Held back until the runs are failed, a termination would leave the
-        // instance looking runnable to a node that joins meanwhile.
+        // fails, the worst case is an unfinished run over a stopped instance — which the hourly
+        // clean-up or the next startup recovers while its step still counts as cut short — rather than
+        // a Failed run whose instance the engine is about to resume. Held back until the runs are failed,
+        // a termination would leave the instance looking runnable to a node that joins meanwhile.
         var terminatedInstances = 0;
 
         if (instanceIds.Count > 0)
@@ -261,21 +284,22 @@ internal static class InterruptedRuns
     {
         // The run and step updates re-check status and instance state so they only touch runs that
         // are still in flight and whose instance is no longer live: a run that finished meanwhile,
-        // or whose instance was skipped above because a node just leased it, is left alone.
-        var failedSteps = await db.StepRuns
-            .Where(sr => runIds.Contains(sr.RunId)
-                && InterruptedStepStatuses.Contains(sr.Status)
-                && db.AutomationRuns.Any(r => r.Id == sr.RunId
-                    && NonTerminalStatuses.Contains(r.Status)
-                    && (r.WorkflowInstanceId == null
-                        || !db.WorkflowInstances.Any(wi => wi.Id == r.WorkflowInstanceId
-                            && LiveInstanceStatuses.Contains(wi.Status)))))
-            .ExecuteUpdateAsync(
-                s => s
-                    .SetProperty(sr => sr.Status, (int)StepRunStatus.Failed)
-                    .SetProperty(sr => sr.CompletedUtc, completedUtc)
-                    .SetProperty(sr => sr.Error, AutomationRun.InterruptedError),
-                cancellationToken);
+        // or whose instance was skipped above because a node just leased it, is left alone. That the
+        // instance has ended is enough for a Suspended run: no pass will move it on any more.
+        var endedRuns = db.AutomationRuns
+            .Where(r => UnfinishedStatuses.Contains(r.Status)
+                && (r.WorkflowInstanceId == null
+                    || !db.WorkflowInstances.Any(wi => wi.Id == r.WorkflowInstanceId
+                        && LiveInstanceStatuses.Contains(wi.Status))));
+
+        var failedSteps = await EndStepsAsync(
+            InterruptedStepStatuses, StepRunStatus.Failed, AutomationRun.InterruptedError);
+
+        // Nobody can answer a waiting approval any more, so it must leave the pending approvals list.
+        await EndStepsAsync(
+            [(int)StepRunStatus.WaitingForInput], StepRunStatus.Cancelled, StepRun.AwaitingInputWhenRunEndedError);
+        await EndStepsAsync(
+            [(int)StepRunStatus.Sleeping], StepRunStatus.Cancelled, StepRun.SleepingWhenRunEndedError);
 
         // One run per statement: an update only returns a count, and another server may be failing the
         // same runs, so this is what tells which of them were failed here. Always in ID order, so two
@@ -284,12 +308,8 @@ internal static class InterruptedRuns
 
         foreach (var runId in runIds.Order())
         {
-            var updated = await db.AutomationRuns
-                .Where(r => r.Id == runId
-                    && NonTerminalStatuses.Contains(r.Status)
-                    && (r.WorkflowInstanceId == null
-                        || !db.WorkflowInstances.Any(wi => wi.Id == r.WorkflowInstanceId
-                            && LiveInstanceStatuses.Contains(wi.Status))))
+            var updated = await endedRuns
+                .Where(r => r.Id == runId)
                 .ExecuteUpdateAsync(
                     s => s
                         .SetProperty(r => r.Status, (int)AutomationRunStatus.Failed)
@@ -306,6 +326,17 @@ internal static class InterruptedRuns
         await QueueMessagesAsync(db, failedRunIds, cancellationToken);
 
         return (failedRunIds.Count, failedSteps);
+
+        Task<int> EndStepsAsync(int[] from, StepRunStatus to, string error) => db.StepRuns
+            .Where(sr => runIds.Contains(sr.RunId)
+                && from.Contains(sr.Status)
+                && endedRuns.Any(r => r.Id == sr.RunId))
+            .ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(sr => sr.Status, (int)to)
+                    .SetProperty(sr => sr.CompletedUtc, completedUtc)
+                    .SetProperty(sr => sr.Error, error),
+                cancellationToken);
     }
 
     /// <summary>
