@@ -48,7 +48,7 @@ internal sealed class WorkflowHostLifecycle : BackgroundService
             await _stuckRunRecovery.RecoverStuckRunsAsync(stoppingToken);
 
             // Re-register workflow definitions for in-flight instances before starting the host,
-            // so WorkflowCore's poller can resume them without "not registered" errors.
+            // and end the ones that can no longer run.
             await _definitionRecovery.RecoverAsync(stoppingToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)

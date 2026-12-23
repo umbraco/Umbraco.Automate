@@ -58,7 +58,7 @@ public class WorkflowErrorHandlerCompositionTests
     /// notification handlers are discovered eagerly), and collection builders created on demand.
     /// Umbraco's own <c>UmbracoBuilder</c> needs a full host to construct.
     /// </summary>
-    private sealed class CompositionOnlyUmbracoBuilder : IUmbracoBuilder
+    internal sealed class CompositionOnlyUmbracoBuilder : IUmbracoBuilder
     {
         private readonly Dictionary<Type, ICollectionBuilder> _collectionBuilders = [];
 
