@@ -126,6 +126,13 @@ public sealed class ReplayRunController : RunControllerBase
                 .WithDetail(ex.Message)
                 .Build());
         }
+        catch (RateLimitExceededException ex)
+        {
+            return Conflict(new ProblemDetailsBuilder()
+                .WithTitle("Rate limit exceeded")
+                .WithDetail(ex.Message)
+                .Build());
+        }
 
         return Accepted();
     }
