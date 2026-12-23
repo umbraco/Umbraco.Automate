@@ -38,8 +38,10 @@ public class RunLifecycleRaceTests : IAsyncLifetime
     private readonly FillableQueue _queue = new();
     private readonly HookProxy _hostHooks;
     private readonly HookProxy _repositoryHooks;
+    private readonly HookProxy _engineRepositoryHooks;
     private readonly IWorkflowHost _hookedHost;
     private readonly IAutomationRunRepository _hookedRepository;
+    private readonly IAutomationRunRepository _hookedEngineRepository;
 
     private WorkflowEngineHost _host = null!;
     private AutomationRunService _runService = null!;
@@ -50,6 +52,8 @@ public class RunLifecycleRaceTests : IAsyncLifetime
         _hostHooks = (HookProxy)(object)_hookedHost;
         _hookedRepository = DispatchProxy.Create<IAutomationRunRepository, HookProxy>();
         _repositoryHooks = (HookProxy)(object)_hookedRepository;
+        _hookedEngineRepository = DispatchProxy.Create<IAutomationRunRepository, HookProxy>();
+        _engineRepositoryHooks = (HookProxy)(object)_hookedEngineRepository;
     }
 
     public async Task InitializeAsync()
@@ -68,7 +72,12 @@ public class RunLifecycleRaceTests : IAsyncLifetime
                 options.UseQueueProvider(_ => _queue);
             },
             configureServices: (services, dbContextFactory) =>
-                WorkflowEngineHost.AddProductionEngineServices(services, dbContextFactory, publisher.Object));
+                WorkflowEngineHost.AddProductionEngineServices(services, dbContextFactory, publisher.Object),
+            wrapRunRepository: repository =>
+            {
+                _engineRepositoryHooks.Inner = repository;
+                return _hookedEngineRepository;
+            });
 
         _hostHooks.Inner = _host.WorkflowHost;
         _repositoryHooks.Inner = _host.RunRepository;
@@ -260,6 +269,36 @@ public class RunLifecycleRaceTests : IAsyncLifetime
         result.ShouldBe(RunLifecycleResult.InvalidState);
     }
 
+    /// <summary>The engine read the run before the terminate, and saves what it made of it after.</summary>
+    [Theory]
+    [InlineData(EngineChange.Completes)]
+    [InlineData(EngineChange.Suspends)]
+    [InlineData(EngineChange.WaitsForInput)]
+    public async Task Terminate_WhileTheEngineChangesTheRun_KeepsItCancelled(EngineChange change)
+    {
+        _script.HoldAtGate = true;
+        _script.Failures = change is EngineChange.Suspends ? 1 : 0;
+        _script.WaitForInput = change is EngineChange.WaitsForInput;
+        var run = await StartUntilInStepAsync();
+        var terminated = new TaskCompletionSource<RunLifecycleResult>();
+        _engineRepositoryHooks.AfterOnce(nameof(IAutomationRunRepository.GetAsync), async () =>
+            terminated.SetResult(await _runService.TerminateRunAsync(run.Id)));
+
+        _script.OpenGate();
+
+        (await terminated.Task.WaitAsync(TestTimeouts.WorkflowWait)).ShouldBe(RunLifecycleResult.Success);
+        await WaitUntilEngineIsDoneAsync(run);
+        (await GetRunAsync(run.Id)).Status.ShouldBe(AutomationRunStatus.Cancelled);
+        _completedNotifications.ShouldBeEmpty();
+    }
+
+    public enum EngineChange
+    {
+        Completes,
+        Suspends,
+        WaitsForInput,
+    }
+
     // --- Helpers ---
 
     private async Task<AutomationRun> StartUntilSuspendedAsync()
@@ -328,7 +367,12 @@ public class RunLifecycleRaceTests : IAsyncLifetime
                 && (await _host.Persistence.GetWorkflowInstance(run.WorkflowInstanceId!)).Status == status,
             $"The workflow was not {status} after {executions} execution(s)");
 
-        // The engine holds the lock until after the run is updated.
+        await WaitUntilEngineIsDoneAsync(run);
+    }
+
+    /// <summary>The engine holds the workflow's lock until after it has updated the run.</summary>
+    private async Task WaitUntilEngineIsDoneAsync(AutomationRun run)
+    {
         await PollAsync(
             () => _host.WorkflowHost.LockProvider.AcquireLock(run.WorkflowInstanceId!, CancellationToken.None),
             "The engine did not finish its pass");
@@ -363,6 +407,8 @@ public class RunLifecycleRaceTests : IAsyncLifetime
         /// <summary>Makes the step wait an hour, which leaves its workflow Runnable with nothing to do.</summary>
         public bool SleepFirst { get; set; }
 
+        public bool WaitForInput { get; set; }
+
         public int Executions => Volatile.Read(ref _executions);
 
         public void OpenGate() => _gate.TrySetResult();
@@ -378,6 +424,11 @@ public class RunLifecycleRaceTests : IAsyncLifetime
             if (SleepFirst)
             {
                 return ActionResult.Sleep(TimeSpan.FromHours(1));
+            }
+
+            if (WaitForInput)
+            {
+                return ActionResult.WaitForInput("test.input", "key");
             }
 
             return execution <= Failures
@@ -438,6 +489,9 @@ public class RunLifecycleRaceTests : IAsyncLifetime
         public void Before(string method, Func<Task> hook) => _before[method] = hook;
 
         public void After(string method, Func<Task> hook) => _after[method] = hook;
+
+        public void AfterOnce(string method, Func<Task> hook)
+            => _after[method] = () => _after.TryRemove(method, out _) ? hook() : Task.CompletedTask;
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
