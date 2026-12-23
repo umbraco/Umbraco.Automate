@@ -1,5 +1,7 @@
 # Renew an OAuth token when the service rejects it
 
+> **Status:** Shipped in #803 into `v18/dev`. Three follow-ups are still open (below); the v19 and v17 ports are #804 and #805.
+
 Branch `v18/feature/oauth-refresh-rejected-token`, cut from `v18/dev`. Source: tracker issue #653.
 
 ## Problem
