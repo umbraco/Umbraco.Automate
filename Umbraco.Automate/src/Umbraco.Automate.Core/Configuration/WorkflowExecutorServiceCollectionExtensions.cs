@@ -36,6 +36,7 @@ internal static class WorkflowExecutorServiceCollectionExtensions
 
         services.TryAddTransient<WorkflowExecutor>();
         services.TryAddSingleton<WorkflowDefinitionRegistrar>();
+        services.TryAddSingleton<WorkflowEngineShutdown>();
 
         // A singleton, unlike WorkflowCore's own registration: it remembers what it could not build.
         services.AddSingleton<IWorkflowExecutor>(sp => ActivatorUtilities.CreateInstance<DefinitionBuildingWorkflowExecutor>(
