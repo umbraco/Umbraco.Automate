@@ -1534,6 +1534,7 @@ POST /api/automate/versions/{entityType}/{entityId}/{version}/rollback
 **Version cleanup** — background job with configurable retention:
 - Age-based: delete versions older than N days
 - Count-based: keep only the most recent N versions per entity
+- Never deleted: the published version of an automation, and every version that a Pending, Running or Suspended run uses. Once its last run has ended, such a version is cleaned up as usual.
 
 **Versionable entities**: `Automation` (with draft/publish lifecycle) and `Connection` (immediate on save, no draft/publish). Sensitive values in connection version snapshots are stored masked to prevent historical credential leakage.
 
@@ -1558,7 +1559,7 @@ Automations follow a **draft → publish** lifecycle, similar to most automation
 1. **Every save** creates a new `EntityVersion` record (entity type `"automation"`) with a full JSON snapshot of the definition (trigger, steps, connections, canvas state). `Version` auto-increments.
 2. **Publishing** sets `PublishedVersion = Version` and compiles the definition into a WorkflowCore workflow registration. Only published automations register triggers with the engine.
 3. **Editing a published automation** continues saving new draft versions without affecting the live version. The canvas shows a "unpublished changes" indicator (like Umbraco content).
-4. **In-flight runs** always execute against the version they started with (`AutomationRun.AutomationVersion`). Publishing a new version does not affect running instances.
+4. **In-flight runs** always execute against the version they started with. Publishing a new version does not affect running instances, and the version cleanup keeps their version.
 
 ### Rollback
 

@@ -52,7 +52,7 @@ internal interface IEntityVersionRepository
     /// Deletes all versions older than the specified threshold, excluding protected versions.
     /// </summary>
     /// <param name="threshold">Versions created before this date are eligible for deletion.</param>
-    /// <param name="protectedVersions">Versions that must not be deleted (e.g. published versions).</param>
+    /// <param name="protectedVersions">Versions that must not be deleted (e.g. published or in use by a run).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of versions deleted.</returns>
     Task<int> DeleteVersionsOlderThanAsync(
@@ -64,7 +64,7 @@ internal interface IEntityVersionRepository
     /// Deletes excess versions per entity, keeping only the most recent N versions and excluding protected versions.
     /// </summary>
     /// <param name="maxVersionsPerEntity">Maximum number of versions to keep per entity.</param>
-    /// <param name="protectedVersions">Versions that must not be deleted (e.g. published versions).</param>
+    /// <param name="protectedVersions">Versions that must not be deleted (e.g. published or in use by a run).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of versions deleted.</returns>
     Task<int> DeleteExcessVersionsAsync(

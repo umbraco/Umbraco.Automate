@@ -10,8 +10,9 @@ using Umbraco.Cms.Core.DependencyInjection;
 namespace Umbraco.Automate.Tests.Unit.Runs;
 
 /// <summary>
-/// Covers the default interface implementations of <see cref="IAutomationRunService.GetStepRunDataAsync"/>
-/// and <see cref="IAutomationRunService.GetTriggerDataAsync"/>, which keep implementations written
+/// Covers the default interface implementations of <see cref="IAutomationRunService.GetStepRunDataAsync"/>,
+/// <see cref="IAutomationRunService.GetTriggerDataAsync"/> and
+/// <see cref="IAutomationRunService.GetUnfinishedRunVersionReferencesAsync"/>, which keep implementations written
 /// before those members existed compiling and working. The defaults resolve their dependencies
 /// through the process-wide <see cref="StaticServiceProvider"/>, so these tests swap it and run in
 /// a non-parallel collection.
@@ -102,9 +103,27 @@ public sealed class AutomationRunServiceDefaultImplementationTests : IDisposable
         data.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task GetUnfinishedRunVersionReferences_Default_AsksTheRepositoryForUnfinishedRuns()
+    {
+        var automationId = Guid.NewGuid();
+        _runRepo
+            .Setup(r => r.GetRunVersionReferencesByStatusAsync(
+                It.Is<IReadOnlyCollection<AutomationRunStatus>>(s => s.SequenceEqual(new[]
+                {
+                    AutomationRunStatus.Pending, AutomationRunStatus.Running, AutomationRunStatus.Suspended,
+                })),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([(automationId, 4)]);
+
+        var references = await _service.GetUnfinishedRunVersionReferencesAsync();
+
+        references.ShouldBe([(automationId, 4)]);
+    }
+
     /// <summary>
     /// An implementation written against the interface before the run data members were added.
-    /// Only the two members under test matter; the rest are never called.
+    /// Only the members under test matter, and they are left to the defaults.
     /// </summary>
     private sealed class LegacyAutomationRunService : IAutomationRunService
     {

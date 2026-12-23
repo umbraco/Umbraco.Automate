@@ -103,7 +103,8 @@ public interface IEntityVersionService
         where TEntity : class, IVersionableEntity;
 
     /// <summary>
-    /// Cleans up old version records based on the configured policy.
+    /// Cleans up old version records based on the configured policy. Versions that are published or
+    /// used by an unfinished run are kept.
     /// </summary>
     Task<VersionCleanupResult> CleanupVersionsAsync(CancellationToken cancellationToken = default);
 }
