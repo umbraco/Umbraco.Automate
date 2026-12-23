@@ -108,9 +108,9 @@ public interface IAutomationRunService
 
     /// <summary>
     /// Gets each automation version that an unfinished run (Pending, Running or Suspended) uses, once.
-    /// The version is the one the engine runs, which can differ from
-    /// <see cref="AutomationRun.AutomationVersion"/>, or the run's own version when it has no workflow
-    /// instance yet.
+    /// The version is the one the engine runs, or <see cref="AutomationRun.AutomationVersion"/> when the
+    /// run has no workflow instance yet. The two only differ for runs started by an older version of
+    /// Automate, which could store the wrong version on the run.
     /// </summary>
     // TODO (V20): Remove the default implementation.
     // The default keeps existing implementations of this interface compiling. It resolves the
