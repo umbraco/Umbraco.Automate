@@ -56,7 +56,7 @@ internal sealed class CircuitBreakerService : ICircuitBreakerService
                 await HandleSuccessAsync(run.AutomationId, cancellationToken);
                 break;
 
-            // A server that stopped says nothing about the automation. The look-back window leaves
+            // Recovery failed it, which says nothing about the automation. The look-back window leaves
             // these runs out too, so the next real failure doesn't count them.
             case AutomationRunStatus.Failed when run.WasInterrupted:
                 break;

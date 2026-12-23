@@ -157,7 +157,7 @@ internal static class InterruptedRuns
     /// Terminates the workflow instances of interrupted runs, then fails the runs and their unfinished
     /// steps, and queues an <see cref="InterruptedRunMessage"/> for each run this call failed. A run and
     /// its message are stored in one transaction: the caller's when it has one, as a lease takeover
-    /// does, else one of its own.
+    /// does, else one per <see cref="BatchSize"/> runs.
     /// </summary>
     /// <param name="db">The context.</param>
     /// <param name="runIds">The runs to fail.</param>
@@ -175,7 +175,7 @@ internal static class InterruptedRuns
         DateTime leaseNowUtc,
         CancellationToken cancellationToken)
     {
-        // Terminate the engine instances first, and outside the transaction below: if a later update
+        // Terminate the engine instances first, and outside the transactions below: if a later update
         // fails, the worst case is a run that still reads Running over a stopped instance — which the
         // hourly clean-up or the next startup recovers — rather than a Failed run whose instance the
         // engine is about to resume. Held back until the runs are failed, a termination would leave the
@@ -212,17 +212,25 @@ internal static class InterruptedRuns
             return (runs, steps, terminatedInstances);
         }
 
-        // SQL Server retries on failure, which EF only allows for a transaction run by its strategy.
-        var (failedRuns, failedSteps) = await db.Database.CreateExecutionStrategy().ExecuteAsync(
-            async ct =>
-            {
-                await using var transaction = await db.Database.BeginTransactionAsync(ct);
-                var failed = await FailRunsAndQueueMessagesAsync(db, runIds, completedUtc, ct);
-                await transaction.CommitAsync(ct);
+        var failedRuns = 0;
+        var failedSteps = 0;
 
-                return failed;
-            },
-            cancellationToken);
+        foreach (var batch in runIds.Chunk(BatchSize))
+        {
+            // SQL Server retries on failure, which EF only allows for a transaction run by its strategy.
+            var (runs, steps) = await db.Database.CreateExecutionStrategy().ExecuteAsync(
+                async ct =>
+                {
+                    await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                    var failed = await FailRunsAndQueueMessagesAsync(db, batch.ToList(), completedUtc, ct);
+                    await transaction.CommitAsync(ct);
+
+                    return failed;
+                },
+                cancellationToken);
+            failedRuns += runs;
+            failedSteps += steps;
+        }
 
         return (failedRuns, failedSteps, terminatedInstances);
     }
