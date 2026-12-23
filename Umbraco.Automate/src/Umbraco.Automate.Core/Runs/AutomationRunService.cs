@@ -139,13 +139,14 @@ internal sealed class AutomationRunService : IAutomationRunService
 
         // RunFinalizer marks the run Suspended as the workflow is saved, but only logs it when that
         // fails, so it is marked here too. Not when the workflow runs again: then it was resumed already.
-        if (workflowSuspended && !await IsWorkflowSuspendedAsync(run.WorkflowInstanceId, cancellationToken))
+        // Not the caller's token: a caller that gives up must not leave the run Running.
+        if (workflowSuspended && !await IsWorkflowSuspendedAsync(run.WorkflowInstanceId, CancellationToken.None))
         {
             return RunLifecycleResult.Success;
         }
 
         run.Status = AutomationRunStatus.Suspended;
-        var runUpdated = await _runRepository.TryUpdateStatusAsync(run, [AutomationRunStatus.Running], cancellationToken);
+        var runUpdated = await _runRepository.TryUpdateStatusAsync(run, [AutomationRunStatus.Running], CancellationToken.None);
 
         // The engine also refuses when the run ended meanwhile: the call itself can take over an
         // abandoned lease, which fails the run.
