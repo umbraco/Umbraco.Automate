@@ -69,8 +69,8 @@ Choices made during the build that this file left open. Dated, with who decided.
   as the approved plan says, because that can be another version (change-build, plan, agent)
 - 23-12-2026: The new member on `IAutomationRunService` is public with a default implementation, instead
   of a separate internal service (change-build, plan, agent)
-
-- 23-12-2026: 23-12-2026: The published versions and the versions in use aren't de-duplicated in the adapter, because the cleanup puts them in a set (change-build, task 1, agent)
+- 23-12-2026: The adapter doesn't remove duplicates between the published versions and those in use,
+  because the cleanup puts them in a set (change-build, task 1, agent)
 
 ## Follow-ups
 
