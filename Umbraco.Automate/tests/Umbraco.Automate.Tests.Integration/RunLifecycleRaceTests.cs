@@ -205,6 +205,61 @@ public class RunLifecycleRaceTests : IAsyncLifetime
         await WaitForStatusAsync(run, EndedAfterResume);
     }
 
+    // --- Suspend ---
+
+    [Fact]
+    public async Task Suspend_RunFinishesBeforeTheEngineIsAsked_KeepsItsFinalStatus()
+    {
+        _script.HoldAtGate = true;
+        var run = await StartUntilInStepAsync();
+        _hostHooks.Before(nameof(IWorkflowHost.SuspendWorkflow), () => FinishAsync(run));
+
+        (await _runService.SuspendRunAsync(run.Id)).ShouldBe(RunLifecycleResult.InvalidState);
+
+        (await GetRunAsync(run.Id)).Status.ShouldBe(AutomationRunStatus.Completed);
+    }
+
+    [Fact]
+    public async Task Suspend_RunFinishesAfterTheEngineRefused_KeepsItsFinalStatus()
+    {
+        _script.HoldAtGate = true;
+        var run = await StartUntilInStepAsync();
+        _hostHooks.After(nameof(IWorkflowHost.SuspendWorkflow), () => FinishAsync(run));
+
+        (await _runService.SuspendRunAsync(run.Id)).ShouldBe(RunLifecycleResult.InvalidState);
+
+        (await GetRunAsync(run.Id)).Status.ShouldBe(AutomationRunStatus.Completed);
+    }
+
+    [Fact]
+    public async Task Suspend_BetweenPasses_SuspendsTheRunAndItCanBeResumed()
+    {
+        _script.SleepFirst = true;
+        var run = await StartAsync();
+        await WaitForPassAsync(run, 1, WorkflowStatus.Runnable);
+
+        (await _runService.SuspendRunAsync(run.Id)).ShouldBe(RunLifecycleResult.Success);
+
+        (await GetRunAsync(run.Id)).Status.ShouldBe(AutomationRunStatus.Suspended);
+        (await _runService.ResumeRunAsync(run.Id)).ShouldBe(RunLifecycleResult.Success);
+        (await GetRunAsync(run.Id)).Status.ShouldBe(AutomationRunStatus.Running);
+    }
+
+    // --- Terminate ---
+
+    [Fact]
+    public async Task Terminate_RunFinishesAfterItWasRead_KeepsItsFinalStatus()
+    {
+        _script.HoldAtGate = true;
+        var run = await StartUntilInStepAsync();
+        _repositoryHooks.After(nameof(IAutomationRunRepository.GetAsync), () => FinishAsync(run));
+
+        var result = await _runService.TerminateRunAsync(run.Id);
+
+        (await GetRunAsync(run.Id)).Status.ShouldBe(AutomationRunStatus.Completed);
+        result.ShouldBe(RunLifecycleResult.InvalidState);
+    }
+
     // --- Helpers ---
 
     private async Task<AutomationRun> StartUntilSuspendedAsync()
@@ -222,6 +277,12 @@ public class RunLifecycleRaceTests : IAsyncLifetime
         var run = await StartAsync();
         await PollAsync(() => Task.FromResult(_script.Executions == 1), "The step did not start");
         return run;
+    }
+
+    private async Task FinishAsync(AutomationRun run)
+    {
+        _script.OpenGate();
+        await WaitForPassAsync(run, 1, WorkflowStatus.Complete);
     }
 
     private async Task<AutomationRun> StartAsync()
@@ -299,6 +360,9 @@ public class RunLifecycleRaceTests : IAsyncLifetime
 
         public bool HoldAtGate { get; set; }
 
+        /// <summary>Makes the step wait an hour, which leaves its workflow Runnable with nothing to do.</summary>
+        public bool SleepFirst { get; set; }
+
         public int Executions => Volatile.Read(ref _executions);
 
         public void OpenGate() => _gate.TrySetResult();
@@ -309,6 +373,11 @@ public class RunLifecycleRaceTests : IAsyncLifetime
             if (HoldAtGate)
             {
                 await _gate.Task;
+            }
+
+            if (SleepFirst)
+            {
+                return ActionResult.Sleep(TimeSpan.FromHours(1));
             }
 
             return execution <= Failures

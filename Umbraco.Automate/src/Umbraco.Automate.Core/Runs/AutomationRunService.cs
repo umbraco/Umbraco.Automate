@@ -12,6 +12,9 @@ namespace Umbraco.Automate.Core.Runs;
 /// </summary>
 internal sealed class AutomationRunService : IAutomationRunService
 {
+    private static readonly AutomationRunStatus[] UnfinishedStatuses =
+        [AutomationRunStatus.Pending, AutomationRunStatus.Running, AutomationRunStatus.Suspended];
+
     private readonly IAutomationRunRepository _runRepository;
     private readonly IRunDataSanitizer _runDataSanitizer;
     private readonly IWorkflowHost _workflowHost;
@@ -131,17 +134,19 @@ internal sealed class AutomationRunService : IAutomationRunService
             return RunLifecycleResult.NoWorkflowInstance;
         }
 
-        // A refusal can mean the call itself took over an abandoned lease, which fails the run. Saving
-        // the copy read above would then bring the run back as Suspended.
-        if (!await _workflowHost.SuspendWorkflow(run.WorkflowInstanceId)
-            && (await _runRepository.GetAsync(runId, cancellationToken))?.Status is not AutomationRunStatus.Running)
+        // When the engine suspends the workflow, RunFinalizer marks the run Suspended as the workflow is
+        // saved. Marking it again here could undo a resume that came straight after. When the engine
+        // refuses, the run may have ended meanwhile: the call itself can take over an abandoned lease,
+        // which fails the run.
+        if (!await _workflowHost.SuspendWorkflow(run.WorkflowInstanceId))
         {
-            _logger.LogWarning("Cannot suspend run {RunId}: it ended while being suspended", runId);
-            return RunLifecycleResult.InvalidState;
+            run.Status = AutomationRunStatus.Suspended;
+            if (!await _runRepository.TryUpdateStatusAsync(run, [AutomationRunStatus.Running], cancellationToken))
+            {
+                _logger.LogWarning("Cannot suspend run {RunId}: it ended while being suspended", runId);
+                return RunLifecycleResult.InvalidState;
+            }
         }
-
-        run.Status = AutomationRunStatus.Suspended;
-        await _runRepository.SaveAsync(run, cancellationToken);
 
         _logger.LogInformation("Run {RunId} suspended via lifecycle API", runId);
         return RunLifecycleResult.Success;
@@ -278,7 +283,7 @@ internal sealed class AutomationRunService : IAutomationRunService
             return RunLifecycleResult.NotFound;
         }
 
-        if (run.Status is not (AutomationRunStatus.Running or AutomationRunStatus.Suspended or AutomationRunStatus.Pending))
+        if (!UnfinishedStatuses.Contains(run.Status))
         {
             _logger.LogWarning(
                 "Cannot terminate run {RunId} in status {Status}", runId, run.Status);
@@ -298,7 +303,11 @@ internal sealed class AutomationRunService : IAutomationRunService
         run.Status = AutomationRunStatus.Cancelled;
         run.CompletedUtc = DateTime.UtcNow;
         run.Error ??= "Workflow terminated by user";
-        await _runRepository.SaveAsync(run, cancellationToken);
+        if (!await _runRepository.TryUpdateStatusAsync(run, UnfinishedStatuses, cancellationToken))
+        {
+            _logger.LogWarning("Cannot terminate run {RunId}: it ended while being terminated", runId);
+            return RunLifecycleResult.InvalidState;
+        }
 
         // A step suspended on WaitForInput (e.g. RequestApprovalAction) has no next step
         // running, so RunCancellationStepMiddleware never observes it, and RunFinalizer
