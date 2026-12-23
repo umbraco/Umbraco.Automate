@@ -112,8 +112,11 @@ public class WorkflowHostLifecycleTests
         var definitionRecovery = new WorkflowDefinitionRecovery(
             _persistence.Object,
             Mock.Of<IWorkflowRegistry>(),
-            Mock.Of<IWorkflowCompiler>(),
-            Mock.Of<IAutomationService>(),
+            new WorkflowDefinitionRegistrar(
+                Mock.Of<IWorkflowRegistry>(),
+                Mock.Of<IWorkflowCompiler>(),
+                Mock.Of<IAutomationService>(),
+                NullLogger<WorkflowDefinitionRegistrar>.Instance),
             NullLogger<WorkflowDefinitionRecovery>.Instance);
 
         return new WorkflowHostLifecycle(
