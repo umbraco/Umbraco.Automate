@@ -141,6 +141,29 @@ public class EFCoreWorkflowLockTakeoverTests : IDisposable
         await ShouldBeUntouchedAsync(status, StepRunStatus.Running);
     }
 
+    /// <summary>
+    /// A node can stop after it suspended a workflow but before it released the lease. The run is Running
+    /// again when it is resumed, and the resume is what takes the lease over (#796).
+    /// </summary>
+    [Fact]
+    public async Task TryAcquireAsync_AbandonedLeaseOfASuspendedInstance_LeavesTheRunAlone()
+    {
+        var instanceId = await SeedRunAsync(AutomationRunStatus.Running, StepRunStatus.Failed);
+        await using (var db = _fixture.CreateContext())
+        {
+            (await db.WorkflowInstances.SingleAsync()).Status = (int)WorkflowStatus.Suspended;
+            await db.SaveChangesAsync();
+        }
+
+        await SeedExpiredLeaseAsync(instanceId, PreviousOwner);
+
+        (await AcquireAsync(Store(), instanceId, NewOwner)).ShouldBeTrue();
+
+        await using var saved = _fixture.CreateContext();
+        (await saved.AutomationRuns.SingleAsync()).Status.ShouldBe((int)AutomationRunStatus.Running);
+        (await saved.WorkflowInstances.SingleAsync()).Status.ShouldBe((int)WorkflowStatus.Suspended);
+    }
+
     [Theory]
     [InlineData("evt:x")]
     [InlineData("poll runnables")]
@@ -176,6 +199,7 @@ public class EFCoreWorkflowLockTakeoverTests : IDisposable
 
         await using var db = _fixture.CreateContext();
         (await db.AutomationRuns.SingleAsync()).CompletedUtc.ShouldBe(winnerNow);
+        (await db.OutboxMessages.CountAsync()).ShouldBe(1);
     }
 
     [Fact]
@@ -273,6 +297,20 @@ public class EFCoreWorkflowLockTakeoverTests : IDisposable
         await ShouldBeOwnedByAsync(instanceId, NewOwner);
     }
 
+    [Fact]
+    public async Task TryAcquireAsync_TakeoverThatFailsToCommitOnce_QueuesOneMessageWhenRetried()
+    {
+        var instanceId = await SeedRunAsync(AutomationRunStatus.Running, StepRunStatus.Running);
+        await SeedStateAsync(instanceId, LeaseState.Abandoned);
+        var interceptor = new FailFirstCommitInterceptor();
+
+        var acquired = await AcquireAsync(RetryingStore(interceptor), instanceId, NewOwner);
+
+        interceptor.Fired.ShouldBeTrue();
+        acquired.ShouldBeTrue();
+        await ShouldBeFailedAsync();
+    }
+
     /// <summary>A store on a context that retries, as SQL Server's does in production.</summary>
     private EFCoreWorkflowLockStore RetryingStore(params IInterceptor[] interceptors) => new(
         new TestDbContextFactory(() => _fixture.CreateContext(b =>
@@ -363,9 +401,10 @@ public class EFCoreWorkflowLockTakeoverTests : IDisposable
         await using var db = _fixture.CreateContext();
         var run = await db.AutomationRuns.SingleAsync();
         run.Status.ShouldBe((int)AutomationRunStatus.Failed);
-        run.Error.ShouldBe(InterruptedRuns.InterruptedError);
+        run.Error.ShouldBe(AutomationRun.InterruptedError);
         (await db.StepRuns.SingleAsync()).Status.ShouldBe((int)StepRunStatus.Failed);
         (await db.WorkflowInstances.SingleAsync()).Status.ShouldBe((int)WorkflowStatus.Terminated);
+        (await db.OutboxMessages.SingleAsync()).IdempotencyKey.ShouldBe(run.Id.ToString());
     }
 
     private async Task ShouldBeUntouchedAsync(AutomationRunStatus runStatus, StepRunStatus stepStatus)
@@ -376,6 +415,7 @@ public class EFCoreWorkflowLockTakeoverTests : IDisposable
         run.Error.ShouldBeNull();
         (await db.StepRuns.SingleAsync()).Status.ShouldBe((int)stepStatus);
         (await db.WorkflowInstances.SingleAsync()).Status.ShouldBe((int)WorkflowStatus.Runnable);
+        (await db.OutboxMessages.AnyAsync()).ShouldBeFalse();
     }
 
     private async Task ShouldBeOwnedByAsync(string lockId, Guid ownerToken)
@@ -405,7 +445,7 @@ public class EFCoreWorkflowLockTakeoverTests : IDisposable
         }
     }
 
-    // The run is the last thing written, so everything before it has to be rolled back with it.
+    // The run is written after the lease, the instance and the steps, which have to be rolled back with it.
     private sealed class FailFirstRunUpdateInterceptor(Exception failure) : DbCommandInterceptor
     {
         private int _fired;
@@ -477,6 +517,23 @@ public class EFCoreWorkflowLockTakeoverTests : IDisposable
 
             return ValueTask.FromResult(result);
         }
+    }
+
+    // Nothing is committed, so the whole transaction has to be done again.
+    private sealed class FailFirstCommitInterceptor : DbTransactionInterceptor
+    {
+        private int _fired;
+
+        public bool Fired => _fired != 0;
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction,
+            TransactionEventData eventData,
+            InterceptionResult result,
+            CancellationToken cancellationToken = default)
+            => Interlocked.Exchange(ref _fired, 1) == 0
+                ? throw new TransientException()
+                : ValueTask.FromResult(result);
     }
 
     private sealed class LoseFirstCommitAcknowledgementInterceptor : DbTransactionInterceptor

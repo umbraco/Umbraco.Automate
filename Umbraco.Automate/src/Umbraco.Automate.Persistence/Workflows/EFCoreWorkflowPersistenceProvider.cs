@@ -220,7 +220,8 @@ internal sealed class EFCoreWorkflowPersistenceProvider : IPersistenceProvider
 
     public async Task<IEnumerable<string>> GetRunnableInstances(DateTime asAt, CancellationToken cancellationToken)
     {
-        var ticks = asAt.Ticks;
+        // WorkflowCore's poller passes local time, NextExecution holds UTC ticks.
+        var ticks = asAt.ToUniversalTime().Ticks;
         var runnableStatus = (int)WorkflowStatus.Runnable;
 
         await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
@@ -430,13 +431,20 @@ internal sealed class EFCoreWorkflowPersistenceProvider : IPersistenceProvider
 
     public async Task ScheduleCommand(ScheduledCommand command)
     {
+        var executeTime = new DateTime(command.ExecuteTime, DateTimeKind.Utc);
+
         await using var db = await _dbContextFactory.CreateDbContextAsync();
+
+        if (await IsWakeUpPendingAsync(db, command, executeTime))
+        {
+            return;
+        }
 
         db.ScheduledCommands.Add(new ScheduledCommandEntity
         {
             CommandName = command.CommandName,
             Data = command.Data,
-            ExecuteTime = new DateTime(command.ExecuteTime, DateTimeKind.Utc),
+            ExecuteTime = executeTime,
         });
         await db.SaveChangesAsync();
     }
@@ -464,6 +472,24 @@ internal sealed class EFCoreWorkflowPersistenceProvider : IPersistenceProvider
         }
 
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    // A pending wake-up that is no later than the new one covers it, as executing it schedules the next.
+    // A due row doesn't count: ProcessCommands queues it before deleting it, so the new one would be lost.
+    private static async Task<bool> IsWakeUpPendingAsync(
+        UmbracoAutomateDbContext db, ScheduledCommand command, DateTime executeTime)
+    {
+        var now = DateTime.UtcNow;
+        if (executeTime <= now)
+        {
+            return false;
+        }
+
+        return await db.ScheduledCommands.AnyAsync(c =>
+            c.CommandName == command.CommandName
+            && c.Data == command.Data
+            && c.ExecuteTime > now
+            && c.ExecuteTime <= executeTime);
     }
 
     // === Entity mapping ===

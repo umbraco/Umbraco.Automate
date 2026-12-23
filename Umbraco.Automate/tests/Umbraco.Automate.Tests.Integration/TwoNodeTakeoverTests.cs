@@ -1,12 +1,15 @@
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Umbraco.Automate.Core.Actions;
 using Umbraco.Automate.Core.Automations;
+using Umbraco.Automate.Core.Configuration;
 using Umbraco.Automate.Core.Execution;
 using Umbraco.Automate.Core.Persistence.Scoping;
 using Umbraco.Automate.Core.Runs;
+using Umbraco.Automate.Extensions;
 using Umbraco.Automate.Persistence;
 using Umbraco.Automate.Persistence.Workflows;
 using Umbraco.Automate.Testing.Builders;
@@ -16,6 +19,7 @@ using Umbraco.Cms.Core.Events;
 using Umbraco.Cms.Core.Scoping;
 using WorkflowCore.Interface;
 using WorkflowCore.Models;
+using WorkflowCore.Services;
 
 namespace Umbraco.Automate.Tests.Integration;
 
@@ -23,6 +27,7 @@ namespace Umbraco.Automate.Tests.Integration;
 /// Two real WorkflowCore hosts on one database, wired as production wires a node: the lease-backed
 /// lock provider, the EF persistence provider and the cancellation middleware. Node B starts a run
 /// and then fails in different ways while it is in the first step; node A is the survivor (#670).
+/// Node A never ran the automation, so it has to build the definition itself (#799).
 /// </summary>
 [Collection("WorkflowHost")]
 public sealed class TwoNodeTakeoverTests : IAsyncLifetime
@@ -35,14 +40,20 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
     private static readonly TimeSpan RenewalInterval = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
 
+    private static readonly TimeSpan EnginePollInterval = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromMilliseconds(500);
+
     private readonly SharedSqliteDatabase _database = new(busyTimeoutSeconds: 30);
     private readonly Probe _probe = new();
     private readonly List<Node> _nodes = [];
     private readonly Automation _automation;
+    private volatile bool _automationDeleted;
+    private int _failingLoads;
 
     public TwoNodeTakeoverTests()
     {
         var first = Step(GatedStepAlias, "first");
+        first.ErrorBehavior = StepErrorBehavior.Suspend;
         var second = Step(FollowingStepAlias, "second");
 
         _automation = new AutomationBuilder()
@@ -107,6 +118,8 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
         run.Error.ShouldBe("Recovered after application restart — workflow was interrupted");
         (await db.StepRuns.SingleAsync()).Status.ShouldBe((int)StepRunStatus.Failed);
         (await db.WorkflowInstances.SingleAsync()).Status.ShouldBe((int)WorkflowStatus.Terminated);
+        (await db.OutboxMessages.SingleAsync(m => m.Topic == InterruptedRunMessage.TopicName))
+            .IdempotencyKey.ShouldBe(run.Id.ToString());
     }
 
     [Fact]
@@ -115,18 +128,82 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
         // Nothing here waits for a lease to expire, so one long enough that a stall cannot expire it.
         var (b, _, instanceId) = await StartRunOnBAsync(TimeSpan.FromSeconds(30));
 
-        // B finishes the pass it is in and releases the lease, but takes no new one before stopping.
-        b.Locks.StopAcquiring();
-        _probe.OpenGate();
-        await WaitForAsync(() => b.Locks.ReleaseCount(instanceId) > 0, "node B to release the lease");
-        _nodes.Remove(b);
-        await b.Host.DisposeAsync();
+        await StopBetweenPassesAsync(b, instanceId);
 
-        await WaitForAsync(
-            async db => (await db.AutomationRuns.SingleAsync()).Status != (int)AutomationRunStatus.Running,
-            "the run to finish");
+        await WaitForRunToFinishAsync();
 
         _probe.Executions.ShouldBe(["B:first", "A:second"]);
+
+        await using var db = _database.CreateContext();
+        (await db.AutomationRuns.SingleAsync()).Status.ShouldBe((int)AutomationRunStatus.Completed);
+    }
+
+    [Fact]
+    public async Task AutomationDeletedBeforeTheTakeover_TheSurvivorTerminatesTheWorkflowAndFailsTheRun()
+    {
+        var (b, _, instanceId) = await StartRunOnBAsync(TimeSpan.FromSeconds(30));
+
+        _automationDeleted = true;
+        await StopBetweenPassesAsync(b, instanceId);
+
+        await WaitForRunToFinishAsync();
+
+        _probe.Executions.ShouldBe(["B:first"]);
+
+        await using var db = _database.CreateContext();
+        (await db.AutomationRuns.SingleAsync()).Status.ShouldBe((int)AutomationRunStatus.Failed);
+        (await db.WorkflowInstances.SingleAsync()).Status.ShouldBe((int)WorkflowStatus.Terminated);
+    }
+
+    [Fact]
+    public async Task SurvivorLacksTheStepType_TheRunWaitsForANodeThatHasIt()
+    {
+        var (b, a, instanceId) = await StartRunOnBAsync(TimeSpan.FromSeconds(30), survivorHasEveryStep: false);
+        await StopBetweenPassesAsync(b, instanceId);
+
+        // A loads the automation once a retry round, so its loads count the rounds.
+        await WaitForAsync(() => a.Loads.Count >= 8, "node A to try the workflow over several rounds");
+        var messages = a.Queue.WorkflowMessages(instanceId);
+        var problems = a.Logs.WarningsAndErrors;
+        var rounds = a.Loads.Count;
+
+        _probe.Executions.ShouldBe(["B:first"]);
+
+        // About two a round: the scheduled wake-up, and the poller finding the instance due. Without
+        // postponing it is over seven, so the limit leaves room for a slow agent.
+        messages.ShouldBeLessThanOrEqualTo(5 * rounds);
+
+        // The compiler's warning about the missing step and the one about postponing.
+        problems.ShouldBeLessThanOrEqualTo(3 * rounds);
+
+        await using (var db = _database.CreateContext())
+        {
+            (await db.AutomationRuns.SingleAsync()).Status.ShouldBe((int)AutomationRunStatus.Running);
+            (await db.WorkflowInstances.SingleAsync()).Status.ShouldBe((int)WorkflowStatus.Runnable);
+        }
+
+        await StartNodeAsync("C", TimeSpan.FromSeconds(30));
+        await WaitForRunToFinishAsync();
+
+        _probe.Executions.ShouldBe(["B:first", "C:second"]);
+
+        await using var after = _database.CreateContext();
+        (await after.AutomationRuns.SingleAsync()).Status.ShouldBe((int)AutomationRunStatus.Completed);
+    }
+
+    [Fact]
+    public async Task LoadingTheAutomationFailsOnce_TheSurvivorCompletesTheRunLater()
+    {
+        var (b, a, instanceId) = await StartRunOnBAsync(TimeSpan.FromSeconds(30));
+
+        _failingLoads = 1;
+        await StopBetweenPassesAsync(b, instanceId);
+
+        await WaitForRunToFinishAsync();
+
+        _probe.Executions.ShouldBe(["B:first", "A:second"]);
+        a.Loads.Count.ShouldBeGreaterThan(1);
+        a.Logs.WarningsAndErrors.ShouldBeGreaterThan(0);
 
         await using var db = _database.CreateContext();
         (await db.AutomationRuns.SingleAsync()).Status.ShouldBe((int)AutomationRunStatus.Completed);
@@ -159,8 +236,35 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
         step.Error.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task NodeDiesAfterSuspendingTheWorkflow_TheRunCanBeResumedOnTheSurvivor()
+    {
+        var (b, a, _) = await StartRunOnBAsync();
+
+        // B suspends the workflow because its step failed, but never releases the lease.
+        b.Locks.Die();
+        b.Heartbeats.Die();
+        _probe.FailGatedStep = true;
+        _probe.OpenGate();
+        await WaitForAsync(
+            async db => (await db.AutomationRuns.SingleAsync()).Status == (int)AutomationRunStatus.Suspended,
+            "the run to be suspended");
+        await WaitForAsync(
+            async db => (await db.WorkflowLocks.SingleAsync(l => l.LockId == db.AutomationRuns.Single().WorkflowInstanceId))
+                .ExpiresUtc < DateTime.UtcNow,
+            "node B's lease to expire");
+
+        _probe.FailGatedStep = false;
+        var runId = (await a.Host.RunRepository.GetPagedByAutomationAsync(_automation.Id)).Items.Single().Id;
+        (await a.Host.CreateRunService().ResumeRunAsync(runId)).ShouldBe(RunLifecycleResult.Success);
+
+        await WaitForAsync(() => _probe.Executions.Count == 3, "node A to finish the run");
+        _probe.Executions.ShouldBe(["B:first", "A:first", "A:second"]);
+    }
+
     /// <summary>Starts node B, has it start the run and waits in its first step, then starts node A.</summary>
-    private async Task<(Node B, Node A, string InstanceId)> StartRunOnBAsync(TimeSpan? leaseDuration = null)
+    private async Task<(Node B, Node A, string InstanceId)> StartRunOnBAsync(
+        TimeSpan? leaseDuration = null, bool survivorHasEveryStep = true)
     {
         var lease = leaseDuration ?? LeaseDuration;
         var b = await StartNodeAsync("B", lease);
@@ -173,35 +277,94 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
             "the run to get its workflow instance");
 
         // Started only now, so it cannot be the node that picks the run up first.
-        var a = await StartNodeAsync("A", lease);
-
-        // What WorkflowDefinitionRecovery does for a node that did not start the run.
-        a.Host.Services.GetRequiredService<IWorkflowRegistry>().RegisterWorkflow(
-            a.Host.Services.GetRequiredService<IWorkflowCompiler>()
-                .Compile(_automation, $"automate-{_automation.Id}-v{_automation.Version}"));
+        var a = await StartNodeAsync("A", lease, survivorHasEveryStep);
 
         return (b, a, instanceId);
     }
 
-    private async Task<Node> StartNodeAsync(string name, TimeSpan leaseDuration)
+    /// <summary>B finishes the pass it is in and releases the lease, but takes no new one before stopping.</summary>
+    private async Task StopBetweenPassesAsync(Node b, string instanceId)
     {
+        b.Locks.StopAcquiring();
+        _probe.OpenGate();
+        await WaitForAsync(() => b.Locks.ReleaseCount(instanceId) > 0, "node B to release the lease");
+        _nodes.Remove(b);
+        await b.Host.DisposeAsync();
+    }
+
+    private Task WaitForRunToFinishAsync()
+        => WaitForAsync(
+            async db => (await db.AutomationRuns.SingleAsync()).Status != (int)AutomationRunStatus.Running,
+            "the run to finish");
+
+    private async Task<Node> StartNodeAsync(string name, TimeSpan leaseDuration, bool hasEveryStep = true)
+    {
+        var queue = new CountingQueueProvider(new SingleNodeQueueProvider());
+        var logs = new CountingLoggerProvider();
+        var loads = new Counter();
+
         var host = await WorkflowEngineHost.StartAsync(
-            deps => [new GatedStepAction(deps, _probe, name), new FollowingStepAction(deps, _probe, name)],
+            deps => hasEveryStep
+                ? [new GatedStepAction(deps, _probe, name), new FollowingStepAction(deps, _probe, name)]
+                : [new GatedStepAction(deps, _probe, name)],
             configureWorkflow: options =>
             {
-                options.UsePollInterval(TimeSpan.FromMilliseconds(100));
+                options.UsePollInterval(EnginePollInterval);
                 options.UseDistributedLockManager(sp => sp.GetRequiredService<WorkflowLockProvider>());
+                options.UseQueueProvider(_ => queue);
             },
-            configureServices: (services, dbContextFactory) => ConfigureServices(services, dbContextFactory, leaseDuration),
+            configureServices: (services, dbContextFactory) =>
+            {
+                ConfigureServices(services, dbContextFactory, leaseDuration);
+                services.AddLogging(b => b.AddProvider(logs));
+                services.AddSingleton(AutomationStore(loads, queue));
+                services.Configure<ExecutionOptions>(o =>
+                {
+                    o.PollInterval = EnginePollInterval;
+                    o.DefaultRetryInterval = RetryInterval;
+                });
+            },
             createContext: _database.CreateContext);
 
         var node = new Node(
             host,
             host.Services.GetRequiredService<MortalLockStore>(),
-            host.Services.GetRequiredService<MortalHeartbeatStore>());
+            host.Services.GetRequiredService<MortalHeartbeatStore>(),
+            queue,
+            logs,
+            loads);
         _nodes.Add(node);
 
         return node;
+    }
+
+    /// <summary>
+    /// What a node reads the automation from. Each read of the version snapshot is counted, and the
+    /// first one starts the node's queue count afresh.
+    /// </summary>
+    private IAutomationService AutomationStore(Counter loads, CountingQueueProvider queue)
+    {
+        Automation? Read() => _automationDeleted ? null : _automation;
+
+        var service = new Mock<IAutomationService>();
+        service.Setup(s => s.GetAutomationVersionSnapshotAsync(
+                _automation.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                // What the poller queued while another node still held the run says nothing about retries.
+                if (loads.Increment() == 1)
+                {
+                    queue.ResetCount();
+                }
+
+                return Interlocked.Decrement(ref _failingLoads) >= 0
+                    ? throw new InvalidOperationException("The database is not there.")
+                    : Read();
+            });
+        service.Setup(s => s.GetAutomationAsync(_automation.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Read);
+
+        return service.Object;
     }
 
     private static void ConfigureServices(
@@ -232,6 +395,7 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
 
         services.AddMemoryCache();
         services.AddWorkflowStepMiddleware<RunCancellationStepMiddleware>();
+        services.ReplaceWorkflowExecutor();
 
         var scopeProvider = new Mock<ICoreScopeProvider> { DefaultValue = DefaultValue.Mock };
         services.AddSingleton(scopeProvider.Object);
@@ -271,7 +435,82 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
         Settings = new Dictionary<string, object?>(),
     };
 
-    private sealed record Node(WorkflowEngineHost Host, MortalLockStore Locks, MortalHeartbeatStore Heartbeats);
+    private sealed record Node(
+        WorkflowEngineHost Host,
+        MortalLockStore Locks,
+        MortalHeartbeatStore Heartbeats,
+        CountingQueueProvider Queue,
+        CountingLoggerProvider Logs,
+        Counter Loads);
+
+    private sealed class Counter
+    {
+        private int _count;
+
+        public int Count => Volatile.Read(ref _count);
+
+        public int Increment() => Interlocked.Increment(ref _count);
+    }
+
+    /// <summary>A node's queue, counting how often each workflow goes into it.</summary>
+    private sealed class CountingQueueProvider(IQueueProvider inner) : IQueueProvider
+    {
+        private readonly ConcurrentDictionary<string, int> _workflowMessages = new();
+
+        public bool IsDequeueBlocking => inner.IsDequeueBlocking;
+
+        public int WorkflowMessages(string instanceId) => _workflowMessages.GetValueOrDefault(instanceId);
+
+        public void ResetCount() => _workflowMessages.Clear();
+
+        public Task QueueWork(string id, QueueType queue)
+        {
+            if (queue == QueueType.Workflow)
+            {
+                _workflowMessages.AddOrUpdate(id, 1, (_, count) => count + 1);
+            }
+
+            return inner.QueueWork(id, queue);
+        }
+
+        public Task<string> DequeueWork(QueueType queue, CancellationToken cancellationToken)
+            => inner.DequeueWork(queue, cancellationToken);
+
+        public Task Start() => inner.Start();
+
+        public Task Stop() => inner.Stop();
+
+        public void Dispose() => inner.Dispose();
+    }
+
+    /// <summary>Counts the warnings and errors a node logs.</summary>
+    private sealed class CountingLoggerProvider : ILoggerProvider, ILogger
+    {
+        private readonly Counter _warningsAndErrors = new();
+
+        public int WarningsAndErrors => _warningsAndErrors.Count;
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+            => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel))
+            {
+                _warningsAndErrors.Increment();
+            }
+        }
+
+        public void Dispose()
+        {
+        }
+    }
 
     /// <summary>What the steps of both nodes did, and the gate the first execution waits at.</summary>
     private sealed class Probe
@@ -279,6 +518,8 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
         private readonly ConcurrentQueue<string> _executions = new();
         private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _gatedEntries;
+
+        public volatile bool FailGatedStep;
 
         public IReadOnlyList<string> Executions => [.. _executions];
 
@@ -360,7 +601,9 @@ public sealed class TwoNodeTakeoverTests : IAsyncLifetime
         {
             probe.Record(node, "first");
             await probe.WaitAtGateAsync();
-            return ActionResult.Success();
+            return probe.FailGatedStep
+                ? ActionResult.Failed(new InvalidOperationException("The step failed"), StepRunErrorCategory.Validation)
+                : ActionResult.Success();
         }
     }
 

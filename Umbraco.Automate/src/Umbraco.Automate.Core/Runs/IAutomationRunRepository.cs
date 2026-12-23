@@ -44,6 +44,17 @@ internal interface IAutomationRunRepository
     Task<AutomationRun> SaveAsync(AutomationRun run, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Writes a run's status, error and completion time, but only while its stored status is still one
+    /// of <paramref name="expected"/>. The check and the write are one statement, so a copy of the run
+    /// read earlier cannot overwrite a status it reached since.
+    /// </summary>
+    /// <returns><c>false</c> when the stored status was another one, or the run is gone. Nothing is written then.</returns>
+    Task<bool> TryUpdateStatusAsync(
+        AutomationRun run,
+        IReadOnlyCollection<AutomationRunStatus> expected,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Sets the WorkflowCore instance ID for a run. Scoped update — writes only that
     /// column so it cannot clobber a concurrent <see cref="RunFinalizer"/> write that
     /// may have happened between <c>StartWorkflow</c> returning and this call.
@@ -133,7 +144,8 @@ internal interface IAutomationRunRepository
     /// <paramref name="windowSize"/> and only including runs that started after <paramref name="since"/>.
     /// Used by the circuit breaker to derive consecutive-failure count and error rate without a
     /// persisted counter; <paramref name="since"/> is the per-automation window floor that
-    /// advances on re-enable / re-publish so stale failures don't re-trip the breaker.
+    /// advances on re-enable / re-publish so stale failures don't re-trip the breaker. Runs that
+    /// failed because their server stopped are left out, and don't use up the window.
     /// </summary>
     Task<IReadOnlyList<AutomationRunStatus>> GetRecentTerminalStatusesAsync(
         Guid automationId,

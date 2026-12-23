@@ -7,6 +7,14 @@ namespace Umbraco.Automate.Core.Runs;
 /// </summary>
 public sealed class AutomationRun : IAutomateEntity
 {
+    /// <summary>
+    /// The error of a run that recovery failed because it was left unfinished, which nearly always
+    /// means that the server executing it stopped partway through.
+    /// Runs are recognised by this text, so changing it makes the circuit breaker count the runs
+    /// already stored with the old one.
+    /// </summary>
+    internal const string InterruptedError = "Recovered after application restart — workflow was interrupted";
+
     /// <inheritdoc />
     public Guid Id { get; internal set; }
 
@@ -64,6 +72,12 @@ public sealed class AutomationRun : IAutomateEntity
     /// Gets or sets the error message if the run failed.
     /// </summary>
     public string? Error { get; set; }
+
+    /// <summary>
+    /// Whether recovery failed the run because it was left unfinished, rather than the automation
+    /// failing by itself.
+    /// </summary>
+    internal bool WasInterrupted => Status == AutomationRunStatus.Failed && Error == InterruptedError;
 
     /// <summary>
     /// Gets or sets the WorkflowCore instance ID that backs this run. Populated after

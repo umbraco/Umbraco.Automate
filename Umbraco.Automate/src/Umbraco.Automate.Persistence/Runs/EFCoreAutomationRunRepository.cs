@@ -135,6 +135,27 @@ internal sealed class EFCoreAutomationRunRepository : IAutomationRunRepository
         return run;
     }
 
+    public async Task<bool> TryUpdateStatusAsync(
+        AutomationRun run,
+        IReadOnlyCollection<AutomationRunStatus> expected,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        var expectedStatuses = expected.Select(s => (int)s).ToArray();
+
+        var updated = await db.AutomationRuns
+            .Where(r => r.Id == run.Id && expectedStatuses.Contains(r.Status))
+            .ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(r => r.Status, (int)run.Status)
+                    .SetProperty(r => r.Error, run.Error)
+                    .SetProperty(r => r.CompletedUtc, run.CompletedUtc),
+                cancellationToken);
+
+        return updated > 0;
+    }
+
     public async Task SetWorkflowInstanceIdAsync(
         Guid runId,
         string workflowInstanceId,
@@ -349,6 +370,7 @@ internal sealed class EFCoreAutomationRunRepository : IAutomationRunRepository
         var statuses = await db.AutomationRuns
             .Where(r => r.AutomationId == automationId
                 && TerminalStatuses.Contains(r.Status)
+                && !(r.Status == (int)AutomationRunStatus.Failed && r.Error == AutomationRun.InterruptedError)
                 && r.StartedUtc > since)
             .OrderByDescending(r => r.StartedUtc)
             .Take(windowSize)

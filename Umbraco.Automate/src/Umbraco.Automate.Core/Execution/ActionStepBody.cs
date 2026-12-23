@@ -475,7 +475,10 @@ internal sealed class ActionStepBody : StepBodyAsync
         }
 
         run.Status = AutomationRunStatus.Suspended;
-        await _runRepository.SaveAsync(run, cancellationToken);
+        if (!await _runRepository.TryUpdateStatusAsync(run, [AutomationRunStatus.Running], cancellationToken))
+        {
+            return;
+        }
 
         // The dispatcher handles NotifyOn.Suspended via this notification, as it does for RunFinalizer.
         await _eventAggregator.PublishAsync(
@@ -508,11 +511,12 @@ internal sealed class ActionStepBody : StepBodyAsync
         if (run is not null && run.Status == AutomationRunStatus.Suspended)
         {
             run.Status = AutomationRunStatus.Running;
-            await _runRepository.SaveAsync(run, cancellationToken);
-
-            await _eventAggregator.PublishAsync(
-                new AutomationRunResumedNotification(run, new EventMessages()),
-                cancellationToken);
+            if (await _runRepository.TryUpdateStatusAsync(run, [AutomationRunStatus.Suspended], cancellationToken))
+            {
+                await _eventAggregator.PublishAsync(
+                    new AutomationRunResumedNotification(run, new EventMessages()),
+                    cancellationToken);
+            }
         }
 
         stepRun.CompletedUtc = DateTime.UtcNow;

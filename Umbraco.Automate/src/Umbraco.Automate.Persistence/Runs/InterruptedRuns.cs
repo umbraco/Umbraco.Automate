@@ -1,5 +1,9 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Umbraco.Automate.Core.Dispatch;
+using Umbraco.Automate.Core.Messaging;
 using Umbraco.Automate.Core.Runs;
+using Umbraco.Automate.Persistence.Outbox;
 using WorkflowCore.Models;
 
 namespace Umbraco.Automate.Persistence.Runs;
@@ -10,7 +14,8 @@ namespace Umbraco.Automate.Persistence.Runs;
 /// </summary>
 internal static class InterruptedRuns
 {
-    public const string InterruptedError = "Recovered after application restart — workflow was interrupted";
+    /// <summary>How many runs or steps to fail at a time, so no transaction or statement gets too large.</summary>
+    public const int BatchSize = 500;
 
     public const string OrphanedStepError = "Recovered after application restart — parent run already completed";
 
@@ -123,7 +128,8 @@ internal static class InterruptedRuns
 
     /// <summary>
     /// Fails the run of a workflow instance whose node stopped partway through a pass, unless the
-    /// run can still resume or is no longer in flight.
+    /// run can still resume or is no longer in flight. A Suspended instance was saved after its pass, so
+    /// no step was interrupted; resuming its run is often what takes the lease over.
     /// </summary>
     /// <param name="db">The context, inside the transaction that takes the lease over.</param>
     /// <param name="instanceId">The workflow instance ID, which is the lock ID.</param>
@@ -140,7 +146,9 @@ internal static class InterruptedRuns
     {
         // Most lock IDs that get this far have no run at all, so look for one before the wider reads.
         var runIds = await db.AutomationRuns
-            .Where(r => r.WorkflowInstanceId == instanceId && NonTerminalStatuses.Contains(r.Status))
+            .Where(r => r.WorkflowInstanceId == instanceId
+                && NonTerminalStatuses.Contains(r.Status)
+                && !db.WorkflowInstances.Any(wi => wi.Id == instanceId && wi.Status == (int)WorkflowStatus.Suspended))
             .Select(r => r.Id)
             .ToListAsync(cancellationToken);
 
@@ -164,8 +172,10 @@ internal static class InterruptedRuns
     }
 
     /// <summary>
-    /// Terminates the workflow instances of interrupted runs and fails the runs and their
-    /// unfinished steps.
+    /// Terminates the workflow instances of interrupted runs, then fails the runs and their unfinished
+    /// steps, and queues an <see cref="InterruptedRunMessage"/> for each run this call failed. A run and
+    /// its message are stored in one transaction: the caller's when it has one, as a lease takeover
+    /// does, else one per <see cref="BatchSize"/> runs.
     /// </summary>
     /// <param name="db">The context.</param>
     /// <param name="runIds">The runs to fail.</param>
@@ -183,9 +193,11 @@ internal static class InterruptedRuns
         DateTime leaseNowUtc,
         CancellationToken cancellationToken)
     {
-        // Terminate the engine instances first: if a later update fails, the worst case is a run
-        // that still reads Running over a stopped instance — which the hourly clean-up or the next
-        // startup recovers — rather than a Failed run whose instance the engine is about to resume.
+        // Terminate the engine instances first, and outside the transactions below: if a later update
+        // fails, the worst case is a run that still reads Running over a stopped instance — which the
+        // hourly clean-up or the next startup recovers — rather than a Failed run whose instance the
+        // engine is about to resume. Held back until the runs are failed, a termination would leave the
+        // instance looking runnable to a node that joins meanwhile.
         var terminatedInstances = 0;
 
         if (instanceIds.Count > 0)
@@ -212,6 +224,41 @@ internal static class InterruptedRuns
                     cancellationToken);
         }
 
+        if (db.Database.CurrentTransaction is not null)
+        {
+            var (runs, steps) = await FailRunsAndQueueMessagesAsync(db, runIds, completedUtc, cancellationToken);
+            return (runs, steps, terminatedInstances);
+        }
+
+        var failedRuns = 0;
+        var failedSteps = 0;
+
+        foreach (var batch in runIds.Chunk(BatchSize))
+        {
+            // SQL Server retries on failure, which EF only allows for a transaction run by its strategy.
+            var (runs, steps) = await db.Database.CreateExecutionStrategy().ExecuteAsync(
+                async ct =>
+                {
+                    await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                    var failed = await FailRunsAndQueueMessagesAsync(db, batch.ToList(), completedUtc, ct);
+                    await transaction.CommitAsync(ct);
+
+                    return failed;
+                },
+                cancellationToken);
+            failedRuns += runs;
+            failedSteps += steps;
+        }
+
+        return (failedRuns, failedSteps, terminatedInstances);
+    }
+
+    private static async Task<(int Runs, int Steps)> FailRunsAndQueueMessagesAsync(
+        UmbracoAutomateDbContext db,
+        List<Guid> runIds,
+        DateTime completedUtc,
+        CancellationToken cancellationToken)
+    {
         // The run and step updates re-check status and instance state so they only touch runs that
         // are still in flight and whose instance is no longer live: a run that finished meanwhile,
         // or whose instance was skipped above because a node just leased it, is left alone.
@@ -227,22 +274,64 @@ internal static class InterruptedRuns
                 s => s
                     .SetProperty(sr => sr.Status, (int)StepRunStatus.Failed)
                     .SetProperty(sr => sr.CompletedUtc, completedUtc)
-                    .SetProperty(sr => sr.Error, InterruptedError),
+                    .SetProperty(sr => sr.Error, AutomationRun.InterruptedError),
                 cancellationToken);
 
-        var failedRuns = await db.AutomationRuns
-            .Where(r => runIds.Contains(r.Id)
-                && NonTerminalStatuses.Contains(r.Status)
-                && (r.WorkflowInstanceId == null
-                    || !db.WorkflowInstances.Any(wi => wi.Id == r.WorkflowInstanceId
-                        && LiveInstanceStatuses.Contains(wi.Status))))
-            .ExecuteUpdateAsync(
-                s => s
-                    .SetProperty(r => r.Status, (int)AutomationRunStatus.Failed)
-                    .SetProperty(r => r.CompletedUtc, completedUtc)
-                    .SetProperty(r => r.Error, InterruptedError),
-                cancellationToken);
+        // One run per statement: an update only returns a count, and another server may be failing the
+        // same runs, so this is what tells which of them were failed here. Always in ID order, so two
+        // servers doing this at once wait for each other instead of deadlocking.
+        var failedRunIds = new List<Guid>();
 
-        return (failedRuns, failedSteps, terminatedInstances);
+        foreach (var runId in runIds.Order())
+        {
+            var updated = await db.AutomationRuns
+                .Where(r => r.Id == runId
+                    && NonTerminalStatuses.Contains(r.Status)
+                    && (r.WorkflowInstanceId == null
+                        || !db.WorkflowInstances.Any(wi => wi.Id == r.WorkflowInstanceId
+                            && LiveInstanceStatuses.Contains(wi.Status))))
+                .ExecuteUpdateAsync(
+                    s => s
+                        .SetProperty(r => r.Status, (int)AutomationRunStatus.Failed)
+                        .SetProperty(r => r.CompletedUtc, completedUtc)
+                        .SetProperty(r => r.Error, AutomationRun.InterruptedError),
+                    cancellationToken);
+
+            if (updated > 0)
+            {
+                failedRunIds.Add(runId);
+            }
+        }
+
+        await QueueMessagesAsync(db, failedRunIds, cancellationToken);
+
+        return (failedRunIds.Count, failedSteps);
+    }
+
+    /// <summary>
+    /// Stores the messages straight in the outbox table rather than through <see cref="IOutbox"/>,
+    /// which writes on a connection of its own and refuses messages when the outbox is over its limit.
+    /// </summary>
+    private static async Task QueueMessagesAsync(
+        UmbracoAutomateDbContext db, List<Guid> runIds, CancellationToken cancellationToken)
+    {
+        if (runIds.Count == 0)
+        {
+            return;
+        }
+
+        // An attempt that was rolled back and is now retried leaves its messages tracked.
+        db.ChangeTracker.Clear();
+
+        db.OutboxMessages.AddRange(runIds.Select(runId => new OutboxMessageEntity
+        {
+            Topic = InterruptedRunMessage.TopicName,
+            Body = JsonSerializer.Serialize(new InterruptedRunMessage { RunId = runId }, JsonOptions.Default),
+            IdempotencyKey = runId.ToString(),
+            CreatedUtc = DateTime.UtcNow,
+            Status = (int)MessageStatus.Pending,
+        }));
+
+        await db.SaveChangesAsync(cancellationToken);
     }
 }

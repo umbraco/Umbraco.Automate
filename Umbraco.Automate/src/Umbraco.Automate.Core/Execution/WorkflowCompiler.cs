@@ -238,7 +238,7 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
             return CompileControlFlowStep(stepConfig, controlFlow, branchEdges);
         }
 
-        _logger.LogWarning("Step type '{ActionAlias}' not found in action or control flow collections; step {StepId} will fail when it runs",
+        _logger.LogWarning("Step type '{ActionAlias}' not found in action or control flow collections; step {StepId} cannot run on this server",
             stepConfig.ActionAlias, stepConfig.Id);
         return CompileUnavailableStep(stepConfig);
     }
@@ -293,7 +293,7 @@ internal sealed class WorkflowCompiler : IWorkflowCompiler
             }
 
             default:
-                _logger.LogWarning("Control flow type '{Alias}' does not have a compiled step body; step {StepId} will fail when it runs",
+                _logger.LogWarning("Control flow type '{Alias}' does not have a compiled step body; step {StepId} cannot run on this server",
                     controlFlow.Alias, stepConfig.Id);
                 return CompileUnavailableStep(stepConfig);
         }

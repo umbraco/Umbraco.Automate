@@ -221,6 +221,9 @@ public static partial class UmbracoBuilderExtensions
         builder.Services.AddSingleton<ITriggerDispatcher, OutboxTriggerDispatcher>();
         builder.Services.AddSingleton<IMessageHandler, TriggerEventHandler>();
 
+        // Alerts for runs that recovery failed, queued in the transaction that fails them
+        builder.Services.AddSingleton<IMessageHandler, InterruptedRunHandler>();
+
         // Rate limiting
         builder.Services.AddSingleton<IRateLimitService, RateLimitService>();
 
@@ -259,6 +262,9 @@ public static partial class UmbracoBuilderExtensions
         // A Retry step that retrying cannot fix (terminal category, exhausted budget) ends the run
         // through WorkflowCore's own Terminate handler instead of being retried.
         builder.Services.ReplaceWorkflowRetryHandler();
+
+        // So a node can carry on a run of an automation it has not run itself.
+        builder.Services.ReplaceWorkflowExecutor();
         builder.Services.AddAutomateStepMiddleware();
         builder.Services.AddSingleton<WorkflowDefinitionRecovery>();
         builder.Services.AddHostedService<WorkflowHostLifecycle>();
