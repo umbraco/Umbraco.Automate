@@ -18,7 +18,7 @@ public class ConnectionFilterExceptionTests
         var error = new InvalidOperationException("boom");
 
         var exception = Should.Throw<ConnectionFilterException>(
-            () => ConnectionFilterException.Evaluate("'next'", () => throw error));
+            () => ConnectionFilterException.Evaluate("'next'", () => throw error, CancellationToken.None));
 
         exception.InnerException.ShouldBeSameAs(error);
     }
@@ -30,10 +30,16 @@ public class ConnectionFilterExceptionTests
 
     [Fact]
     public void AnyEdgePasses_FilterIsCancelled_LetsTheCancellationThroughUnwrapped()
-        => Should.Throw<OperationCanceledException>(() => EvaluateEdge(new OperationCanceledException()));
+        => Should.Throw<OperationCanceledException>(
+            () => EvaluateEdge(new OperationCanceledException(), new CancellationToken(canceled: true)));
+
+    [Fact]
+    public void AnyEdgePasses_FiltersOwnCallTimesOut_IsTheFiltersError()
+        => Should.Throw<ConnectionFilterException>(() => EvaluateEdge(new TaskCanceledException("timed out")))
+            .Message.ShouldBe("The filter on the connection to 'next' (next) failed: timed out");
 
     /// <summary>Evaluates one branch edge whose filter's binding filter throws <paramref name="error"/>.</summary>
-    private static bool EvaluateEdge(Exception error)
+    private static bool EvaluateEdge(Exception error, CancellationToken cancellationToken = default)
     {
         var filter = new Mock<IBindingFilter>();
         filter.Setup(f => f.Alias).Returns("explode");
@@ -44,6 +50,7 @@ public class ConnectionFilterExceptionTests
         return ContainerBranchEdge.AnyEdgePasses(
             [new ContainerBranchEdge(Guid.NewGuid(), new ConditionSet { Groups = [new ConditionGroup { Conditions = [condition] }] }, "'next' (next)")],
             evaluator,
-            new Dictionary<string, object?>());
+            new Dictionary<string, object?>(),
+            cancellationToken);
     }
 }
