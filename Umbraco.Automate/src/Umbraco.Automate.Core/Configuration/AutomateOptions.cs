@@ -140,7 +140,8 @@ public sealed class ExecutionOptions
     /// <summary>
     /// Gets or sets the default retry interval for a failed step when the step's own
     /// <see cref="StepConfiguration.RetryInterval"/> is not set. Without this, WorkflowCore
-    /// falls back to its built-in 60-second default.
+    /// falls back to its built-in 60-second default. A run that cannot continue on this server also
+    /// waits this long before the next try, and never less than twice <see cref="PollInterval"/>.
     /// </summary>
     public TimeSpan DefaultRetryInterval { get; set; } = TimeSpan.FromSeconds(30);
 
