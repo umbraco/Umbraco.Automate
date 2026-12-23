@@ -48,7 +48,7 @@ approval given later finds an ended workflow and starts nothing.
 
 ## Tasks
 
-- [ ] Fail a run with a step cut short, also when another branch waits, and cancel its waiting steps
+- [x] Fail a run with a step cut short, also when another branch waits, and cancel its waiting steps
 
 ## Out of scope
 
@@ -60,6 +60,26 @@ approval given later finds an ended workflow and starts nothing.
 
 Choices made during the build that this file left open. Dated, with who decided.
 
+- 23-12-2026: (change-build, task 1, agent) A step row left Running because its result couldn't be saved counts as cut short, even if a retry of the step succeeded. This is the rule for runs without a waiting branch. The effect: one failed save, then a restart days later, fails a healthy waiting run and cancels its approval. Alternative: close the old row on retry, or ignore it when a later attempt exists.
+- 23-12-2026: (change-build, task 1, agent) Sleeping steps of the failed run are cancelled with a new text, "Step was sleeping when the run ended". Alternative: leave them Sleeping, as `RunFinalizer` does.
+- 23-12-2026: (change-build, task 1, agent) A Suspended run with a cut-short step also fails when its workflow has already ended, not only when it is Runnable. That is the state a recovery that stopped halfway leaves behind. Alternative: Runnable only, and such a run stays Suspended.
+- 23-12-2026: (change-build, task 1, agent) The change was written in the session itself, not by the builder agent, because the task said to do the work directly. The reviewer agent checked it.
+
 ## Follow-ups
 
+All of these existed before this change.
+
+- A server can crash after a step is saved as Completed but before the workflow's progress is saved.
+  With another branch waiting, that step still runs again: nothing on the run shows it was cut short.
+- A Suspended run whose workflow has ended, with no step Pending or Running, is found by neither
+  startup recovery nor the hourly clean-up. It stays Suspended.
+- `RunFinalizer` cancels steps that wait for an approval when a run ends, but leaves sleeping steps
+  Sleeping.
+- `SubmitApprovalController` answers 200 for a decision on a step that no longer waits. The decision
+  does nothing, and the person who gave it isn't told.
+- Porting to v17 and v19.
+
 ## Log
+
+- PR: https://github.com/umbraco/Umbraco.Automate/pull/828
+- Task 1: `a5fd0caa`. Unit 3,244 and integration 560 pass. Demo site, approval and delay runs, Ctrl+C and process kill: before the fix the slow step started again, now it starts once and the run fails. Reviewer: PASS in round 2.
