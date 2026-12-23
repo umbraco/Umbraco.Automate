@@ -48,7 +48,15 @@ internal sealed class OutboxQueueProvider : IQueueProvider
         var topic = queue == QueueType.Workflow ? WorkflowQueueTopic : EventQueueTopic;
 
         _logger.LogTrace("Queuing work {Id} to {Queue}", id, queue);
-        await _outbox.PublishAsync(topic, new QueueMessage { Id = id, Queue = (int)queue }, CancellationToken.None);
+        try
+        {
+            await _outbox.PublishAsync(topic, new QueueMessage { Id = id, Queue = (int)queue }, CancellationToken.None);
+        }
+        catch (OutboxBackpressureException ex) when (queue == QueueType.Workflow)
+        {
+            // Still thrown, not swallowed: WorkflowCore's poller must not take the workflow as queued.
+            throw new WorkflowNotQueuedException(id, ex);
+        }
     }
 
     /// <inheritdoc />

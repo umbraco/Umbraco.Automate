@@ -103,6 +103,10 @@ if [ -d "$SITE_PATH" ] && [ "$FORCE" = false ]; then
     exit 0
 fi
 
+if [ "$SKIP_TEMPLATE_INSTALL" = true ]; then
+    . "$SCRIPT_DIR/require-template.sh"
+fi
+
 # Clean up existing site if Force
 if [ "$FORCE" = true ] && [ -d "$SITE_PATH" ]; then
     echo "Removing existing site folder '$SITE_PATH'..."

@@ -67,6 +67,10 @@ if ((Test-Path $DemoDir) -and -not $Force) {
     exit 0
 }
 
+if ($SkipTemplateInstall) {
+    . (Join-Path $ScriptDir "require-template.ps1") -Major $VersionMajor
+}
+
 # Clean up existing demo if Force
 if ($Force -and (Test-Path $DemoDir)) {
     Write-Host "Removing existing demo folder '$DemoDir'..." -ForegroundColor Yellow
